@@ -1,0 +1,66 @@
+name: Сборка APK
+
+# Запускается вручную (вкладка Actions → «Сборка APK» → Run workflow) и при каждой загрузке в ветку main/master.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+
+permissions:
+  contents: write # нужно, чтобы выложить APK в раздел Releases
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      CI: '1'
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Установить пакеты
+        run: npm ci
+
+      - name: Проверить типы
+        run: npm run typecheck
+
+      - name: Принять лицензии Android SDK
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+
+      - name: Создать Android-проект
+        run: npx expo prebuild --platform android --no-install
+
+      - name: Собрать APK
+        working-directory: android
+        run: >
+          ./gradlew assembleRelease --no-daemon
+          -PreactNativeArchitectures=arm64-v8a,armeabi-v7a
+          -Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=1g"
+
+      - name: Переименовать файл
+        run: cp android/app/build/outputs/apk/release/app-release.apk barabany.apk
+
+      - name: Сохранить APK как артефакт сборки
+        uses: actions/upload-artifact@v4
+        with:
+          name: barabany-apk
+          path: barabany.apk
+          retention-days: 30
+
+      - name: Выложить APK в Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          gh release create "apk-${{ github.run_number }}" barabany.apk
+          --title "Барабаны с нуля, сборка ${{ github.run_number }}"
+          --notes "APK для установки на Android. Подписан отладочным ключом, для Google Play нужна сборка со своим ключом."

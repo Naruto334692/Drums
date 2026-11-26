@@ -1,0 +1,135 @@
+import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
+import { Switch, View } from 'react-native';
+import { Chart } from '../../components/Chart';
+import { Icon } from '../../components/Icon';
+import { Btn, Card, Screen, Stepper, T } from '../../components/ui';
+import { getModule, getPattern, patterns } from '../../data/course';
+import { usePatternPlayer } from '../../lib/player';
+import { useStore } from '../../lib/store';
+import { useTheme } from '../../lib/theme';
+
+export default function RhythmScreen() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const p = getPattern(Number(id));
+
+  if (!p) {
+    return (
+      <Screen>
+        <T>Такого ритма нет.</T>
+      </Screen>
+    );
+  }
+  return <RhythmView key={p.id} pattern={p} />;
+}
+
+function RhythmView({ pattern: p }: { pattern: NonNullable<ReturnType<typeof getPattern>> }) {
+  const c = useTheme();
+  const router = useRouter();
+  const { tempo, setTempo, metronome, setMetronome, learned, toggleLearned } = useStore();
+  const player = usePatternPlayer(p, tempo, metronome);
+  const mod = getModule(p.mod);
+  const done = learned.has(p.id);
+  const idx = patterns.findIndex((x) => x.id === p.id);
+  const prev = idx > 0 ? patterns[idx - 1] : undefined;
+  const next = idx < patterns.length - 1 ? patterns[idx + 1] : undefined;
+
+  const go = (target: typeof prev) => {
+    if (!target) return;
+    player.stop();
+    router.replace(`/rhythm/${target.id}`);
+  };
+
+  return (
+    <Screen>
+      <Stack.Screen options={{ title: `Ритм №${p.id}` }} />
+      <View style={{ gap: 6 }}>
+        <T v="eyebrow">{`Модуль ${p.mod}${mod ? ` · ${mod.title}` : ''}`}</T>
+        <T v="h2" accessibilityRole="header">
+          {p.title}
+        </T>
+      </View>
+
+      <Card style={{ paddingHorizontal: 10 }}>
+        <Chart pattern={p} step={player.step} />
+      </Card>
+
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+        {p.info.map((r) => (
+          <View
+            key={r.k}
+            accessible
+            accessibilityLabel={`${r.name}: ${r.total} ударов${r.ghost ? `, ещё ${r.ghost} тихих` : ''}${r.open ? `, из них ${r.open} открытых` : ''}`}
+            style={{
+              flexDirection: 'row',
+              alignItems: 'baseline',
+              gap: 6,
+              borderWidth: 1,
+              borderColor: c.line,
+              backgroundColor: c.surface,
+              borderRadius: 10,
+              paddingHorizontal: 10,
+              paddingVertical: 4,
+            }}
+          >
+            <T style={{ color: c[r.k], fontSize: 20, fontWeight: '700', fontVariant: ['tabular-nums'] }}>{r.total}</T>
+            <T v="small">{r.name}</T>
+            {r.ghost > 0 && (
+              <T v="small" muted>{`+${r.ghost} тихих`}</T>
+            )}
+            {r.open > 0 && (
+              <T v="small" muted>{`${r.open} открытых`}</T>
+            )}
+          </View>
+        ))}
+      </View>
+
+      <Card style={{ gap: 6 }}>
+        {p.info.map((r) => (
+          <View key={r.k} style={{ flexDirection: 'row', gap: 10 }}>
+            <T v="small" muted style={{ width: 96 }}>
+              {r.name}
+            </T>
+            <T v="mono" style={{ flex: 1 }}>
+              {r.text}
+            </T>
+          </View>
+        ))}
+      </Card>
+
+      {p.tip ? <T>{p.tip}</T> : null}
+      <T v="small" muted>{`Всего ударов в такте: ${p.hits}`}</T>
+
+      <Card style={{ gap: 14 }}>
+        <Btn
+          kind={player.playing ? 'plain' : 'ink'}
+          label={player.playing ? 'Стоп' : 'Играть'}
+          onPress={player.toggle}
+          icon={<Icon name={player.playing ? 'stop' : 'play'} color={player.playing ? c.fg : c.onInk} size={18} />}
+        />
+        <Stepper value={tempo} onChange={setTempo} />
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+          <T style={{ fontWeight: '600' }}>Метроном</T>
+          <Switch
+            value={metronome}
+            onValueChange={setMetronome}
+            accessibilityLabel="Метроном"
+            trackColor={{ false: c.line, true: c.ink }}
+            thumbColor={c.surface}
+          />
+        </View>
+      </Card>
+
+      <Btn
+        kind={done ? 'ink' : 'plain'}
+        label={done ? 'Выучен' : 'Отметить как выученный'}
+        onPress={() => toggleLearned(p.id)}
+        icon={done ? <Icon name="check" color={c.onInk} size={18} /> : undefined}
+      />
+
+      <View style={{ flexDirection: 'row', gap: 8 }}>
+        <Btn label="Назад" disabled={!prev} onPress={() => go(prev)} style={{ flex: 1 }} accessibilityLabel={prev ? `Предыдущий ритм, номер ${prev.id}` : 'Предыдущего ритма нет'} />
+        <Btn label="Дальше" disabled={!next} onPress={() => go(next)} style={{ flex: 1 }} accessibilityLabel={next ? `Следующий ритм, номер ${next.id}` : 'Следующего ритма нет'} />
+      </View>
+    </Screen>
+  );
+}
