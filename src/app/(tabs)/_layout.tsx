@@ -29,6 +29,14 @@ export default function TabsLayout() {
         options={{ title: 'Курс', tabBarIcon: ({ color, size }) => <Icon name="course" color={color} size={size} /> }}
       />
       <Tabs.Screen
+        name="library"
+        options={{ title: 'Библиотека', tabBarLabel: 'Каталог', tabBarIcon: ({ color, size }) => <Icon name="library" color={color} size={size} /> }}
+      />
+      <Tabs.Screen
+        name="track"
+        options={{ title: 'Трек', tabBarIcon: ({ color, size }) => <Icon name="track" color={color} size={size} /> }}
+      />
+      <Tabs.Screen
         name="plan"
         options={{ title: 'План', tabBarIcon: ({ color, size }) => <Icon name="plan" color={color} size={size} /> }}
       />

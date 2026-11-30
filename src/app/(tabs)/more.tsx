@@ -1,3 +1,4 @@
+import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Switch, View } from 'react-native';
 import { Legend } from '../../components/Diagrams';
@@ -7,6 +8,7 @@ import { useTheme } from '../../lib/theme';
 
 export default function MoreScreen() {
   const c = useTheme();
+  const router = useRouter();
   const { tempo, setTempo, metronome, setMetronome, learned, resetProgress } = useStore();
   const [confirming, setConfirming] = useState(false);
 
@@ -45,6 +47,12 @@ export default function MoreScreen() {
           Каждая колонка схемы — одна нота такта 4/4. Цифра справа от строки — сколько ударов этого голоса в одном такте. Если рядом
           есть второе число с плюсом, это тихие удары.
         </T>
+      </Card>
+
+      <T v="eyebrow">Ноты</T>
+      <Card style={{ gap: 10 }}>
+        <T>Как записаны барабаны на нотном стане, что значат крестики, паузы, триоли и тихие ноты.</T>
+        <Btn label="Как читать ноты" onPress={() => router.push('/notation')} />
       </Card>
 
       <T v="eyebrow">Как считать</T>

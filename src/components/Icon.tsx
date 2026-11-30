@@ -1,7 +1,7 @@
 import type { ColorValue } from 'react-native';
 import Svg, { Circle, Path, Rect } from 'react-native-svg';
 
-export type IconName = 'course' | 'plan' | 'more' | 'chevron' | 'check' | 'play' | 'stop';
+export type IconName = 'course' | 'library' | 'track' | 'plan' | 'more' | 'chevron' | 'check' | 'play' | 'stop';
 
 interface Props {
   name: IconName;
@@ -21,6 +21,15 @@ export function Icon({ name, color, size = 24 }: Props) {
           <Circle cx={4.5} cy={18} r={1.3} fill={color} />
         </>
       )}
+      {name === 'library' && (
+        <>
+          <Rect x={3.5} y={3.5} width={7} height={7} rx={2} {...stroke} />
+          <Rect x={13.5} y={3.5} width={7} height={7} rx={2} {...stroke} />
+          <Rect x={3.5} y={13.5} width={7} height={7} rx={2} {...stroke} />
+          <Rect x={13.5} y={13.5} width={7} height={7} rx={2} {...stroke} />
+        </>
+      )}
+      {name === 'track' && <Path d="M3.5 10v4M8 6v12M12.5 3v18M17 7.5v9M21 10.5v3" {...stroke} />}
       {name === 'plan' && (
         <>
           <Rect x={3} y={5} width={18} height={16} rx={3} {...stroke} />

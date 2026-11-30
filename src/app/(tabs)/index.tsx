@@ -41,6 +41,22 @@ export default function CourseScreen() {
         )}
       </Card>
 
+      <Card style={{ gap: 10 }}>
+        <T v="h3">Библиотека упражнений</T>
+        <T v="small" muted>
+          Ещё 10 000 ритмов для тренировки: грувы, тихие ноты, открытый хай-хэт, триоли, заполнения, аппликатура. С поиском по номеру и фильтрами.
+        </T>
+        <Btn label="Открыть библиотеку" onPress={() => router.push('/library')} />
+      </Card>
+
+      <Card style={{ gap: 10 }}>
+        <T v="h3">Играй под свой трек</T>
+        <T v="small" muted>
+          Загрузи песню: приложение найдёт темп, поставит метроном в долю и поможет убрать или выделить барабаны. Файл остаётся на устройстве.
+        </T>
+        <Btn label="Открыть трек" onPress={() => router.push('/track')} />
+      </Card>
+
       {modules.map((m) => {
         const ps = patternsOf(m.id);
         const done = countLearned(learned, ps[0].id, ps[ps.length - 1].id);

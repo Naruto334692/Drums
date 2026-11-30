@@ -2,15 +2,18 @@ import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { Switch, View } from 'react-native';
 import { Chart } from '../../components/Chart';
 import { Icon } from '../../components/Icon';
+import { Staff } from '../../components/Staff';
 import { Btn, Card, Screen, Stepper, T } from '../../components/ui';
-import { getModule, getPattern, patterns } from '../../data/course';
+import { getModule, patterns } from '../../data/course';
+import { isLibraryId, LIB_FIRST, LIB_LAST, libNumber, levelOf, startTempo } from '../../data/library';
+import { findPattern } from '../../data/lookup';
 import { usePatternPlayer } from '../../lib/player';
 import { useStore } from '../../lib/store';
 import { useTheme } from '../../lib/theme';
 
 export default function RhythmScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const p = getPattern(Number(id));
+  const p = findPattern(Number(id));
 
   if (!p) {
     return (
@@ -22,28 +25,31 @@ export default function RhythmScreen() {
   return <RhythmView key={p.id} pattern={p} />;
 }
 
-function RhythmView({ pattern: p }: { pattern: NonNullable<ReturnType<typeof getPattern>> }) {
+function RhythmView({ pattern: p }: { pattern: NonNullable<ReturnType<typeof findPattern>> }) {
   const c = useTheme();
   const router = useRouter();
   const { tempo, setTempo, metronome, setMetronome, learned, toggleLearned } = useStore();
   const player = usePatternPlayer(p, tempo, metronome);
   const mod = getModule(p.mod);
   const done = learned.has(p.id);
+  const lib = isLibraryId(p.id);
   const idx = patterns.findIndex((x) => x.id === p.id);
-  const prev = idx > 0 ? patterns[idx - 1] : undefined;
-  const next = idx < patterns.length - 1 ? patterns[idx + 1] : undefined;
+  // Ритмы курса идут по порядку курса, упражнения библиотеки по номерам библиотеки
+  const prevId = lib ? (p.id > LIB_FIRST ? p.id - 1 : undefined) : idx > 0 ? patterns[idx - 1].id : undefined;
+  const nextId = lib ? (p.id < LIB_LAST ? p.id + 1 : undefined) : idx < patterns.length - 1 ? patterns[idx + 1].id : undefined;
+  const level = lib ? levelOf(p.id) : 0;
 
-  const go = (target: typeof prev) => {
-    if (!target) return;
+  const go = (target: number | undefined) => {
+    if (target === undefined) return;
     player.stop();
-    router.replace(`/rhythm/${target.id}`);
+    router.replace(`/rhythm/${target}`);
   };
 
   return (
     <Screen>
-      <Stack.Screen options={{ title: `Ритм №${p.id}` }} />
+      <Stack.Screen options={{ title: lib ? `Упражнение №${libNumber(p.id)}` : `Ритм №${p.id}` }} />
       <View style={{ gap: 6 }}>
-        <T v="eyebrow">{`Модуль ${p.mod}${mod ? ` · ${mod.title}` : ''}`}</T>
+        <T v="eyebrow">{lib ? `Библиотека · уровень ${level}` : `Модуль ${p.mod}${mod ? ` · ${mod.title}` : ''}`}</T>
         <T v="h2" accessibilityRole="header">
           {p.title}
         </T>
@@ -51,6 +57,14 @@ function RhythmView({ pattern: p }: { pattern: NonNullable<ReturnType<typeof get
 
       <Card style={{ paddingHorizontal: 10 }}>
         <Chart pattern={p} step={player.step} />
+      </Card>
+
+      <Card style={{ paddingHorizontal: 10, gap: 8 }}>
+        <View style={{ paddingHorizontal: 4 }}>
+          <T v="eyebrow">Ноты на стане</T>
+        </View>
+        <Staff pattern={p} step={player.step} />
+        <Btn label="Как читать ноты" small onPress={() => router.push('/notation')} />
       </Card>
 
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
@@ -107,6 +121,14 @@ function RhythmView({ pattern: p }: { pattern: NonNullable<ReturnType<typeof get
           icon={<Icon name={player.playing ? 'stop' : 'play'} color={player.playing ? c.fg : c.onInk} size={18} />}
         />
         <Stepper value={tempo} onChange={setTempo} />
+        {lib && (
+          <Btn
+            small
+            label={`Темп для этого уровня: ${startTempo(p.n, level)} BPM`}
+            onPress={() => setTempo(startTempo(p.n, level))}
+            disabled={tempo === startTempo(p.n, level)}
+          />
+        )}
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
           <T style={{ fontWeight: '600' }}>Метроном</T>
           <Switch
@@ -127,8 +149,20 @@ function RhythmView({ pattern: p }: { pattern: NonNullable<ReturnType<typeof get
       />
 
       <View style={{ flexDirection: 'row', gap: 8 }}>
-        <Btn label="Назад" disabled={!prev} onPress={() => go(prev)} style={{ flex: 1 }} accessibilityLabel={prev ? `Предыдущий ритм, номер ${prev.id}` : 'Предыдущего ритма нет'} />
-        <Btn label="Дальше" disabled={!next} onPress={() => go(next)} style={{ flex: 1 }} accessibilityLabel={next ? `Следующий ритм, номер ${next.id}` : 'Следующего ритма нет'} />
+        <Btn
+          label="Назад"
+          disabled={prevId === undefined}
+          onPress={() => go(prevId)}
+          style={{ flex: 1 }}
+          accessibilityLabel={prevId !== undefined ? `Предыдущий ритм, номер ${lib ? libNumber(prevId) : prevId}` : 'Предыдущего ритма нет'}
+        />
+        <Btn
+          label="Дальше"
+          disabled={nextId === undefined}
+          onPress={() => go(nextId)}
+          style={{ flex: 1 }}
+          accessibilityLabel={nextId !== undefined ? `Следующий ритм, номер ${lib ? libNumber(nextId) : nextId}` : 'Следующего ритма нет'}
+        />
       </View>
     </Screen>
   );
