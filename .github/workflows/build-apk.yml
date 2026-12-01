@@ -48,19 +48,19 @@ jobs:
           -Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=1g"
 
       - name: Переименовать файл
-        run: cp android/app/build/outputs/apk/release/app-release.apk barabany.apk
+        run: cp android/app/build/outputs/apk/release/app-release.apk music-master.apk
 
       - name: Сохранить APK как артефакт сборки
         uses: actions/upload-artifact@v4
         with:
-          name: barabany-apk
-          path: barabany.apk
+          name: music-master-apk
+          path: music-master.apk
           retention-days: 30
 
       - name: Выложить APK в Releases
         env:
           GH_TOKEN: ${{ github.token }}
         run: >
-          gh release create "apk-${{ github.run_number }}" barabany.apk
-          --title "Барабаны с нуля, сборка ${{ github.run_number }}"
+          gh release create "apk-${{ github.run_number }}" music-master.apk
+          --title "Music Master, сборка ${{ github.run_number }}"
           --notes "APK для установки на Android. Подписан отладочным ключом, для Google Play нужна сборка со своим ключом."

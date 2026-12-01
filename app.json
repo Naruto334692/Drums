@@ -1,8 +1,8 @@
 {
   "expo": {
-    "name": "Барабаны с нуля",
-    "slug": "barabany-s-nulya",
-    "scheme": "barabany",
+    "name": "Music Master",
+    "slug": "music-master",
+    "scheme": "musicmaster",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
@@ -11,7 +11,8 @@
       "supportsTablet": true,
       "bundleIdentifier": "app.barabany.course",
       "infoPlist": {
-        "ITSAppUsesNonExemptEncryption": false
+        "ITSAppUsesNonExemptEncryption": false,
+        "NSMicrophoneUsageDescription": "Микрофон нужен тюнеру, чтобы слышать ноту струны. Звук обрабатывается на устройстве и никуда не отправляется."
       }
     },
     "android": {
@@ -28,6 +29,10 @@
         "android.permission.READ_EXTERNAL_STORAGE",
         "android.permission.WRITE_EXTERNAL_STORAGE",
         "android.permission.VIBRATE"
+      ],
+      "permissions": [
+        "android.permission.RECORD_AUDIO",
+        "android.permission.MODIFY_AUDIO_SETTINGS"
       ]
     },
     "web": {

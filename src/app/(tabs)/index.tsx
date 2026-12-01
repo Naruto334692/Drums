@@ -1,54 +1,78 @@
 import { useRouter } from 'expo-router';
 import { View } from 'react-native';
 import { Icon } from '../../components/Icon';
-import { Btn, Card, ProgressBar, Screen, T } from '../../components/ui';
-import { modules, patterns, patternsOf } from '../../data/course';
-import { rhythmsWord } from '../../lib/format';
-import { countLearned, useStore } from '../../lib/store';
+import { Btn, Card, Screen, T } from '../../components/ui';
+import { learnedInLibrary, LIB_SIZE } from '../../data/library';
+import { patterns } from '../../data/course';
+import { useStore } from '../../lib/store';
 import { useTheme } from '../../lib/theme';
+import { INSTRUMENTS, learnedCount, PIECES_PER_INST } from '../../music/catalog';
+import type { InstId } from '../../music/core';
 
-export default function CourseScreen() {
+const ABOUT: Record<InstId, string> = {
+  gt: 'Открытые струны, мелодии, аккорды и бой, баррэ, перебор, гаммы.',
+  eg: 'Пауэр-аккорды, пентатоника, лики, блюз, быстрые пассажи, соло. Хаммер-он, слайды, подтяжки, глушение ладонью.',
+  bs: 'Корневые ноты, квинты, бас-линии по аккордам, грувы, гаммы, арпеджио, приёмы, мелодии.',
+  sy: 'Чтение нот двумя руками, гаммы, аккорды и обращения, аккомпанемент, арпеджио, ритм.',
+};
+
+const fmt = (n: number) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+
+export default function HomeScreen() {
   const c = useTheme();
   const router = useRouter();
   const { learned } = useStore();
-  const next = patterns.find((p) => !learned.has(p.id));
+  const open = (inst: string) => router.push({ pathname: '/library', params: { inst, t: String(Date.now()) } });
+  const courseDone = patterns.filter((p) => learned.has(p.id)).length;
 
   return (
     <Screen>
       <View style={{ gap: 10, paddingTop: 4 }}>
-        <T v="eyebrow">Курс для начинающих · ударная установка</T>
-        <T v="h1" accessibilityRole="header">
-          Барабаны с нуля
+        <T v="eyebrow">Школа музыки в телефоне</T>
+        <T v="h1" accessibilityRole="header" style={{ fontSize: 36, lineHeight: 40 }}>
+          Music Master
         </T>
         <T>
-          {`${patterns.length} ритмов в ${modules.length} модулях. Для каждого видно, сколько ударов у хай-хэта, малого и бочки в одном такте. Нажми «Играть», послушай и повторяй вместе со схемой.`}
+          Пять инструментов: барабаны, гитара, электрогитара, бас-гитара и синтезатор. Каждое упражнение показано нотами (у струнных ещё и
+          табулатурой), играет со звуком и метрономом и подсвечивает ноту, которая звучит. Есть тюнер и тренировка под свой трек.
         </T>
       </View>
 
-      <Card style={{ gap: 12 }}>
-        <T v="small" muted>
-          {`Выучено ${learned.size} из ${patterns.length}`}
-        </T>
-        <ProgressBar value={learned.size} total={patterns.length} />
-        {next ? (
-          <Btn
-            kind="ink"
-            label={learned.size === 0 ? `Начать с ритма №${next.id}` : `Продолжить с ритма №${next.id}`}
-            onPress={() => router.push(`/rhythm/${next.id}`)}
-          />
-        ) : (
-          <T style={{ fontWeight: '700' }}>Все ритмы выучены. Повторяй их в разном темпе.</T>
-        )}
-      </Card>
-
       <Card style={{ gap: 10 }}>
-        <T v="h3">Библиотека упражнений</T>
+        <T v="h3">Барабаны</T>
         <T v="small" muted>
-          Ещё 10 000 ритмов для тренировки: грувы, тихие ноты, открытый хай-хэт, триоли, заполнения, аппликатура. С поиском по номеру и фильтрами.
+          {`Курс из ${patterns.length} ритмов с видеоуроками и подсчётом ударов, плюс ${fmt(LIB_SIZE)} упражнений для тренировки.`}
         </T>
-        <Btn label="Открыть библиотеку" onPress={() => router.push('/library')} />
+        <T v="small" style={{ fontWeight: '600' }}>{`Курс: выучено ${courseDone} из ${patterns.length} · упражнения: ${learnedInLibrary(learned)} из ${fmt(LIB_SIZE)}`}</T>
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          <Btn kind="ink" label="Курс" onPress={() => router.push('/course')} style={{ flex: 1 }} />
+          <Btn label="Упражнения" onPress={() => open('dr')} style={{ flex: 1 }} />
+        </View>
       </Card>
 
+      {INSTRUMENTS.map((i) => (
+        <Card key={i.id} onPress={() => open(i.id)} accessibilityLabel={`${i.name}: ${fmt(PIECES_PER_INST)} упражнений`}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+            <View style={{ flex: 1, gap: 4 }}>
+              <T v="h3">{i.name}</T>
+              <T v="small" muted>
+                {ABOUT[i.id]}
+              </T>
+              <T v="small" style={{ fontWeight: '600' }}>{`${fmt(PIECES_PER_INST)} упражнений · выучено ${learnedCount(learned, i.id)}`}</T>
+            </View>
+            <Icon name="chevron" color={c.muted} size={22} />
+          </View>
+        </Card>
+      ))}
+
+      <T v="eyebrow">Инструменты</T>
+      <Card style={{ gap: 10 }}>
+        <T v="h3">Тюнер</T>
+        <T v="small" muted>
+          Настрой гитару или бас по микрофону: приложение показывает, какую ноту слышит и насколько она выше или ниже. Есть эталонные звуки струн.
+        </T>
+        <Btn label="Открыть тюнер" onPress={() => router.push('/tuner')} />
+      </Card>
       <Card style={{ gap: 10 }}>
         <T v="h3">Играй под свой трек</T>
         <T v="small" muted>
@@ -56,30 +80,20 @@ export default function CourseScreen() {
         </T>
         <Btn label="Открыть трек" onPress={() => router.push('/track')} />
       </Card>
-
-      {modules.map((m) => {
-        const ps = patternsOf(m.id);
-        const done = countLearned(learned, ps[0].id, ps[ps.length - 1].id);
-        return (
-          <Card key={m.id} onPress={() => router.push(`/module/${m.id}`)} accessibilityLabel={`Модуль ${m.id}. ${m.title}`}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-              <T v="h2" muted style={{ width: 30, textAlign: 'center' }}>
-                {m.id}
-              </T>
-              <View style={{ flex: 1, gap: 4 }}>
-                <T v="h3">{m.title}</T>
-                <T v="small" muted>
-                  {m.goal}
-                </T>
-                <T v="small" style={{ fontWeight: '600' }}>
-                  {`${rhythmsWord(ps.length)} · выучено ${done}`}
-                </T>
-              </View>
-              <Icon name="chevron" color={c.muted} size={22} />
-            </View>
-          </Card>
-        );
-      })}
+      <Card style={{ gap: 10 }}>
+        <T v="h3">Как читать ноты и табулатуру</T>
+        <T v="small" muted>
+          Нотный стан, длительности, табулатура, аккорды, хаммер-он, слайды и подтяжки на живых примерах.
+        </T>
+        <Btn label="Открыть" onPress={() => router.push('/reading')} />
+      </Card>
+      <Card style={{ gap: 10 }}>
+        <T v="h3">План занятий на 12 недель</T>
+        <T v="small" muted>
+          Расписание для начинающего барабанщика.
+        </T>
+        <Btn label="Открыть план" onPress={() => router.push('/plan')} />
+      </Card>
     </Screen>
   );
 }

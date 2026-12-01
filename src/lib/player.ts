@@ -8,7 +8,7 @@ import { renderLoop } from './synth';
 let audioModeSet = false;
 
 /** Звук должен идти и при выключенном беззвучном режиме iPhone, иначе метроном «молчит» */
-async function ensureAudioMode(): Promise<void> {
+export async function ensureAudioMode(): Promise<void> {
   if (audioModeSet) return;
   audioModeSet = true;
   try {
@@ -18,7 +18,7 @@ async function ensureAudioMode(): Promise<void> {
   }
 }
 
-interface Stored {
+export interface Stored {
   uri: string;
   dispose: () => void;
 }
@@ -26,12 +26,12 @@ interface Stored {
 let seq = 0;
 
 /** Сохраняет WAV так, чтобы плеер мог его открыть: файл в кэше на телефоне, Blob на вебе */
-function persist(wav: Uint8Array): Stored {
+export function persist(wav: Uint8Array): Stored {
   if (Platform.OS === 'web') {
     const url = URL.createObjectURL(new Blob([wav as BlobPart], { type: 'audio/wav' }));
     return { uri: url, dispose: () => URL.revokeObjectURL(url) };
   }
-  const file = new File(Paths.cache, `barabany-loop-${++seq}.wav`);
+  const file = new File(Paths.cache, `mm-loop-${++seq}.wav`);
   file.create({ overwrite: true });
   file.write(wav);
   return {

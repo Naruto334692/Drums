@@ -152,3 +152,26 @@ export function Stepper({ value, onChange }: { value: number; onChange: (bpm: nu
     </View>
   );
 }
+
+/** Кнопка-фильтр: включена или выключена */
+export function Chip({ label, on, onPress }: { label: string; on: boolean; onPress: () => void }) {
+  const c = useTheme();
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityState={{ selected: on }}
+      style={{
+        minHeight: 38,
+        paddingHorizontal: 12,
+        justifyContent: 'center',
+        borderRadius: 19,
+        borderWidth: 1,
+        borderColor: on ? c.ink : c.line,
+        backgroundColor: on ? c.ink : c.surface,
+      }}
+    >
+      <Text style={{ color: on ? c.onInk : c.fg, fontSize: 14, fontWeight: '600' }}>{label}</Text>
+    </Pressable>
+  );
+}

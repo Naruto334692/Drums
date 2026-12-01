@@ -29,6 +29,8 @@ function Shell() {
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen name="module/[id]" options={{ title: 'Модуль' }} />
         <Stack.Screen name="rhythm/[id]" options={{ title: 'Ритм' }} />
+        <Stack.Screen name="piece/[inst]/[n]" options={{ title: 'Упражнение' }} />
+        <Stack.Screen name="reading" options={{ title: 'Как читать ноты' }} />
       </Stack>
     </>
   );

@@ -1,0 +1,776 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Тюнер</title>
+<style>
+
+:root {
+  --bg: #eef1f4; --surface: #ffffff; --fg: #141a22; --muted: #566170; --line: #d3d9e0; --band: #eef2f7;
+  --ink: #141a22; --onink: #ffffff; --drum: #c8620a; --wave: #aab4c0; --beat: #1f5fbf; --err: #b3261e; --ok: #1c8559;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0e1217; --surface: #171c23; --fg: #e8ecf1; --muted: #9aa6b3; --line: #2a323c; --band: #1d242d;
+    --ink: #f1f4f8; --onink: #0e1217; --drum: #ffb02e; --wave: #56626f; --beat: #6ca3ff; --err: #ff8a80; --ok: #4cc38a;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0e1217; --surface: #171c23; --fg: #e8ecf1; --muted: #9aa6b3; --line: #2a323c; --band: #1d242d;
+  --ink: #f1f4f8; --onink: #0e1217; --drum: #ffb02e; --wave: #56626f; --beat: #6ca3ff; --err: #ff8a80; --ok: #4cc38a;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0; background: var(--bg); color: var(--fg);
+  font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  padding-block: 16px calc(24px + env(safe-area-inset-bottom, 0px));
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+main { max-width: 720px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
+h1 { font-size: 26px; line-height: 1.15; margin: 0; text-wrap: balance; }
+h2 { font-size: 17px; margin: 0; }
+p { margin: 0; }
+.eyebrow { font: 600 12px ui-monospace, Menlo, Consolas, monospace; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
+.muted { color: var(--muted); }
+.small { font-size: 14px; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 14px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.row > * { min-width: 0; }
+.grow { flex: 1 1 0; }
+button {
+  font: inherit; font-weight: 600; color: var(--fg); background: var(--surface); border: 1px solid var(--line);
+  border-radius: 12px; min-height: 44px; padding: 0 14px; cursor: pointer; touch-action: manipulation;
+}
+button:active { opacity: .7; }
+button:disabled { opacity: .45; cursor: default; }
+button.primary { background: var(--ink); color: var(--onink); border-color: var(--ink); }
+button.sm { min-height: 38px; padding: 0 12px; font-size: 14px; }
+button[aria-pressed="true"] { background: var(--ink); color: var(--onink); border-color: var(--ink); }
+button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--beat); outline-offset: 2px; }
+
+#status { font-size: 15px; }
+#status.err { color: var(--err); font-weight: 600; }
+.time { font: 600 15px ui-monospace, Menlo, Consolas, monospace; font-variant-numeric: tabular-nums; }
+.switch { position: relative; width: 56px; height: 32px; min-height: 32px; padding: 0; border-radius: 16px; flex: none; }
+.switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 24px; height: 24px; border-radius: 50%; background: var(--muted); transition: transform .15s; }
+.switch[aria-checked="true"] { background: var(--ink); border-color: var(--ink); }
+.switch[aria-checked="true"]::after { transform: translateX(24px); background: var(--onink); }
+select { font: inherit; min-height: 38px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); color: var(--fg); padding: 0 8px; min-width: 0; }
+.seg button[aria-pressed="true"], button[aria-pressed="true"] { background: var(--ink); color: var(--onink); border-color: var(--ink); }
+.hint { font-size: 14px; color: var(--muted); }
+.seg { display: flex; gap: 6px; flex-wrap: wrap; }
+.seg button { flex: 1 1 0; }
+.gauge { width: 100%; max-width: 420px; margin: 0 auto; display: block; }
+.gauge .zone { fill: var(--ok); opacity: .22; }
+.gauge .tick { stroke: var(--muted); stroke-width: 2; }
+.gauge .tick.mid { stroke: var(--fg); stroke-width: 3; }
+.gauge .arc { stroke: var(--line); stroke-width: 10; fill: none; }
+#needle { transition: opacity .2s; }
+#needle line { stroke: var(--fg); stroke-width: 4; stroke-linecap: round; }
+#needle circle { fill: var(--fg); }
+.read { text-align: center; display: flex; flex-direction: column; gap: 2px; margin-top: -6px; }
+#note { font: 800 64px/1 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+#note small { font: 600 22px/1 ui-monospace, Menlo, Consolas, monospace; color: var(--muted); margin-left: 6px; }
+#cents { font: 700 22px ui-monospace, Menlo, Consolas, monospace; font-variant-numeric: tabular-nums; }
+#hz { font: 600 14px ui-monospace, Menlo, Consolas, monospace; color: var(--muted); }
+#verdict { font-size: 18px; font-weight: 700; min-height: 26px; }
+#verdict.ok { color: var(--ok); }
+#verdict.err { color: var(--err); }
+.strings { display: grid; grid-template-columns: repeat(auto-fit, minmax(76px, 1fr)); gap: 8px; }
+.strings button { display: flex; flex-direction: column; align-items: center; gap: 2px; min-height: 64px; padding: 6px; }
+.strings button b { font-size: 22px; line-height: 1; }
+.strings button span { font: 600 12px ui-monospace, Menlo, Consolas, monospace; color: var(--muted); }
+.strings button.near { border-color: var(--beat); box-shadow: inset 0 0 0 2px var(--beat); }
+.strings button.done { border-color: var(--ok); }
+.strings button.done b::after { content: " ✓"; color: var(--ok); font-size: 16px; }
+.strings button.locked { background: var(--ink); color: var(--onink); border-color: var(--ink); }
+.strings button.locked span { color: var(--onink); }
+.level { height: 6px; border-radius: 3px; background: var(--band); overflow: hidden; }
+.level > i { display: block; height: 100%; width: 0; background: var(--beat); transition: width .08s linear; }
+[hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <header style="display:flex;flex-direction:column;gap:6px">
+    <p class="eyebrow">Инструменты</p>
+    <h1>Тюнер</h1>
+    <p class="muted small">Включи микрофон, сыграй открытую струну и смотри на стрелку: она в середине, когда струна настроена. Звук обрабатывается на телефоне и никуда не отправляется.</p>
+  </header>
+
+  <section class="card" aria-label="Инструмент и строй">
+    <div class="seg" role="group" aria-label="Инструмент">
+      <button id="inst-gt" type="button" aria-pressed="true">Гитара</button>
+      <button id="inst-bs" type="button" aria-pressed="false">Бас-гитара</button>
+    </div>
+    <div class="row">
+      <label for="tuning" class="muted small">Строй</label>
+      <select id="tuning" class="grow"></select>
+    </div>
+    <div class="row" style="justify-content:space-between">
+      <span id="modeLabel" class="small">Любая нота (хроматический режим)</span>
+      <button id="chromatic" class="switch" type="button" role="switch" aria-checked="false" aria-labelledby="modeLabel"></button>
+    </div>
+  </section>
+
+  <section class="card" aria-label="Показания тюнера">
+    <svg class="gauge" viewBox="0 0 300 175" role="img" aria-label="Шкала отклонения от ноты в центах">
+      <path class="arc" d="M 40 150 A 110 110 0 0 1 260 150"/>
+      <g id="ticks"></g>
+      <g id="needle" style="opacity:.25"><line x1="150" y1="150" x2="150" y2="58"/><circle cx="150" cy="150" r="7"/></g>
+      <text x="38" y="170" font-size="13" fill="var(--muted)" text-anchor="middle">−50</text>
+      <text x="262" y="170" font-size="13" fill="var(--muted)" text-anchor="middle">+50</text>
+      <text x="150" y="30" font-size="13" fill="var(--muted)" text-anchor="middle">центы</text>
+    </svg>
+    <div class="read" aria-live="polite">
+      <div id="note">—</div>
+      <div id="cents">&nbsp;</div>
+      <div id="hz">&nbsp;</div>
+      <div id="verdict" role="status">Нажми «Включить микрофон»</div>
+    </div>
+    <div class="level" aria-hidden="true"><i id="lvl"></i></div>
+    <button id="mic" class="primary" type="button">Включить микрофон</button>
+    <p id="status" class="small" hidden></p>
+  </section>
+
+  <section class="card" aria-label="Струны">
+    <div class="row" style="justify-content:space-between">
+      <h2>Струны и эталонный звук</h2>
+      <button id="auto" class="sm" type="button" hidden>Определять самому</button>
+    </div>
+    <p class="hint">Нажми на струну: прозвучит нужная нота, и тюнер будет сравнивать звук именно с ней. Подтягивай струну до нужной ноты снизу, чтобы строй держался дольше.</p>
+    <div id="strings" class="strings"></div>
+  </section>
+
+  <section class="card" aria-label="Настройки">
+    <div class="row" style="justify-content:space-between">
+      <div><h2>Нота Ля первой октавы</h2><p class="hint">Обычно 440 Гц. Меняй, только если нужно подстроиться под другой инструмент.</p></div>
+      <div class="row">
+        <button id="a-dn" class="sm" type="button" aria-label="Ниже на 1 Гц">−</button>
+        <span id="a4" class="time" style="min-width:64px;text-align:center">440 Гц</span>
+        <button id="a-up" class="sm" type="button" aria-label="Выше на 1 Гц">+</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="card" aria-label="Советы">
+    <h2>Как настраивать</h2>
+    <p class="small">Тихая комната, телефон ближе к подставке гитары. Играй одну струну, не заглушая соседние. Звук должен быть открытым, без прижатия лада. Стрелка вправо — струна выше ноты, ослабь колок; влево — ниже, подтяни.</p>
+    <p class="small muted">Тюнер слушает через микрофон телефона. Это удобно и точно для обычной настройки, но шумная комната или сильный гудящий шум может сбивать показания.</p>
+  </section>
+</main>
+<script>
+/*
+ * Определение высоты звука (метод YIN) для тюнера. Чистые вычисления без обращения к странице:
+ * сначала грубый поиск периода на прореженном сигнале (быстро), потом уточнение на полной частоте дискретизации.
+ * Работает и в браузере (window.Pitch), и в Node (module.exports) — так его можно проверить на записанных нотах.
+ */
+(function (root) {
+  'use strict';
+
+  /** Скользящий средний по D отсчётам с шагом D: простой фильтр низких частот и прореживание */
+  function decimate(x, D) {
+    var n = Math.floor(x.length / D);
+    var y = new Float32Array(n);
+    for (var i = 0; i < n; i++) {
+      var s = 0;
+      for (var k = 0; k < D; k++) s += x[i * D + k];
+      y[i] = s / D;
+    }
+    return y;
+  }
+
+  function parabola(a, b, c) {
+    var d = a - 2 * b + c;
+    return d === 0 ? 0 : (0.5 * (a - c)) / d;
+  }
+
+  /**
+   * x — последние отсчёты с микрофона, sr — частота дискретизации, fmin/fmax — границы поиска, Гц.
+   * Возвращает { freq, clarity, rms }. freq = 0, если ноты не слышно или она не похожа на один тон.
+   */
+  function detect(x, sr, fmin, fmax) {
+    var n = x.length;
+    var energy = 0;
+    for (var i = 0; i < n; i++) energy += x[i] * x[i];
+    var rms = Math.sqrt(energy / n);
+    var out = { freq: 0, clarity: 0, rms: rms };
+    if (rms < 0.0015) return out;
+
+    var D = Math.max(1, Math.round(sr / 12000));
+    var xd = decimate(x, D);
+    var sd = sr / D;
+    var tauMin = Math.max(2, Math.floor(sd / fmax));
+    var tauMax = Math.min(Math.floor(xd.length / 2) - 2, Math.ceil(sd / fmin));
+    var W = xd.length - tauMax - 1;
+    if (W < 64 || tauMax <= tauMin + 2) return out;
+
+    // разностная функция и её нормировка (CMND)
+    var cm = new Float64Array(tauMax + 2);
+    cm[0] = 1;
+    var run = 0;
+    for (var tau = 1; tau <= tauMax + 1 && tau + W <= xd.length; tau++) {
+      var s = 0;
+      for (var j = 0; j < W; j++) {
+        var df = xd[j] - xd[j + tau];
+        s += df * df;
+      }
+      run += s;
+      cm[tau] = run > 0 ? (s * tau) / run : 1;
+    }
+    // первый провал ниже порога; если такого нет — глубочайший
+    var thr = 0.15;
+    var best = -1;
+    for (var t = tauMin; t <= tauMax; t++) {
+      if (cm[t] < thr) {
+        while (t + 1 <= tauMax && cm[t + 1] < cm[t]) t++;
+        best = t;
+        break;
+      }
+    }
+    if (best < 0) {
+      var mn = 1e9;
+      for (var u = tauMin; u <= tauMax; u++) {
+        if (cm[u] < mn) {
+          mn = cm[u];
+          best = u;
+        }
+      }
+      if (mn > 0.45) return out;
+    }
+    var clarity = 1 - cm[best];
+    var tauC = best + parabola(cm[best - 1], cm[best], cm[best + 1]);
+
+    // уточнение на полной частоте: ищем минимум разности рядом с найденным периодом
+    var t0 = Math.round(tauC * D);
+    var Wf = Math.min(4096, n - (t0 + D + 3) - 1);
+    if (Wf < 256) {
+      out.freq = sd / tauC;
+      out.clarity = clarity;
+      return out;
+    }
+    var lo = Math.max(2, t0 - D - 1);
+    var hi = t0 + D + 1;
+    var dv = [];
+    for (var tt = lo - 1; tt <= hi + 1; tt++) {
+      var ss = 0;
+      for (var jj = 0; jj < Wf; jj++) {
+        var e = x[jj] - x[jj + tt];
+        ss += e * e;
+      }
+      dv.push(ss);
+    }
+    var bi = 1;
+    for (var q = 1; q < dv.length - 1; q++) if (dv[q] < dv[bi]) bi = q;
+    var tauF = lo - 1 + bi + parabola(dv[bi - 1], dv[bi], dv[bi + 1]);
+    out.freq = sr / tauF;
+    out.clarity = clarity;
+    return out;
+  }
+
+  var api = { detect: detect };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else root.Pitch = api;
+})(typeof window !== 'undefined' ? window : this);
+
+</script>
+<script>
+/* Тюнер: микрофон, определение ноты, стрелка, эталонные звуки. Алгоритм высоты — в pitch.js. */
+(function () {
+  'use strict';
+
+  var RU_S = ['До', 'До♯', 'Ре', 'Ре♯', 'Ми', 'Фа', 'Фа♯', 'Соль', 'Соль♯', 'Ля', 'Ля♯', 'Си'];
+  var EN_S = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B'];
+  var RU_F = ['До', 'Ре♭', 'Ре', 'Ми♭', 'Ми', 'Фа', 'Соль♭', 'Соль', 'Ля♭', 'Ля', 'Си♭', 'Си'];
+  var EN_F = ['C', 'D♭', 'D', 'E♭', 'E', 'F', 'G♭', 'G', 'A♭', 'A', 'B♭', 'B'];
+
+  // Струны от самой низкой к самой высокой, в номерах MIDI (Ля первой октавы = 69)
+  var TUNINGS = {
+    gt: [
+      { name: 'Стандартный: Ми Ля Ре Соль Си Ми', midi: [40, 45, 50, 55, 59, 64], flats: false },
+      { name: 'Drop D: Ре Ля Ре Соль Си Ми', midi: [38, 45, 50, 55, 59, 64], flats: false },
+      { name: 'Полтона ниже: Ми♭ Ля♭ Ре♭ Соль♭ Си♭ Ми♭', midi: [39, 44, 49, 54, 58, 63], flats: true },
+    ],
+    bs: [
+      { name: '4 струны: Ми Ля Ре Соль', midi: [28, 33, 38, 43], flats: false },
+      { name: '5 струн: Си Ми Ля Ре Соль', midi: [23, 28, 33, 38, 43], flats: false },
+      { name: 'Drop D: Ре Ля Ре Соль', midi: [26, 33, 38, 43], flats: false },
+    ],
+  };
+
+  var $ = function (id) {
+    return document.getElementById(id);
+  };
+  var S = { inst: 'gt', tun: { gt: 0, bs: 0 }, chromatic: false, a4: 440, locked: null, done: {}, running: false };
+  var ctx = null;
+  var stream = null;
+  var analyser = null;
+  var buf = null;
+  var timer = null;
+  var tone = null;
+  var ignoreUntil = 0;
+  var hist = [];
+  var lastIdx = -2;
+  var lastValid = 0;
+  var okRun = 0;
+  var needleCur = 0;
+  var needleTarget = 0;
+  var raf = 0;
+
+  function save() {
+    try {
+      localStorage.setItem('mm.tuner', JSON.stringify({ inst: S.inst, tun: S.tun, chromatic: S.chromatic, a4: S.a4 }));
+    } catch (e) {
+      /* хранилище недоступно: настройки не запоминаем */
+    }
+  }
+  function load() {
+    try {
+      var j = JSON.parse(localStorage.getItem('mm.tuner') || 'null');
+      if (!j) return;
+      if (j.inst === 'gt' || j.inst === 'bs') S.inst = j.inst;
+      if (j.tun && typeof j.tun.gt === 'number' && typeof j.tun.bs === 'number') S.tun = j.tun;
+      S.chromatic = !!j.chromatic;
+      if (typeof j.a4 === 'number' && j.a4 >= 400 && j.a4 <= 480) S.a4 = Math.round(j.a4);
+    } catch (e) {
+      /* пустое хранилище */
+    }
+  }
+
+  var tuning = function () {
+    var list = TUNINGS[S.inst];
+    return list[Math.min(S.tun[S.inst], list.length - 1)];
+  };
+  var freqOf = function (m) {
+    return S.a4 * Math.pow(2, (m - 69) / 12);
+  };
+  function noteName(m, flats) {
+    var k = ((m % 12) + 12) % 12;
+    var oct = Math.floor(m / 12) - 1;
+    return { ru: (flats ? RU_F : RU_S)[k], en: (flats ? EN_F : EN_S)[k] + oct };
+  }
+
+  // ---------------------------------------------------------------------------------------------------------
+  // Вид
+  // ---------------------------------------------------------------------------------------------------------
+
+  function P(a, r) {
+    var t = (a * Math.PI) / 180;
+    return [150 + r * Math.sin(t), 150 - r * Math.cos(t)];
+  }
+  function drawGauge() {
+    var g = '';
+    var z0 = P(-7, 90);
+    var z1 = P(-7, 112);
+    var z2 = P(7, 112);
+    var z3 = P(7, 90);
+    g += '<path class="zone" d="M' + z0 + 'L' + z1 + 'A112 112 0 0 1 ' + z2 + 'L' + z3 + 'A90 90 0 0 0 ' + z0 + 'Z"/>';
+    for (var c = -50; c <= 50; c += 10) {
+      var a = (c / 50) * 70;
+      var mid = c === 0;
+      var p1 = P(a, mid ? 88 : 98);
+      var p2 = P(a, 108);
+      g += '<line class="tick' + (mid ? ' mid' : '') + '" x1="' + p1[0].toFixed(1) + '" y1="' + p1[1].toFixed(1) + '" x2="' + p2[0].toFixed(1) + '" y2="' + p2[1].toFixed(1) + '"/>';
+    }
+    $('ticks').innerHTML = g;
+  }
+
+  function setNeedle(deg) {
+    $('needle').setAttribute('transform', 'rotate(' + deg.toFixed(2) + ' 150 150)');
+  }
+  function animate() {
+    raf = 0;
+    needleCur += (needleTarget - needleCur) * 0.3;
+    setNeedle(needleCur);
+    if (Math.abs(needleTarget - needleCur) > 0.05) raf = requestAnimationFrame(animate);
+  }
+  function aim(cents, active) {
+    var c = Math.max(-55, Math.min(55, cents));
+    needleTarget = (c / 50) * 70;
+    $('needle').style.opacity = active ? '1' : '0.25';
+    if (!raf) raf = requestAnimationFrame(animate);
+  }
+
+  function verdict(text, cls) {
+    var v = $('verdict');
+    v.textContent = text;
+    v.className = cls || '';
+  }
+  function setStatus(text, isErr) {
+    var s = $('status');
+    s.hidden = !text;
+    s.textContent = text || '';
+    s.className = 'small' + (isErr ? ' err' : '');
+  }
+
+  function renderStrings() {
+    var t = tuning();
+    var n = t.midi.length;
+    var html = '';
+    for (var i = 0; i < n; i++) {
+      var nm = noteName(t.midi[i], t.flats);
+      var cls = (S.locked === i ? ' locked' : '') + (S.done[S.inst + S.tun[S.inst] + ':' + i] ? ' done' : '');
+      html +=
+        '<button type="button" data-i="' + i + '" class="' + cls.trim() + '" aria-label="Струна ' + (n - i) + ', ' + nm.ru + ', нажми, чтобы услышать ноту">' +
+        '<b>' + nm.ru + '</b><span>' + (n - i) + ' · ' + nm.en + '</span></button>';
+    }
+    $('strings').innerHTML = html;
+    $('auto').hidden = S.locked === null;
+  }
+  function markNear(idx) {
+    var bs = $('strings').children;
+    for (var i = 0; i < bs.length; i++) bs[i].classList.toggle('near', i === idx);
+  }
+
+  function renderTop() {
+    $('inst-gt').setAttribute('aria-pressed', String(S.inst === 'gt'));
+    $('inst-bs').setAttribute('aria-pressed', String(S.inst === 'bs'));
+    var sel = $('tuning');
+    var list = TUNINGS[S.inst];
+    var html = '';
+    for (var i = 0; i < list.length; i++) html += '<option value="' + i + '">' + list[i].name + '</option>';
+    sel.innerHTML = html;
+    sel.value = String(S.tun[S.inst]);
+    $('chromatic').setAttribute('aria-checked', String(S.chromatic));
+    $('a4').textContent = S.a4 + ' Гц';
+    renderStrings();
+    idle();
+  }
+
+  function idle() {
+    $('note').textContent = '—';
+    $('cents').innerHTML = '&nbsp;';
+    $('hz').innerHTML = '&nbsp;';
+    aim(0, false);
+    markNear(-1);
+    hist = [];
+    okRun = 0;
+    lastIdx = -2;
+    verdict(S.running ? (S.chromatic ? 'Сыграй любую ноту' : S.locked !== null ? 'Сыграй выбранную струну' : 'Сыграй открытую струну') : 'Нажми «Включить микрофон»');
+  }
+
+  // ---------------------------------------------------------------------------------------------------------
+  // Показания
+  // ---------------------------------------------------------------------------------------------------------
+
+  function median(a) {
+    var b = a.slice().sort(function (x, y) {
+      return x - y;
+    });
+    return b[Math.floor(b.length / 2)];
+  }
+
+  function centWord(n) {
+    var a = n % 100;
+    var b = n % 10;
+    return a >= 11 && a <= 14 ? 'центов' : b === 1 ? 'цент' : b >= 2 && b <= 4 ? 'цента' : 'центов';
+  }
+
+  function show(freq) {
+    var t = tuning();
+    var idx = -1;
+    var cents;
+    var nm;
+    if (S.chromatic) {
+      var mf = 69 + 12 * Math.log2(freq / S.a4);
+      var m = Math.round(mf);
+      cents = (mf - m) * 100;
+      nm = noteName(m, false);
+    } else {
+      if (S.locked !== null) idx = S.locked;
+      else {
+        var best = 1e9;
+        for (var i = 0; i < t.midi.length; i++) {
+          var d = Math.abs(Math.log2(freq / freqOf(t.midi[i])));
+          if (d < best) {
+            best = d;
+            idx = i;
+          }
+        }
+      }
+      cents = 1200 * Math.log2(freq / freqOf(t.midi[idx]));
+      nm = noteName(t.midi[idx], t.flats);
+    }
+    if (idx !== lastIdx) {
+      hist = [];
+      okRun = 0;
+      lastIdx = idx;
+    }
+    hist.push(cents);
+    if (hist.length > 5) hist.shift();
+    var c = median(hist);
+    $('note').innerHTML = nm.ru + '<small>' + nm.en + '</small>';
+    var rc = Math.round(c);
+    $('cents').textContent = (rc > 0 ? '+' : rc < 0 ? '−' : '') + Math.abs(rc) + ' ' + centWord(Math.abs(rc));
+    $('hz').textContent = freq.toFixed(1) + ' Гц';
+    aim(c, true);
+    markNear(idx);
+    if (!S.chromatic && S.locked !== null && Math.abs(c) > 300) {
+      verdict('Это другая струна. Сыграй «' + nm.ru + '»', 'err');
+      okRun = 0;
+      return;
+    }
+    if (Math.abs(c) <= 5) {
+      verdict('Строй ✓', 'ok');
+      okRun++;
+      if (okRun >= 6 && idx >= 0) {
+        var key = S.inst + S.tun[S.inst] + ':' + idx;
+        if (!S.done[key]) {
+          S.done[key] = true;
+          var b = $('strings').children[idx];
+          if (b) b.classList.add('done');
+        }
+      }
+    } else {
+      okRun = 0;
+      verdict(c < 0 ? 'Низко: подтяни струну' : 'Высоко: ослабь струну', 'err');
+    }
+  }
+
+  function range() {
+    var t = tuning();
+    var lo = freqOf(t.midi[0]);
+    var hi = freqOf(t.midi[t.midi.length - 1]);
+    if (S.chromatic) return S.inst === 'bs' ? [24, 600] : [60, 1400];
+    return [lo * 0.75, hi * 2.2];
+  }
+
+  function tick() {
+    if (!analyser) return;
+    analyser.getFloatTimeDomainData(buf);
+    var now = performance.now();
+    var level = 0;
+    // индикатор громкости: от −60 до −10 дБ
+    var e = 0;
+    for (var i = 0; i < buf.length; i += 4) e += buf[i] * buf[i];
+    var rms = Math.sqrt(e / (buf.length / 4));
+    level = Math.max(0, Math.min(1, (20 * Math.log10(rms + 1e-9) + 60) / 50));
+    $('lvl').style.width = (level * 100).toFixed(0) + '%';
+    if (now < ignoreUntil) return; // звучит эталон: микрофон слышит динамик
+    var r = window.Pitch.detect(buf, ctx.sampleRate, range()[0], range()[1]);
+    window.__lastReading = r;
+    if (r.freq > 0 && r.clarity >= 0.85) {
+      lastValid = now;
+      show(r.freq);
+    } else if (now - lastValid > 700 && lastIdx !== -2) {
+      idle();
+    }
+  }
+
+  // ---------------------------------------------------------------------------------------------------------
+  // Микрофон
+  // ---------------------------------------------------------------------------------------------------------
+
+  function ensureCtx() {
+    if (!ctx) {
+      var AC = window.AudioContext || window.webkitAudioContext;
+      ctx = new AC();
+    }
+    return ctx.resume ? ctx.resume() : Promise.resolve();
+  }
+
+  function stopMic() {
+    if (timer) clearInterval(timer);
+    timer = null;
+    if (stream) {
+      stream.getTracks().forEach(function (t) {
+        t.stop();
+      });
+    }
+    stream = null;
+    analyser = null;
+    S.running = false;
+    $('mic').textContent = 'Включить микрофон';
+    $('mic').classList.add('primary');
+    $('lvl').style.width = '0';
+    idle();
+  }
+
+  function startMic() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      setStatus('Микрофон здесь недоступен: система или окно не разрешают доступ к нему.', true);
+      return;
+    }
+    setStatus('Запрашиваю доступ к микрофону…', false);
+    ensureCtx()
+      .then(function () {
+        return navigator.mediaDevices.getUserMedia({
+          audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 },
+        });
+      })
+      .then(function (s) {
+        stream = s;
+        var src = ctx.createMediaStreamSource(s);
+        analyser = ctx.createAnalyser();
+        analyser.fftSize = 8192;
+        analyser.smoothingTimeConstant = 0;
+        src.connect(analyser);
+        buf = new Float32Array(analyser.fftSize);
+        S.running = true;
+        setStatus('', false);
+        $('mic').textContent = 'Выключить микрофон';
+        $('mic').classList.remove('primary');
+        idle();
+        timer = setInterval(tick, 50);
+      })
+      .catch(function (err) {
+        var name = err && err.name;
+        if (name === 'NotAllowedError' || name === 'SecurityError' || name === 'PermissionDeniedError') {
+          setStatus('Нет доступа к микрофону. Разреши его для приложения в настройках телефона и нажми кнопку ещё раз.', true);
+        } else if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
+          setStatus('Микрофон не найден.', true);
+        } else {
+          setStatus('Не удалось включить микрофон' + (err && err.message ? ': ' + err.message : '.'), true);
+        }
+      });
+  }
+
+  // ---------------------------------------------------------------------------------------------------------
+  // Эталонный звук
+  // ---------------------------------------------------------------------------------------------------------
+
+  function stopTone() {
+    if (!tone) return;
+    try {
+      tone.g.gain.cancelScheduledValues(ctx.currentTime);
+      tone.g.gain.setTargetAtTime(0.0001, ctx.currentTime, 0.03);
+      tone.oscs.forEach(function (o) {
+        o.stop(ctx.currentTime + 0.2);
+      });
+    } catch (e) {
+      /* звук уже закончился */
+    }
+    tone = null;
+  }
+
+  function playTone(freq, idx) {
+    var same = tone && tone.idx === idx;
+    stopTone();
+    ignoreUntil = performance.now() + 400;
+    if (same) return;
+    ensureCtx().then(function () {
+      var t = ctx.currentTime;
+      var g = ctx.createGain();
+      g.connect(ctx.destination);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.3, t + 0.04);
+      g.gain.setValueAtTime(0.3, t + 2.4);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 3.2);
+      // динамики телефона почти не воспроизводят низкие ноты: для них усиливаем верхние гармоники, высота слышна по ним
+      var low = freq < 130;
+      var amps = low ? [0.45, 1, 0.8, 0.5, 0.3] : [1, 0.3, 0.1];
+      var oscs = [];
+      for (var h = 0; h < amps.length; h++) {
+        var o = ctx.createOscillator();
+        o.type = 'sine';
+        o.frequency.value = freq * (h + 1);
+        var gh = ctx.createGain();
+        gh.gain.value = amps[h] / (low ? 2.2 : 1.4);
+        o.connect(gh);
+        gh.connect(g);
+        o.start(t);
+        o.stop(t + 3.3);
+        oscs.push(o);
+      }
+      tone = { g: g, oscs: oscs, idx: idx };
+      ignoreUntil = performance.now() + 3600;
+      setTimeout(function () {
+        if (tone && tone.g === g) tone = null;
+      }, 3400);
+    });
+  }
+
+  // ---------------------------------------------------------------------------------------------------------
+  // События
+  // ---------------------------------------------------------------------------------------------------------
+
+  function pickInst(i) {
+    if (S.inst === i) return;
+    S.inst = i;
+    S.locked = null;
+    save();
+    renderTop();
+  }
+
+  function init() {
+    load();
+    drawGauge();
+    renderTop();
+    $('inst-gt').onclick = function () {
+      pickInst('gt');
+    };
+    $('inst-bs').onclick = function () {
+      pickInst('bs');
+    };
+    $('tuning').onchange = function () {
+      S.tun[S.inst] = Number($('tuning').value);
+      S.locked = null;
+      save();
+      renderTop();
+    };
+    $('chromatic').onclick = function () {
+      S.chromatic = !S.chromatic;
+      S.locked = null;
+      save();
+      renderTop();
+    };
+    $('mic').onclick = function () {
+      if (S.running) stopMic();
+      else startMic();
+    };
+    $('auto').onclick = function () {
+      S.locked = null;
+      renderStrings();
+      idle();
+    };
+    $('strings').onclick = function (ev) {
+      var b = ev.target.closest ? ev.target.closest('button') : null;
+      if (!b) return;
+      var i = Number(b.getAttribute('data-i'));
+      if (S.chromatic) {
+        S.chromatic = false;
+        $('chromatic').setAttribute('aria-checked', 'false');
+        save();
+      }
+      S.locked = i;
+      renderStrings();
+      lastIdx = -2;
+      playTone(freqOf(tuning().midi[i]), i);
+      verdict('Звучит эталон: ' + noteName(tuning().midi[i], tuning().flats).ru);
+    };
+    function a4(d) {
+      S.a4 = Math.max(430, Math.min(450, S.a4 + d));
+      $('a4').textContent = S.a4 + ' Гц';
+      save();
+    }
+    $('a-dn').onclick = function () {
+      a4(-1);
+    };
+    $('a-up').onclick = function () {
+      a4(1);
+    };
+  }
+
+  window.__setTheme = function (t) {
+    document.documentElement.setAttribute('data-theme', t === 'dark' ? 'dark' : 'light');
+  };
+  window.TunerApp = {
+    /** Ушли с экрана: выключить микрофон и звук */
+    pause: function () {
+      stopTone();
+      if (S.running) stopMic();
+    },
+    state: S,
+  };
+  init();
+})();
+
+</script>
+</body>
+</html>

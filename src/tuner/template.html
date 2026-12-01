@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Тюнер</title>
+<style>
+
+:root {
+  --bg: #eef1f4; --surface: #ffffff; --fg: #141a22; --muted: #566170; --line: #d3d9e0; --band: #eef2f7;
+  --ink: #141a22; --onink: #ffffff; --drum: #c8620a; --wave: #aab4c0; --beat: #1f5fbf; --err: #b3261e; --ok: #1c8559;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0e1217; --surface: #171c23; --fg: #e8ecf1; --muted: #9aa6b3; --line: #2a323c; --band: #1d242d;
+    --ink: #f1f4f8; --onink: #0e1217; --drum: #ffb02e; --wave: #56626f; --beat: #6ca3ff; --err: #ff8a80; --ok: #4cc38a;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0e1217; --surface: #171c23; --fg: #e8ecf1; --muted: #9aa6b3; --line: #2a323c; --band: #1d242d;
+  --ink: #f1f4f8; --onink: #0e1217; --drum: #ffb02e; --wave: #56626f; --beat: #6ca3ff; --err: #ff8a80; --ok: #4cc38a;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0; background: var(--bg); color: var(--fg);
+  font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  padding-block: 16px calc(24px + env(safe-area-inset-bottom, 0px));
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+main { max-width: 720px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
+h1 { font-size: 26px; line-height: 1.15; margin: 0; text-wrap: balance; }
+h2 { font-size: 17px; margin: 0; }
+p { margin: 0; }
+.eyebrow { font: 600 12px ui-monospace, Menlo, Consolas, monospace; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
+.muted { color: var(--muted); }
+.small { font-size: 14px; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 14px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.row > * { min-width: 0; }
+.grow { flex: 1 1 0; }
+button {
+  font: inherit; font-weight: 600; color: var(--fg); background: var(--surface); border: 1px solid var(--line);
+  border-radius: 12px; min-height: 44px; padding: 0 14px; cursor: pointer; touch-action: manipulation;
+}
+button:active { opacity: .7; }
+button:disabled { opacity: .45; cursor: default; }
+button.primary { background: var(--ink); color: var(--onink); border-color: var(--ink); }
+button.sm { min-height: 38px; padding: 0 12px; font-size: 14px; }
+button[aria-pressed="true"] { background: var(--ink); color: var(--onink); border-color: var(--ink); }
+button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--beat); outline-offset: 2px; }
+
+#status { font-size: 15px; }
+#status.err { color: var(--err); font-weight: 600; }
+.time { font: 600 15px ui-monospace, Menlo, Consolas, monospace; font-variant-numeric: tabular-nums; }
+.switch { position: relative; width: 56px; height: 32px; min-height: 32px; padding: 0; border-radius: 16px; flex: none; }
+.switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 24px; height: 24px; border-radius: 50%; background: var(--muted); transition: transform .15s; }
+.switch[aria-checked="true"] { background: var(--ink); border-color: var(--ink); }
+.switch[aria-checked="true"]::after { transform: translateX(24px); background: var(--onink); }
+select { font: inherit; min-height: 38px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); color: var(--fg); padding: 0 8px; min-width: 0; }
+.seg button[aria-pressed="true"], button[aria-pressed="true"] { background: var(--ink); color: var(--onink); border-color: var(--ink); }
+.hint { font-size: 14px; color: var(--muted); }
+.seg { display: flex; gap: 6px; flex-wrap: wrap; }
+.seg button { flex: 1 1 0; }
+.gauge { width: 100%; max-width: 420px; margin: 0 auto; display: block; }
+.gauge .zone { fill: var(--ok); opacity: .22; }
+.gauge .tick { stroke: var(--muted); stroke-width: 2; }
+.gauge .tick.mid { stroke: var(--fg); stroke-width: 3; }
+.gauge .arc { stroke: var(--line); stroke-width: 10; fill: none; }
+#needle { transition: opacity .2s; }
+#needle line { stroke: var(--fg); stroke-width: 4; stroke-linecap: round; }
+#needle circle { fill: var(--fg); }
+.read { text-align: center; display: flex; flex-direction: column; gap: 2px; margin-top: -6px; }
+#note { font: 800 64px/1 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+#note small { font: 600 22px/1 ui-monospace, Menlo, Consolas, monospace; color: var(--muted); margin-left: 6px; }
+#cents { font: 700 22px ui-monospace, Menlo, Consolas, monospace; font-variant-numeric: tabular-nums; }
+#hz { font: 600 14px ui-monospace, Menlo, Consolas, monospace; color: var(--muted); }
+#verdict { font-size: 18px; font-weight: 700; min-height: 26px; }
+#verdict.ok { color: var(--ok); }
+#verdict.err { color: var(--err); }
+.strings { display: grid; grid-template-columns: repeat(auto-fit, minmax(76px, 1fr)); gap: 8px; }
+.strings button { display: flex; flex-direction: column; align-items: center; gap: 2px; min-height: 64px; padding: 6px; }
+.strings button b { font-size: 22px; line-height: 1; }
+.strings button span { font: 600 12px ui-monospace, Menlo, Consolas, monospace; color: var(--muted); }
+.strings button.near { border-color: var(--beat); box-shadow: inset 0 0 0 2px var(--beat); }
+.strings button.done { border-color: var(--ok); }
+.strings button.done b::after { content: " ✓"; color: var(--ok); font-size: 16px; }
+.strings button.locked { background: var(--ink); color: var(--onink); border-color: var(--ink); }
+.strings button.locked span { color: var(--onink); }
+.level { height: 6px; border-radius: 3px; background: var(--band); overflow: hidden; }
+.level > i { display: block; height: 100%; width: 0; background: var(--beat); transition: width .08s linear; }
+[hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <header style="display:flex;flex-direction:column;gap:6px">
+    <p class="eyebrow">Инструменты</p>
+    <h1>Тюнер</h1>
+    <p class="muted small">Включи микрофон, сыграй открытую струну и смотри на стрелку: она в середине, когда струна настроена. Звук обрабатывается на телефоне и никуда не отправляется.</p>
+  </header>
+
+  <section class="card" aria-label="Инструмент и строй">
+    <div class="seg" role="group" aria-label="Инструмент">
+      <button id="inst-gt" type="button" aria-pressed="true">Гитара</button>
+      <button id="inst-bs" type="button" aria-pressed="false">Бас-гитара</button>
+    </div>
+    <div class="row">
+      <label for="tuning" class="muted small">Строй</label>
+      <select id="tuning" class="grow"></select>
+    </div>
+    <div class="row" style="justify-content:space-between">
+      <span id="modeLabel" class="small">Любая нота (хроматический режим)</span>
+      <button id="chromatic" class="switch" type="button" role="switch" aria-checked="false" aria-labelledby="modeLabel"></button>
+    </div>
+  </section>
+
+  <section class="card" aria-label="Показания тюнера">
+    <svg class="gauge" viewBox="0 0 300 175" role="img" aria-label="Шкала отклонения от ноты в центах">
+      <path class="arc" d="M 40 150 A 110 110 0 0 1 260 150"/>
+      <g id="ticks"></g>
+      <g id="needle" style="opacity:.25"><line x1="150" y1="150" x2="150" y2="58"/><circle cx="150" cy="150" r="7"/></g>
+      <text x="38" y="170" font-size="13" fill="var(--muted)" text-anchor="middle">−50</text>
+      <text x="262" y="170" font-size="13" fill="var(--muted)" text-anchor="middle">+50</text>
+      <text x="150" y="30" font-size="13" fill="var(--muted)" text-anchor="middle">центы</text>
+    </svg>
+    <div class="read" aria-live="polite">
+      <div id="note">—</div>
+      <div id="cents">&nbsp;</div>
+      <div id="hz">&nbsp;</div>
+      <div id="verdict" role="status">Нажми «Включить микрофон»</div>
+    </div>
+    <div class="level" aria-hidden="true"><i id="lvl"></i></div>
+    <button id="mic" class="primary" type="button">Включить микрофон</button>
+    <p id="status" class="small" hidden></p>
+  </section>
+
+  <section class="card" aria-label="Струны">
+    <div class="row" style="justify-content:space-between">
+      <h2>Струны и эталонный звук</h2>
+      <button id="auto" class="sm" type="button" hidden>Определять самому</button>
+    </div>
+    <p class="hint">Нажми на струну: прозвучит нужная нота, и тюнер будет сравнивать звук именно с ней. Подтягивай струну до нужной ноты снизу, чтобы строй держался дольше.</p>
+    <div id="strings" class="strings"></div>
+  </section>
+
+  <section class="card" aria-label="Настройки">
+    <div class="row" style="justify-content:space-between">
+      <div><h2>Нота Ля первой октавы</h2><p class="hint">Обычно 440 Гц. Меняй, только если нужно подстроиться под другой инструмент.</p></div>
+      <div class="row">
+        <button id="a-dn" class="sm" type="button" aria-label="Ниже на 1 Гц">−</button>
+        <span id="a4" class="time" style="min-width:64px;text-align:center">440 Гц</span>
+        <button id="a-up" class="sm" type="button" aria-label="Выше на 1 Гц">+</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="card" aria-label="Советы">
+    <h2>Как настраивать</h2>
+    <p class="small">Тихая комната, телефон ближе к подставке гитары. Играй одну струну, не заглушая соседние. Звук должен быть открытым, без прижатия лада. Стрелка вправо — струна выше ноты, ослабь колок; влево — ниже, подтяни.</p>
+    <p class="small muted">Тюнер слушает через микрофон телефона. Это удобно и точно для обычной настройки, но шумная комната или сильный гудящий шум может сбивать показания.</p>
+  </section>
+</main>
+<script>
+/*__PITCH__*/
+</script>
+<script>
+/*__APP__*/
+</script>
+</body>
+</html>

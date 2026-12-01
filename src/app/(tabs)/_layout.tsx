@@ -26,24 +26,27 @@ export default function TabsLayout() {
     >
       <Tabs.Screen
         name="index"
-        options={{ title: 'Курс', tabBarIcon: ({ color, size }) => <Icon name="course" color={color} size={size} /> }}
+        options={{ title: 'Music Master', tabBarLabel: 'Главная', tabBarIcon: ({ color, size }) => <Icon name="home" color={color} size={size} /> }}
       />
       <Tabs.Screen
         name="library"
-        options={{ title: 'Библиотека', tabBarLabel: 'Каталог', tabBarIcon: ({ color, size }) => <Icon name="library" color={color} size={size} /> }}
+        options={{ title: 'Упражнения', tabBarLabel: 'Каталог', tabBarIcon: ({ color, size }) => <Icon name="library" color={color} size={size} /> }}
+      />
+      <Tabs.Screen
+        name="tuner"
+        options={{ title: 'Тюнер', tabBarIcon: ({ color, size }) => <Icon name="tuner" color={color} size={size} /> }}
       />
       <Tabs.Screen
         name="track"
         options={{ title: 'Трек', tabBarIcon: ({ color, size }) => <Icon name="track" color={color} size={size} /> }}
       />
       <Tabs.Screen
-        name="plan"
-        options={{ title: 'План', tabBarIcon: ({ color, size }) => <Icon name="plan" color={color} size={size} /> }}
-      />
-      <Tabs.Screen
         name="more"
         options={{ title: 'Ещё', tabBarIcon: ({ color, size }) => <Icon name="more" color={color} size={size} /> }}
       />
+      {/* Экраны без значка на панели: открываются с главной */}
+      <Tabs.Screen name="course" options={{ title: 'Курс барабанов', href: null }} />
+      <Tabs.Screen name="plan" options={{ title: 'План на 12 недель', href: null }} />
     </Tabs>
   );
 }
