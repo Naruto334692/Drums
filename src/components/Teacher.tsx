@@ -42,11 +42,20 @@ function progressLine(learned: Set<number>): string {
 
 export function TeacherProvider({ children }: { children: ReactNode }) {
   const [visible, setVisible] = useState(false);
-  const value = useMemo<Ctx>(() => ({ open: () => setVisible(true) }), []);
+  const [hasOpened, setHasOpened] = useState(false);
+  const value = useMemo<Ctx>(
+    () => ({
+      open: () => {
+        setHasOpened(true);
+        setVisible(true);
+      },
+    }),
+    [],
+  );
   return (
     <TeacherCtx.Provider value={value}>
       {children}
-      <TeacherSheet visible={visible} onClose={() => setVisible(false)} />
+      {hasOpened ? <TeacherSheet visible={visible} onClose={() => setVisible(false)} /> : null}
     </TeacherCtx.Provider>
   );
 }
