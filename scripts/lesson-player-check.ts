@@ -47,3 +47,8 @@ if (getLessonLoopRange([0, 0.5], -1, 1, 2) !== null) throw new Error('Negative A
 if (getLessonLoopRange([0, 0.5], 0, 2, 2) !== null) throw new Error('B outside score must be rejected');
 if (getLessonLoopRange([0, Number.NaN], 0, 1, 2) !== null) throw new Error('Invalid onset must be rejected');
 console.log('OK lesson A–B repeat: boundaries, single-position range and invalid selections');
+
+if (getLessonLoopRange([0, Number.NaN], 0, 1, 2) !== null) throw new Error('Invalid B onset must be rejected');
+if (getLessonLoopRange([0.5, 0.4, 1], 0, 1, 2) !== null) throw new Error('Unsorted A–B timeline must be rejected');
+if (getLessonLoopRange([0, 0.5, Number.POSITIVE_INFINITY], 0, 1, 2) !== null) throw new Error('Invalid next onset must be rejected');
+console.log('OK lesson A–B repeat rejects malformed and unsorted onset timelines');

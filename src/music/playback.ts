@@ -58,7 +58,7 @@ export interface LessonLoopRange {
 
 /**
  * Converts inclusive A–B score positions into a safe playback interval.
- * B ends immediately before the next score onset (or at the end of the bar).
+ * B ends immediately before the next score onset (or at the end of the bar); malformed timelines are rejected.
  */
 export function getLessonLoopRange(
   onsets: readonly number[],
@@ -74,12 +74,20 @@ export function getLessonLoopRange(
     endIndex >= onsets.length
   ) return null;
 
+  for (let index = startIndex; index <= endIndex; index++) {
+    const onset = onsets[index];
+    if (!Number.isFinite(onset) || onset < 0 || onset >= loopSec) return null;
+    if (index > startIndex && onset <= onsets[index - 1]) return null;
+  }
+
   const startSec = onsets[startIndex];
   const nextOnset = onsets[endIndex + 1];
-  const endSec = nextOnset === undefined ? loopSec : Math.min(loopSec, nextOnset);
+  if (nextOnset !== undefined && (!Number.isFinite(nextOnset) || nextOnset <= onsets[endIndex] || nextOnset > loopSec)) {
+    return null;
+  }
+  const endSec = nextOnset === undefined ? loopSec : nextOnset;
 
-  if (!Number.isFinite(startSec) || !Number.isFinite(endSec)) return null;
-  if (startSec < 0 || startSec >= loopSec || endSec <= startSec + 0.015) return null;
+  if (endSec <= startSec + 0.015) return null;
 
   return { startIndex, endIndex, startSec, endSec };
 }
