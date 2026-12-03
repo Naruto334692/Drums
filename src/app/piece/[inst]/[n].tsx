@@ -8,6 +8,7 @@ import { usePiecePlayer } from '../../../lib/piecePlayer';
 import { clampTempo, useStore } from '../../../lib/store';
 import { useTheme } from '../../../lib/theme';
 import { TIMBRES, type Timbre } from '../../../music/audio';
+import { LESSON_SPEEDS, LESSON_VOLUMES } from '../../../music/playback';
 import { getPiece, instById, learnId, SECTIONS, totalOf, type Piece } from '../../../music/catalog';
 import type { InstId } from '../../../music/core';
 
@@ -36,7 +37,9 @@ function PieceView({ inst, piece }: { inst: InstId; piece: Piece }) {
   const sec = SECTIONS[inst][piece.meta.section];
   const [bpm, setBpm] = useState(piece.bpm);
   const [timbre, setTimbre] = useState<Timbre>('piano');
-  const player = usePiecePlayer(`${inst}${n}`, piece.score, bpm, metronome, timbre);
+  const [volume, setVolume] = useState(0.8);
+  const [speed, setSpeed] = useState(1);
+  const player = usePiecePlayer(`${inst}${n}`, piece.score, bpm, metronome, timbre, volume, speed);
   const lid = learnId(inst, n);
   const done = learned.has(lid);
   const chords = useMemo(() => piece.score.shapes, [piece]);
@@ -75,6 +78,23 @@ function PieceView({ inst, piece }: { inst: InstId; piece: Piece }) {
         />
         <Stepper value={bpm} onChange={(v) => setBpm(clampTempo(v))} />
         <Btn small label={`Рекомендуемый темп: ${piece.bpm} BPM`} onPress={() => setBpm(piece.bpm)} disabled={bpm === piece.bpm} />
+        <View style={{ gap: 7 }}>
+          <T v="eyebrow">Скорость воспроизведения</T>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+            {LESSON_SPEEDS.map((rate) => (
+              <Chip key={rate} label={`${rate}×`} on={speed === rate} onPress={() => setSpeed(rate)} />
+            ))}
+          </View>
+          <T v="small" muted>Тембр нот корректируется при изменении скорости. Для точного изменения темпа упражнения используй BPM выше.</T>
+        </View>
+        <View style={{ gap: 7 }}>
+          <T v="eyebrow">Громкость урока</T>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+            {LESSON_VOLUMES.map((level) => (
+              <Chip key={level} label={`${Math.round(level * 100)}%`} on={volume === level} onPress={() => setVolume(level)} />
+            ))}
+          </View>
+        </View>
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
           <T style={{ fontWeight: '600' }}>Метроном</T>
           <Toggle

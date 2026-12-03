@@ -43,6 +43,9 @@ jobs:
       - name: Проверить стереозвук обучающих упражнений
         run: npx esbuild scripts/audio-stereo-check.ts --bundle --platform=node --format=cjs --outfile=/tmp/audio-stereo-check.js && node /tmp/audio-stereo-check.js
 
+      - name: Проверить настройки проигрывателя уроков
+        run: npx esbuild scripts/lesson-player-check.ts --bundle --platform=node --format=cjs --outfile=/tmp/lesson-player-check.js && node /tmp/lesson-player-check.js
+
       - name: Принять лицензии Android SDK
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
 

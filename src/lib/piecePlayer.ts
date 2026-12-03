@@ -7,6 +7,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import { onsetIndexAt, renderPiece, type Rendered, type Timbre } from '../music/audio';
 import type { Score } from '../music/core';
+import { clampLessonSpeed, clampLessonVolume } from '../music/playback';
 import { ensureAudioMode, persist, type Stored } from './player';
 
 export interface PiecePlayer {
@@ -19,7 +20,7 @@ export interface PiecePlayer {
   stop: () => void;
 }
 
-export function usePiecePlayer(id: string, score: Score, bpm: number, metronome: boolean, timbre: Timbre): PiecePlayer {
+export function usePiecePlayer(id: string, score: Score, bpm: number, metronome: boolean, timbre: Timbre, volume = 0.8, speed = 1): PiecePlayer {
   const [playing, setPlaying] = useState(false);
   const [preparing, setPreparing] = useState(false);
   const [active, setActive] = useState<number | null>(null);
@@ -29,8 +30,8 @@ export function usePiecePlayer(id: string, score: Score, bpm: number, metronome:
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const tokenRef = useRef(0);
   const playingRef = useRef(false);
-  const latest = useRef({ score, bpm, metronome, timbre });
-  latest.current = { score, bpm, metronome, timbre };
+  const latest = useRef({ score, bpm, metronome, timbre, volume, speed });
+  latest.current = { score, bpm, metronome, timbre, volume, speed };
 
   const teardown = useCallback(() => {
     if (timerRef.current) {
@@ -87,6 +88,10 @@ export function usePiecePlayer(id: string, score: Score, bpm: number, metronome:
       storedRef.current = stored;
       const player = createAudioPlayer({ uri: stored.uri });
       player.loop = true;
+      player.volume = clampLessonVolume(cur.volume);
+      // Expo Audio supports pitch correction for playback-rate changes on Android, iOS and web.
+      player.shouldCorrectPitch = true;
+      player.playbackRate = clampLessonSpeed(cur.speed);
       playerRef.current = player;
       player.play();
       setPreparing(false);
@@ -108,6 +113,19 @@ export function usePiecePlayer(id: string, score: Score, bpm: number, metronome:
   useEffect(() => {
     stop();
   }, [id, stop]);
+
+  // Громкость и скорость меняются без пересборки WAV и без сброса позиции.
+  useEffect(() => {
+    const player = playerRef.current;
+    if (!player) return;
+    try {
+      player.volume = clampLessonVolume(volume);
+      player.shouldCorrectPitch = true;
+      player.playbackRate = clampLessonSpeed(speed);
+    } catch {
+      /* проигрыватель мог завершить работу в этот момент */
+    }
+  }, [volume, speed]);
 
   // Изменили темп, метроном или тембр во время игры: пересобрать звук
   useEffect(() => {
