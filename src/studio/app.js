@@ -201,7 +201,7 @@
   function addTrack(t) {
     t.id = S.nextId++;
     if (t.gainDb == null) t.gainDb = t.kind === 'voice' || t.kind === 'file' ? 0 : -3;
-    t.pan = t.pan || 0; t.mute = !!t.mute; t.solo = !!t.solo; t.offset = t.offset || 0; t.fx = Object.assign({ low:0, mid:0, high:0 }, t.fx || {});
+    t.pan = t.pan || 0; t.mute = !!t.mute; t.solo = !!t.solo; t.offset = t.offset || 0; t.fx = Object.assign({ low:0, mid:0, high:0, comp:0 }, t.fx || {});
     S.tracks.push(t);
     return t;
   }
@@ -221,6 +221,7 @@
     if (genKind(t)) { L = Float32Array.from(t.unit); play = t.unit.length * t.repeats; }
     else { L = t.clean ? E.cleanVoice(t.L) : Float32Array.from(t.L); R = t.R ? Float32Array.from(t.R) : null; play = t.L.length; }
     if (t.fx && (t.fx.low || t.fx.mid || t.fx.high)) E.applyTrackEq(L, R, t.fx);
+    if (t.fx && t.fx.comp) E.applyTrackCompressor(L, R, t.fx.comp);
     return { L: L, R: R, play: play };
   }
   function rebuildMix() {
@@ -623,10 +624,11 @@
         slider('Панорама', -1, 1, 0.05, t.pan, function (v) { return Math.abs(v) < 0.03 ? 'центр' : (v < 0 ? 'Л ' : 'П ') + Math.round(Math.abs(v) * 100); }, function (v) { t.pan = v; changed(false); }),
         slider('Сдвиг', -2000, 8000, 10, t.offset, function (v) { return v + ' мс'; }, function (v) { t.offset = v; changed(false); drawLane(t, cv); }));
       var eq = h('details', { class: 'track-eq' },
-        h('summary', { text: 'Эквалайзер дорожки · НЧ / СЧ / ВЧ' }),
+        h('summary', { text: 'Обработка дорожки · EQ и компрессор' }),
         slider('Низ', -12, 12, 0.5, t.fx.low, function (v) { return (v > 0 ? '+' : '') + v.toFixed(1) + ' дБ'; }, function (v) { t.fx.low = v; changed(false); }),
         slider('Середина', -12, 12, 0.5, t.fx.mid, function (v) { return (v > 0 ? '+' : '') + v.toFixed(1) + ' дБ'; }, function (v) { t.fx.mid = v; changed(false); }),
-        slider('Верх', -12, 12, 0.5, t.fx.high, function (v) { return (v > 0 ? '+' : '') + v.toFixed(1) + ' дБ'; }, function (v) { t.fx.high = v; changed(false); }));
+        slider('Верх', -12, 12, 0.5, t.fx.high, function (v) { return (v > 0 ? '+' : '') + v.toFixed(1) + ' дБ'; }, function (v) { t.fx.high = v; changed(false); }),
+        slider('Компрессор', 0, 100, 5, t.fx.comp, function (v) { return v === 0 ? 'выключен' : v + '%'; }, function (v) { t.fx.comp = v; changed(false); }));
       card.appendChild(eq);
       card.style.setProperty('--tc', k.color);
       if (genKind(t)) {
