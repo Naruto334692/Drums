@@ -43,11 +43,11 @@
   function historySnapshot() {
     return { bpm:S.bpm, metro:S.metro, countIn:S.countIn, latency:S.latency,
       settings:Object.assign({},S.settings), preset:S.preset, nextId:S.nextId,
-      tracks:S.tracks.map(function(t){ var c=Object.assign({},t); if(t.params)c.params=Object.assign({},t.params); return c; }) };
+      tracks:S.tracks.map(function(t){ var c=Object.assign({},t); if(t.params)c.params=Object.assign({},t.params); if(t.fx)c.fx=Object.assign({},t.fx); return c; }) };
   }
   function historyKey(s) {
     return JSON.stringify({bpm:s.bpm,metro:s.metro,countIn:s.countIn,latency:s.latency,settings:s.settings,preset:s.preset,
-      tracks:s.tracks.map(function(t){return {id:t.id,kind:t.kind,name:t.name,gainDb:t.gainDb,pan:t.pan,mute:t.mute,solo:t.solo,offset:t.offset,params:t.params,repeats:t.repeats,clean:t.clean};})});
+      tracks:s.tracks.map(function(t){return {id:t.id,kind:t.kind,name:t.name,gainDb:t.gainDb,pan:t.pan,mute:t.mute,solo:t.solo,offset:t.offset,params:t.params,fx:t.fx,repeats:t.repeats,clean:t.clean};})});
   }
   function historyButtons() {
     ['undo1','undo2','undo3'].forEach(function(id,i){$(id).disabled=undoStack.length<i+1;});
@@ -201,7 +201,7 @@
   function addTrack(t) {
     t.id = S.nextId++;
     if (t.gainDb == null) t.gainDb = t.kind === 'voice' || t.kind === 'file' ? 0 : -3;
-    t.pan = t.pan || 0; t.mute = !!t.mute; t.solo = !!t.solo; t.offset = t.offset || 0;
+    t.pan = t.pan || 0; t.mute = !!t.mute; t.solo = !!t.solo; t.offset = t.offset || 0; t.fx = Object.assign({ low:0, mid:0, high:0 }, t.fx || {});
     S.tracks.push(t);
     return t;
   }
@@ -217,10 +217,11 @@
 
   // ---------------------------------------------------------------------------------------------- микс
   function srcOf(t) {
-    if (genKind(t)) return { L: t.unit, R: null, play: t.unit.length * t.repeats };
-    var L = t.L;
-    if (t.clean) { if (!t.cleanL) t.cleanL = E.cleanVoice(t.L); L = t.cleanL; }
-    return { L: L, R: t.R || null, play: t.L.length };
+    var L, R = null, play;
+    if (genKind(t)) { L = Float32Array.from(t.unit); play = t.unit.length * t.repeats; }
+    else { L = t.clean ? E.cleanVoice(t.L) : Float32Array.from(t.L); R = t.R ? Float32Array.from(t.R) : null; play = t.L.length; }
+    if (t.fx && (t.fx.low || t.fx.mid || t.fx.high)) E.applyTrackEq(L, R, t.fx);
+    return { L: L, R: R, play: play };
   }
   function rebuildMix() {
     clearTimeout(S.mixTimer);
@@ -620,7 +621,10 @@
       var card = h('div', { class: 'track' + (off ? ' off' : '') }, head, lane,
         slider('Громкость', -40, 6, 0.5, t.gainDb, function (v) { return (v > 0 ? '+' : '') + v.toFixed(1) + ' дБ'; }, function (v) { t.gainDb = v; changed(false); drawLane(t, cv); }),
         slider('Панорама', -1, 1, 0.05, t.pan, function (v) { return Math.abs(v) < 0.03 ? 'центр' : (v < 0 ? 'Л ' : 'П ') + Math.round(Math.abs(v) * 100); }, function (v) { t.pan = v; changed(false); }),
-        slider('Сдвиг', -2000, 8000, 10, t.offset, function (v) { return v + ' мс'; }, function (v) { t.offset = v; changed(false); drawLane(t, cv); }));
+        slider('Сдвиг', -2000, 8000, 10, t.offset, function (v) { return v + ' мс'; }, function (v) { t.offset = v; changed(false); drawLane(t, cv); }),
+        slider('EQ · Низ', -12, 12, 0.5, t.fx.low, function (v) { return (v > 0 ? '+' : '') + v.toFixed(1) + ' дБ'; }, function (v) { t.fx.low = v; changed(false); }),
+        slider('EQ · Середина', -12, 12, 0.5, t.fx.mid, function (v) { return (v > 0 ? '+' : '') + v.toFixed(1) + ' дБ'; }, function (v) { t.fx.mid = v; changed(false); }),
+        slider('EQ · Верх', -12, 12, 0.5, t.fx.high, function (v) { return (v > 0 ? '+' : '') + v.toFixed(1) + ' дБ'; }, function (v) { t.fx.high = v; changed(false); }));
       card.style.setProperty('--tc', k.color);
       if (genKind(t)) {
         var rep = h('input', { type: 'number', min: 1, max: Math.max(1, Math.floor(MAXSEC / unitSec(t))), value: t.repeats, inputmode: 'numeric', style: 'width:72px', 'aria-label': 'Сколько раз повторить' });
@@ -1008,7 +1012,7 @@
     await idbPut('meta', {
       v: 1, bpm: S.bpm, nextId: S.nextId, latency: S.latency, metro: S.metro, countIn: S.countIn, settings: S.settings, preset: S.preset,
       tracks: S.tracks.map(function (t) {
-        return { id: t.id, kind: t.kind, name: t.name, gainDb: t.gainDb, pan: t.pan, mute: t.mute, solo: t.solo, offset: t.offset, params: t.params || null, repeats: t.repeats || 0, clean: !!t.clean };
+        return { id: t.id, kind: t.kind, name: t.name, gainDb: t.gainDb, pan: t.pan, mute: t.mute, solo: t.solo, offset: t.offset, params: t.params || null, fx: t.fx || { low:0, mid:0, high:0 }, repeats: t.repeats || 0, clean: !!t.clean };
       }),
     });
   }
@@ -1029,7 +1033,7 @@
     $('countin').setAttribute('aria-pressed', String(S.countIn));
     for (var i = 0; i < meta.tracks.length; i++) {
       var m = meta.tracks[i];
-      var t = { id: m.id, kind: m.kind, name: m.name, gainDb: m.gainDb, pan: m.pan, mute: m.mute, solo: m.solo, offset: m.offset, params: m.params, repeats: m.repeats, clean: m.clean };
+      var t = { id: m.id, kind: m.kind, name: m.name, gainDb: m.gainDb, pan: m.pan, mute: m.mute, solo: m.solo, offset: m.offset, params: m.params, fx: Object.assign({ low:0, mid:0, high:0 }, m.fx || {}), repeats: m.repeats, clean: m.clean };
       try {
         if (genKind(t)) { await tick(); renderUnit(t); t.repeats = m.repeats; clampRepeats(t); }
         else {
