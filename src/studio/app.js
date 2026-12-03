@@ -621,10 +621,13 @@
       var card = h('div', { class: 'track' + (off ? ' off' : '') }, head, lane,
         slider('Громкость', -40, 6, 0.5, t.gainDb, function (v) { return (v > 0 ? '+' : '') + v.toFixed(1) + ' дБ'; }, function (v) { t.gainDb = v; changed(false); drawLane(t, cv); }),
         slider('Панорама', -1, 1, 0.05, t.pan, function (v) { return Math.abs(v) < 0.03 ? 'центр' : (v < 0 ? 'Л ' : 'П ') + Math.round(Math.abs(v) * 100); }, function (v) { t.pan = v; changed(false); }),
-        slider('Сдвиг', -2000, 8000, 10, t.offset, function (v) { return v + ' мс'; }, function (v) { t.offset = v; changed(false); drawLane(t, cv); }),
-        slider('EQ · Низ', -12, 12, 0.5, t.fx.low, function (v) { return (v > 0 ? '+' : '') + v.toFixed(1) + ' дБ'; }, function (v) { t.fx.low = v; changed(false); }),
-        slider('EQ · Середина', -12, 12, 0.5, t.fx.mid, function (v) { return (v > 0 ? '+' : '') + v.toFixed(1) + ' дБ'; }, function (v) { t.fx.mid = v; changed(false); }),
-        slider('EQ · Верх', -12, 12, 0.5, t.fx.high, function (v) { return (v > 0 ? '+' : '') + v.toFixed(1) + ' дБ'; }, function (v) { t.fx.high = v; changed(false); }));
+        slider('Сдвиг', -2000, 8000, 10, t.offset, function (v) { return v + ' мс'; }, function (v) { t.offset = v; changed(false); drawLane(t, cv); }));
+      var eq = h('details', { class: 'track-eq' },
+        h('summary', { text: 'Эквалайзер дорожки · НЧ / СЧ / ВЧ' }),
+        slider('Низ', -12, 12, 0.5, t.fx.low, function (v) { return (v > 0 ? '+' : '') + v.toFixed(1) + ' дБ'; }, function (v) { t.fx.low = v; changed(false); }),
+        slider('Середина', -12, 12, 0.5, t.fx.mid, function (v) { return (v > 0 ? '+' : '') + v.toFixed(1) + ' дБ'; }, function (v) { t.fx.mid = v; changed(false); }),
+        slider('Верх', -12, 12, 0.5, t.fx.high, function (v) { return (v > 0 ? '+' : '') + v.toFixed(1) + ' дБ'; }, function (v) { t.fx.high = v; changed(false); }));
+      card.appendChild(eq);
       card.style.setProperty('--tc', k.color);
       if (genKind(t)) {
         var rep = h('input', { type: 'number', min: 1, max: Math.max(1, Math.floor(MAXSEC / unitSec(t))), value: t.repeats, inputmode: 'numeric', style: 'width:72px', 'aria-label': 'Сколько раз повторить' });
