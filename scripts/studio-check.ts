@@ -166,10 +166,10 @@ async function main() {
   {
     const loud = sine(440, 0.9, 1);
     const loudR = Float32Array.from(loud);
-    const before = Math.max(...loud.slice(0, 1000).map(Math.abs));
+    const before = Math.sqrt(loud.reduce((sum, v) => sum + v * v, 0) / loud.length);
     const reduction = applyTrackCompressor(loud, loudR, 100);
-    const after = Math.max(...loud.slice(0, 1000).map(Math.abs));
-    ok('Компрессор дорожки: уменьшает пики громкого сигнала', after < before * 0.8);
+    const after = Math.sqrt(loud.reduce((sum, v) => sum + v * v, 0) / loud.length);
+    ok('Компрессор дорожки: уменьшает средний уровень громкого сигнала', after < before * 0.6);
     ok('Компрессор дорожки: возвращает величину gain reduction', reduction < 0);
     ok('Компрессор дорожки: стереоканалы сохраняют связанное усиление', near(loud[500], loudR[500], 1e-6));
     const bypass = sine(440, 0.2, 0.2), copy = Float32Array.from(bypass);
