@@ -810,6 +810,32 @@ export interface AutomationPoint {
   value: number;
 }
 
+/** Все восемь полос автоматизации дорожки. */
+export interface TrackAutomation {
+  gain: AutomationPoint[];
+  pan: AutomationPoint[];
+  delay: AutomationPoint[];
+  reverb: AutomationPoint[];
+  low: AutomationPoint[];
+  mid: AutomationPoint[];
+  high: AutomationPoint[];
+  comp: AutomationPoint[];
+}
+
+/** Создаёт независимую безопасную копию данных автоматизации из проекта или старого формата. */
+export function normalizeTrackAutomation(input?: Partial<Record<keyof TrackAutomation, unknown>> | null): TrackAutomation {
+  return {
+    gain: normalizeAutomationPoints(input?.gain, -40, 6),
+    pan: normalizeAutomationPoints(input?.pan, -1, 1),
+    delay: normalizeAutomationPoints(input?.delay, 0, 100),
+    reverb: normalizeAutomationPoints(input?.reverb, 0, 100),
+    low: normalizeAutomationPoints(input?.low, -12, 12),
+    mid: normalizeAutomationPoints(input?.mid, -12, 12),
+    high: normalizeAutomationPoints(input?.high, -12, 12),
+    comp: normalizeAutomationPoints(input?.comp, 0, 100),
+  };
+}
+
 export function normalizeAutomationPoints(points: unknown, min: number, max: number): AutomationPoint[] {
   if (!Array.isArray(points)) return [];
   const valid = points.filter((p: any) => p && Number.isFinite(p.time) && Number.isFinite(p.value))

@@ -1,7 +1,7 @@
 // Проверка студии: громкость (LUFS), истинный пик, лимитер, мастеринг, микс, чистка голоса, WAV, звуки.
 // Сборка и запуск: npx esbuild scripts/studio-check.ts --bundle --platform=node --format=cjs --outfile=/tmp/studio-check.js && node /tmp/studio-check.js
 import {
-  RATE, loudness, truePeak, samplePeak, toDb, fromDb, limit, compress, master, MASTER_PRESETS, mixdown, guardPeaks, mixAutomationEffect, noiseGateStereo, applyTrackEq, applyTrackEqAutomation, applyTrackCompressor, applyTrackCompressorAutomation, applyTrackDelay, applyTrackReverb, normalizeTrackFx, copyTrackFx, DEFAULT_TRACK_FX, normalizeAutomationPoints, evaluateAutomation,
+  RATE, loudness, truePeak, samplePeak, toDb, fromDb, limit, compress, master, MASTER_PRESETS, mixdown, guardPeaks, mixAutomationEffect, noiseGateStereo, applyTrackEq, applyTrackEqAutomation, applyTrackCompressor, applyTrackCompressorAutomation, applyTrackDelay, applyTrackReverb, normalizeTrackFx, copyTrackFx, DEFAULT_TRACK_FX, normalizeAutomationPoints, normalizeTrackAutomation, evaluateAutomation,
   fitTo, cleanVoice, encodeWav16, peaksOf, measure,
 } from '../src/studio/dsp';
 import { GROOVES, SOUNDS, renderGroove, renderInstrument, renderSound, pieceInfo, INSTRUMENTS } from '../src/studio/gen';
@@ -163,6 +163,35 @@ async function main() {
     const hot = { L: new Float32Array(10).fill(2), R: new Float32Array(10).fill(1) };
     const red = guardPeaks(hot.L, hot.R);
     ok('Защита от перегруза опускает уровень', near(samplePeak([hot.L, hot.R]), 0.98, 1e-6) && near(red, 6.2, 0.1), red.toFixed(2));
+  }
+
+  // 7.0 Сохранение и восстановление всех полос автоматизации
+  {
+    const source = normalizeTrackAutomation({
+      gain: [{ time: 0, value: -6 }, { time: 4, value: 8 }],
+      pan: [{ time: 1, value: -2 }],
+      delay: [{ time: 2, value: 40 }],
+      reverb: [{ time: 3, value: 120 }],
+      low: [{ time: 0, value: -18 }],
+      mid: [{ time: 1, value: 3 }],
+      high: [{ time: 2, value: 6 }],
+      comp: [{ time: 4, value: 55 }],
+    });
+    ok('Project persistence: all eight automation lanes normalize safely',
+      source.gain.length === 2 && source.pan[0].value === -1 && source.delay[0].value === 40 &&
+      source.reverb[0].value === 100 && source.low[0].value === -12 && source.mid[0].value === 3 &&
+      source.high[0].value === 6 && source.comp[0].value === 55);
+    const restored = normalizeTrackAutomation(JSON.parse(JSON.stringify(source)));
+    ok('Project persistence: JSON save/restore keeps every automation point',
+      JSON.stringify(restored) === JSON.stringify(source));
+    restored.gain[0].value = -30;
+    ok('Project persistence: restored automation is independent of saved metadata', source.gain[0].value === -6);
+    const legacy = normalizeTrackAutomation({ gain: [{ time: 2, value: 0 }] });
+    ok('Project persistence: older projects without newer lanes restore safely',
+      legacy.gain.length === 1 && legacy.pan.length === 0 && legacy.comp.length === 0);
+    const malformed = normalizeTrackAutomation({ gain: [{ time: NaN, value: 1 }, null], comp: 'invalid' });
+    ok('Project persistence: malformed automation is discarded without crashing',
+      malformed.gain.length === 0 && malformed.comp.length === 0);
   }
 
   // 7.1 Автоматизация громкости и панорамы
