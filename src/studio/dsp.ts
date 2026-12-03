@@ -101,6 +101,28 @@ export function filterInPlace(x: Float32Array, c: Bq): void {
 }
 
 /** Трёхполосный эквалайзер отдельной дорожки. Изменяет переданные PCM-буферы на месте. */
+
+/** Мягкий компрессор отдельной дорожки. amount 0 отключает обработку, 1..100 задаёт силу. */
+export function applyTrackCompressor(
+  L: Float32Array,
+  R: Float32Array | null,
+  amount: number,
+  fs = RATE,
+): number {
+  const a = Math.max(0, Math.min(100, amount)) / 100;
+  if (a <= 0 || L.length === 0) return 0;
+  const right = R && R.length === L.length ? R : Float32Array.from(L);
+  const threshold = -30 + a * 18;
+  const ratio = 1 + a * 5;
+  return compress(L, right, {
+    thr: threshold,
+    ratio,
+    knee: 6,
+    attackMs: 12,
+    releaseMs: 120,
+  }, fs);
+}
+
 export function applyTrackEq(
   L: Float32Array,
   R: Float32Array | null,
