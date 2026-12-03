@@ -744,6 +744,79 @@
         status(lane.title + ': точка добавлена на ' + time.toFixed(2) + ' с.');
       });
       wrap.appendChild(h('div', { class: 'row' }, h('span', { class: 'small', text: lane.title + ' · ' + points.length + ' точек' }), add));
+
+      var curve = h('canvas', { class: 'automation-curve', width: 720, height: 76, role: 'img', 'aria-label': 'Кривая автоматизации: ' + lane.title + '. Коснись линии, чтобы добавить точку, и перетаскивай точки.' });
+      var curveBox = h('div', { class: 'automation-curve-wrap' }, curve);
+      wrap.appendChild(curveBox);
+      function drawCurve() {
+        var dpr = Math.max(1, Math.min(3, window.devicePixelRatio || 1));
+        var width = Math.max(280, Math.round(curve.clientWidth * dpr));
+        var height = Math.round(76 * dpr);
+        if (curve.width !== width || curve.height !== height) { curve.width = width; curve.height = height; }
+        var c = curve.getContext('2d');
+        if (!c) return;
+        c.clearRect(0, 0, width, height);
+        c.strokeStyle = 'rgba(168,163,127,.22)'; c.lineWidth = dpr;
+        for (var g = 1; g < 4; g++) { var gy = height * g / 4; c.beginPath(); c.moveTo(0, gy); c.lineTo(width, gy); c.stroke(); }
+        var duration = Math.max(1, projDur());
+        var sorted = points.slice().sort(function (a, b) { return a.time - b.time; });
+        function px(p) { return clamp(p.time / duration, 0, 1) * (width - 18 * dpr) + 9 * dpr; }
+        function py(p) { return 7 * dpr + (1 - (p.value - lane.min) / (lane.max - lane.min)) * (height - 14 * dpr); }
+        if (sorted.length) {
+          c.strokeStyle = '#fcee0a'; c.lineWidth = 2.2 * dpr; c.beginPath();
+          sorted.forEach(function (p, i) { var x = px(p), y = py(p); if (!i) c.moveTo(x, y); else c.lineTo(x, y); });
+          c.stroke();
+          sorted.forEach(function (p) {
+            c.beginPath(); c.arc(px(p), py(p), 5 * dpr, 0, Math.PI * 2);
+            c.fillStyle = '#fcee0a'; c.fill(); c.lineWidth = 1.5 * dpr; c.strokeStyle = '#17160e'; c.stroke();
+          });
+        } else {
+          c.fillStyle = 'rgba(168,163,127,.85)'; c.font = (11 * dpr) + 'px sans-serif';
+          c.fillText('Коснись графика, чтобы создать первую точку', 10 * dpr, height / 2 + 4 * dpr);
+        }
+      }
+      var dragIndex = -1;
+      function pointFromEvent(ev) {
+        var rect = curve.getBoundingClientRect();
+        var x = clamp((ev.clientX - rect.left) / Math.max(1, rect.width), 0, 1);
+        var y = clamp((ev.clientY - rect.top) / Math.max(1, rect.height), 0, 1);
+        return { time: Math.round(x * Math.max(1, projDur()) * 100) / 100, value: Math.round((lane.max - y * (lane.max - lane.min)) / lane.step) * lane.step };
+      }
+      curve.addEventListener('pointerdown', function (ev) {
+        if (ev.button !== undefined && ev.button !== 0) return;
+        var rect = curve.getBoundingClientRect(), hit = -1, best = 18;
+        points.forEach(function (p, i) {
+          var dx = (p.time / Math.max(1, projDur())) * rect.width - (ev.clientX - rect.left);
+          var dy = ((lane.max - p.value) / (lane.max - lane.min)) * rect.height - (ev.clientY - rect.top);
+          var dist = Math.sqrt(dx * dx + dy * dy);
+          if (dist < best) { best = dist; hit = i; }
+        });
+        if (hit < 0) {
+          if (points.length >= 200) { status('Лимит автоматизации — 200 точек на параметр.', true); return; }
+          points.push(pointFromEvent(ev)); hit = points.length - 1;
+        }
+        dragIndex = hit;
+        if (curve.setPointerCapture) curve.setPointerCapture(ev.pointerId);
+        ev.preventDefault(); drawCurve();
+      });
+      curve.addEventListener('pointermove', function (ev) {
+        if (dragIndex < 0) return;
+        var p = pointFromEvent(ev);
+        points[dragIndex].time = p.time;
+        points[dragIndex].value = clamp(p.value, lane.min, lane.max);
+        drawCurve(); ev.preventDefault();
+      });
+      function finishDrag() {
+        if (dragIndex < 0) return;
+        dragIndex = -1;
+        t.automation[lane.id] = E.normalizeAutomationPoints(points, lane.min, lane.max);
+        points = t.automation[lane.id];
+        changed(true);
+      }
+      curve.addEventListener('pointerup', finishDrag);
+      curve.addEventListener('pointercancel', finishDrag);
+      drawCurve();
+
       points.forEach(function (point, index) {
         var time = h('input', { type: 'number', min: 0, max: 180, step: 0.01, value: point.time.toFixed(2), style: 'width:82px', 'aria-label': lane.title + ', время точки' });
         var value = h('input', { type: 'number', min: lane.min, max: lane.max, step: lane.step, value: point.value, style: 'width:76px', 'aria-label': lane.title + ', значение точки' });
