@@ -43,7 +43,7 @@
   function historySnapshot() {
     return { bpm:S.bpm, metro:S.metro, countIn:S.countIn, latency:S.latency,
       settings:Object.assign({},S.settings), preset:S.preset, nextId:S.nextId,
-      tracks:S.tracks.map(function(t){ var c=Object.assign({},t); if(t.params)c.params=Object.assign({},t.params); if(t.fx)c.fx=Object.assign({},t.fx); if(t.automation)c.automation={gain:E.normalizeAutomationPoints(t.automation.gain,-40,6),pan:E.normalizeAutomationPoints(t.automation.pan,-1,1)}; return c; }) };
+      tracks:S.tracks.map(function(t){ var c=Object.assign({},t); if(t.params)c.params=Object.assign({},t.params); if(t.fx)c.fx=Object.assign({},t.fx); if(t.automation)c.automation={gain:E.normalizeAutomationPoints(t.automation.gain,-40,6),pan:E.normalizeAutomationPoints(t.automation.pan,-1,1),delay:E.normalizeAutomationPoints(t.automation.delay,0,100),reverb:E.normalizeAutomationPoints(t.automation.reverb,0,100),low:E.normalizeAutomationPoints(t.automation.low,-12,12),mid:E.normalizeAutomationPoints(t.automation.mid,-12,12),high:E.normalizeAutomationPoints(t.automation.high,-12,12)}; return c; }) };
   }
   function historyKey(s) {
     return JSON.stringify({bpm:s.bpm,metro:s.metro,countIn:s.countIn,latency:s.latency,settings:s.settings,preset:s.preset,
@@ -67,7 +67,7 @@
     historyApplying=true;
     S.bpm=s.bpm;S.metro=s.metro;S.countIn=s.countIn;S.latency=s.latency;
     S.settings=Object.assign({},s.settings);S.preset=s.preset;S.nextId=s.nextId;
-    S.tracks=s.tracks.map(function(t){var c=Object.assign({},t);if(t.params)c.params=Object.assign({},t.params);if(t.fx)c.fx=Object.assign({},t.fx);c.automation={gain:E.normalizeAutomationPoints(t.automation&&t.automation.gain,-40,6),pan:E.normalizeAutomationPoints(t.automation&&t.automation.pan,-1,1)};if(c.L)pendingAudio[String(c.id)]=true;return c;});
+    S.tracks=s.tracks.map(function(t){var c=Object.assign({},t);if(t.params)c.params=Object.assign({},t.params);if(t.fx)c.fx=Object.assign({},t.fx);c.automation={gain:E.normalizeAutomationPoints(t.automation&&t.automation.gain,-40,6),pan:E.normalizeAutomationPoints(t.automation&&t.automation.pan,-1,1),delay:E.normalizeAutomationPoints(t.automation&&t.automation.delay,0,100),reverb:E.normalizeAutomationPoints(t.automation&&t.automation.reverb,0,100),low:E.normalizeAutomationPoints(t.automation&&t.automation.low,-12,12),mid:E.normalizeAutomationPoints(t.automation&&t.automation.mid,-12,12),high:E.normalizeAutomationPoints(t.automation&&t.automation.high,-12,12)};if(c.L)pendingAudio[String(c.id)]=true;return c;});
     $('bpm').value=S.bpm;$('lat').value=S.latency;
     $('metro').setAttribute('aria-pressed',String(S.metro));$('countin').setAttribute('aria-pressed',String(S.countIn));
     renderMasterControls();historyLast=historySnapshot();changed(true);historyApplying=false;
@@ -219,7 +219,10 @@
       gain: E.normalizeAutomationPoints(t.automation && t.automation.gain, -40, 6),
       pan: E.normalizeAutomationPoints(t.automation && t.automation.pan, -1, 1),
       delay: E.normalizeAutomationPoints(t.automation && t.automation.delay, 0, 100),
-      reverb: E.normalizeAutomationPoints(t.automation && t.automation.reverb, 0, 100)
+      reverb: E.normalizeAutomationPoints(t.automation && t.automation.reverb, 0, 100),
+      low: E.normalizeAutomationPoints(t.automation && t.automation.low, -12, 12),
+      mid: E.normalizeAutomationPoints(t.automation && t.automation.mid, -12, 12),
+      high: E.normalizeAutomationPoints(t.automation && t.automation.high, -12, 12)
     };
     S.tracks.push(t);
     return t;
@@ -241,7 +244,7 @@
     if (genKind(t)) {
       var unit = t.unit || new Float32Array(0);
       play = Math.min(MAXSEC * RATE, unit.length * t.repeats);
-      if (fx.delayMix > 0 || fx.reverb > 0 || (t.automation && ((t.automation.delay || []).length || (t.automation.reverb || []).length))) {
+      if (fx.delayMix > 0 || fx.reverb > 0 || (t.automation && ((t.automation.delay || []).length || (t.automation.reverb || []).length || (t.automation.low || []).length || (t.automation.mid || []).length || (t.automation.high || []).length))) {
         // Для временных эффектов разворачиваем повтор в один непрерывный PCM-поток.
         L = new Float32Array(play);
         if (unit.length) for (var i = 0; i < play; i++) L[i] = unit[i % unit.length];
@@ -254,9 +257,12 @@
       R = t.R ? Float32Array.from(t.R) : null;
       play = t.L.length;
     }
-    if (fx.low || fx.mid || fx.high) E.applyTrackEq(L, R, fx);
-    if (fx.comp) E.applyTrackCompressor(L, R, fx.comp);
     var automation = t.automation || {};
+    var eqAutomation = automation.low || automation.mid || automation.high;
+    if (fx.low || fx.mid || fx.high || (eqAutomation && ((automation.low || []).length || (automation.mid || []).length || (automation.high || []).length))) {
+      E.applyTrackEqAutomation(L, R, fx, automation, t.offset / 1000, RATE);
+    }
+    if (fx.comp) E.applyTrackCompressor(L, R, fx.comp);
     var delayPoints = automation.delay || [];
     if (fx.delayMix > 0 || delayPoints.length) {
       if (delayPoints.length) {
@@ -717,7 +723,10 @@
       { id: 'gain', title: 'Громкость', min: -40, max: 6, step: 0.5, current: function () { return t.gainDb; }, unit: 'дБ' },
       { id: 'pan', title: 'Панорама', min: -1, max: 1, step: 0.05, current: function () { return t.pan; }, unit: 'L/R' },
       { id: 'delay', title: 'Delay · уровень', min: 0, max: 100, step: 5, current: function () { return t.fx.delayMix; }, unit: '%' },
-      { id: 'reverb', title: 'Reverb · уровень', min: 0, max: 100, step: 5, current: function () { return t.fx.reverb; }, unit: '%' }
+      { id: 'reverb', title: 'Reverb · уровень', min: 0, max: 100, step: 5, current: function () { return t.fx.reverb; }, unit: '%' },
+      { id: 'low', title: 'EQ · низкие', min: -12, max: 12, step: 0.5, current: function () { return t.fx.low; }, unit: 'дБ' },
+      { id: 'mid', title: 'EQ · средние', min: -12, max: 12, step: 0.5, current: function () { return t.fx.mid; }, unit: 'дБ' },
+      { id: 'high', title: 'EQ · высокие', min: -12, max: 12, step: 0.5, current: function () { return t.fx.high; }, unit: 'дБ' }
     ];
     lanes.forEach(function (lane) {
       var points = t.automation[lane.id] || [];
@@ -756,7 +765,7 @@
     var clear = h('button', { class: 'sm danger', type: 'button', text: 'Сбросить автоматизацию' });
     clear.addEventListener('click', function () {
       if (!window.confirm('Удалить все точки автоматизации этой дорожки?')) return;
-      t.automation = { gain: [], pan: [], delay: [], reverb: [] };
+      t.automation = { gain: [], pan: [], delay: [], reverb: [], low: [], mid: [], high: [] };
       changed(true);
     });
     wrap.appendChild(h('div', { class: 'row' }, clear));
@@ -1189,7 +1198,7 @@
     await idbPut('meta', {
       v: 1, bpm: S.bpm, nextId: S.nextId, latency: S.latency, metro: S.metro, countIn: S.countIn, settings: S.settings, preset: S.preset,
       tracks: S.tracks.map(function (t) {
-        return { id: t.id, kind: t.kind, name: t.name, gainDb: t.gainDb, pan: t.pan, mute: t.mute, solo: t.solo, offset: t.offset, params: t.params || null, fx: t.fx || { low:0, mid:0, high:0, comp:0, delayMix:0, delayTimeMs:260, delayFeedback:30, reverb:0 }, automation: { gain: E.normalizeAutomationPoints(t.automation && t.automation.gain, -40, 6), pan: E.normalizeAutomationPoints(t.automation && t.automation.pan, -1, 1) }, repeats: t.repeats || 0, clean: !!t.clean };
+        return { id: t.id, kind: t.kind, name: t.name, gainDb: t.gainDb, pan: t.pan, mute: t.mute, solo: t.solo, offset: t.offset, params: t.params || null, fx: t.fx || { low:0, mid:0, high:0, comp:0, delayMix:0, delayTimeMs:260, delayFeedback:30, reverb:0 }, automation: { gain: E.normalizeAutomationPoints(t.automation && t.automation.gain, -40, 6), pan: E.normalizeAutomationPoints(t.automation && t.automation.pan, -1, 1), delay: E.normalizeAutomationPoints(t.automation && t.automation.delay, 0, 100), reverb: E.normalizeAutomationPoints(t.automation && t.automation.reverb, 0, 100), low: E.normalizeAutomationPoints(t.automation && t.automation.low, -12, 12), mid: E.normalizeAutomationPoints(t.automation && t.automation.mid, -12, 12), high: E.normalizeAutomationPoints(t.automation && t.automation.high, -12, 12) }, repeats: t.repeats || 0, clean: !!t.clean };
       }),
     });
   }
@@ -1210,7 +1219,7 @@
     $('countin').setAttribute('aria-pressed', String(S.countIn));
     for (var i = 0; i < meta.tracks.length; i++) {
       var m = meta.tracks[i];
-      var t = { id: m.id, kind: m.kind, name: m.name, gainDb: m.gainDb, pan: m.pan, mute: m.mute, solo: m.solo, offset: m.offset, params: m.params, fx: E.normalizeTrackFx(m.fx), automation: { gain: E.normalizeAutomationPoints(m.automation && m.automation.gain, -40, 6), pan: E.normalizeAutomationPoints(m.automation && m.automation.pan, -1, 1) }, repeats: m.repeats, clean: m.clean };
+      var t = { id: m.id, kind: m.kind, name: m.name, gainDb: m.gainDb, pan: m.pan, mute: m.mute, solo: m.solo, offset: m.offset, params: m.params, fx: E.normalizeTrackFx(m.fx), automation: { gain: E.normalizeAutomationPoints(m.automation && m.automation.gain, -40, 6), pan: E.normalizeAutomationPoints(m.automation && m.automation.pan, -1, 1), delay: E.normalizeAutomationPoints(m.automation && m.automation.delay, 0, 100), reverb: E.normalizeAutomationPoints(m.automation && m.automation.reverb, 0, 100), low: E.normalizeAutomationPoints(m.automation && m.automation.low, -12, 12), mid: E.normalizeAutomationPoints(m.automation && m.automation.mid, -12, 12), high: E.normalizeAutomationPoints(m.automation && m.automation.high, -12, 12) }, repeats: m.repeats, clean: m.clean };
       try {
         if (genKind(t)) { await tick(); renderUnit(t); t.repeats = m.repeats; clampRepeats(t); }
         else {

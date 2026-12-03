@@ -1,7 +1,7 @@
 // Проверка студии: громкость (LUFS), истинный пик, лимитер, мастеринг, микс, чистка голоса, WAV, звуки.
 // Сборка и запуск: npx esbuild scripts/studio-check.ts --bundle --platform=node --format=cjs --outfile=/tmp/studio-check.js && node /tmp/studio-check.js
 import {
-  RATE, loudness, truePeak, samplePeak, toDb, fromDb, limit, compress, master, MASTER_PRESETS, mixdown, guardPeaks, mixAutomationEffect, noiseGateStereo, applyTrackEq, applyTrackCompressor, applyTrackDelay, applyTrackReverb, normalizeTrackFx, copyTrackFx, DEFAULT_TRACK_FX, normalizeAutomationPoints, evaluateAutomation,
+  RATE, loudness, truePeak, samplePeak, toDb, fromDb, limit, compress, master, MASTER_PRESETS, mixdown, guardPeaks, mixAutomationEffect, noiseGateStereo, applyTrackEq, applyTrackEqAutomation, applyTrackCompressor, applyTrackDelay, applyTrackReverb, normalizeTrackFx, copyTrackFx, DEFAULT_TRACK_FX, normalizeAutomationPoints, evaluateAutomation,
   fitTo, cleanVoice, encodeWav16, peaksOf, measure,
 } from '../src/studio/dsp';
 import { GROOVES, SOUNDS, renderGroove, renderInstrument, renderSound, pieceInfo, INSTRUMENTS } from '../src/studio/gen';
@@ -218,6 +218,23 @@ async function main() {
     ok('Компрессор дорожки: стереоканалы сохраняют связанное усиление', near(loud[500], loudR[500], 1e-6));
     const bypass = sine(440, 0.2, 0.2), copy = Float32Array.from(bypass);
     ok('Компрессор дорожки: 0% отключает обработку', applyTrackCompressor(bypass, null, 0) === 0 && bypass.every((v, i) => v === copy[i]));
+  }
+
+  // 7b. Автоматизация трёх полос EQ с сохранением состояния фильтра между блоками
+  {
+    const source = sine(100, 0.2, 1);
+    const automated = Float32Array.from(source);
+    const points = [{ time: 0, value: 12 }, { time: 0.5, value: -12 }];
+    applyTrackEqAutomation(automated, null, {}, { low: points }, 0, RATE);
+    const rms = (x: Float32Array, from: number, to: number) => {
+      let sum = 0;
+      for (let i = Math.floor(from * RATE); i < Math.floor(to * RATE); i++) sum += x[i] * x[i];
+      return Math.sqrt(sum / Math.floor((to - from) * RATE));
+    };
+    const early = rms(automated, 0.12, 0.35);
+    const late = rms(automated, 0.68, 0.9);
+    ok('EQ automation: низкая полоса меняется по временным точкам', early > late * 2, `ранний RMS ${early.toFixed(3)}, поздний ${late.toFixed(3)}`);
+    ok('EQ automation: выход не содержит NaN/Infinity', automated.every(Number.isFinite));
   }
 
   // 7c. Delay и Reverb отдельной дорожки, включая хвосты

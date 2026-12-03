@@ -183,6 +183,46 @@ export function applyTrackEq(
   }
 }
 
+/** EQ с автоматизацией. Коэффициенты обновляются блоками по 128 отсчётов;
+ * состояние фильтра сохраняется между блоками, чтобы не обрывать его импульсный отклик. */
+export function applyTrackEqAutomation(
+  L: Float32Array, R: Float32Array | null,
+  settings: { low?: number; mid?: number; high?: number },
+  automation: { low?: AutomationPoint[]; mid?: AutomationPoint[]; high?: AutomationPoint[] },
+  offsetSec = 0, fs = RATE,
+): void {
+  const bands = [
+    { id: 'low' as const, make: (v: number) => lowShelf(120, v, Math.SQRT1_2, fs) },
+    { id: 'mid' as const, make: (v: number) => peaking(1000, v, 0.8, fs) },
+    { id: 'high' as const, make: (v: number) => highShelf(Math.min(8000, fs * 0.4), v, Math.SQRT1_2, fs) },
+  ];
+  const channels = R ? [L, R] : [L];
+  for (const band of bands) {
+    if (band.id === 'high' && fs <= 16000) continue;
+    const points = automation[band.id] || [];
+    const fallback = Math.max(-12, Math.min(12, settings[band.id] ?? 0));
+    if (!points.length && fallback === 0) continue;
+    for (const channel of channels) {
+      if (!points.length) { filterInPlace(channel, band.make(fallback)); continue; }
+      let z1 = 0, z2 = 0;
+      const blockSize = 128;
+      for (let start = 0; start < channel.length; start += blockSize) {
+        const end = Math.min(channel.length, start + blockSize);
+        const controlTime = offsetSec + ((start + end) * 0.5) / fs;
+        const gain = Math.max(-12, Math.min(12, evaluateAutomation(points, controlTime, fallback)));
+        const c = band.make(gain);
+        const { b0, b1, b2, a1, a2 } = c;
+        for (let i = start; i < end; i++) {
+          const input = channel[i], output = b0 * input + z1;
+          z1 = b1 * input - a1 * output + z2;
+          z2 = b2 * input - a2 * output;
+          channel[i] = output;
+        }
+      }
+    }
+  }
+}
+
 
 /** Результат стерео-эффекта: PCM с физически отрендеренным хвостом. */
 export interface StereoEffectResult {
