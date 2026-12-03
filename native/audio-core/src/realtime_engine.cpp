@@ -159,10 +159,10 @@ bool RealtimePluckedStringEngine::renderBlock(
   readIndex_.store(read, std::memory_order_release);
   nextFrame_ = blockEnd;
   // Publish a coherent 64-bit frame counter using only lock-free 32-bit atomics.
-  publishedFrameSequence_.fetch_add(1U, std::memory_order_acq_rel);
-  publishedFrameLow_.store(static_cast<std::uint32_t>(nextFrame_), std::memory_order_relaxed);
-  publishedFrameHigh_.store(static_cast<std::uint32_t>(nextFrame_ >> 32U), std::memory_order_relaxed);
-  publishedFrameSequence_.fetch_add(1U, std::memory_order_release);
+  publishedFrameSequence_.fetch_add(1U, std::memory_order_seq_cst);
+  publishedFrameLow_.store(static_cast<std::uint32_t>(nextFrame_), std::memory_order_seq_cst);
+  publishedFrameHigh_.store(static_cast<std::uint32_t>(nextFrame_ >> 32U), std::memory_order_seq_cst);
+  publishedFrameSequence_.fetch_add(1U, std::memory_order_seq_cst);
 
   if (stats != nullptr) {
     for (const PluckedStringVoice& voice : voices_.voices) {
@@ -175,21 +175,22 @@ bool RealtimePluckedStringEngine::renderBlock(
 }
 
 std::uint64_t RealtimePluckedStringEngine::currentFrame() const noexcept {
-  std::uint32_t sequenceBefore = 0;
-  std::uint32_t sequenceAfter = 0;
-  std::uint32_t low = 0;
-  std::uint32_t high = 0;
-  do {
-    sequenceBefore = publishedFrameSequence_.load(std::memory_order_acquire);
+  for (;;) {
+    const std::uint32_t sequenceBefore =
+        publishedFrameSequence_.load(std::memory_order_seq_cst);
     if ((sequenceBefore & 1U) != 0U) {
       continue;
     }
-    low = publishedFrameLow_.load(std::memory_order_relaxed);
-    high = publishedFrameHigh_.load(std::memory_order_relaxed);
-    sequenceAfter = publishedFrameSequence_.load(std::memory_order_acquire);
-  } while (sequenceBefore != sequenceAfter || (sequenceAfter & 1U) != 0U);
 
-  return (static_cast<std::uint64_t>(high) << 32U) | low;
+    const std::uint32_t low = publishedFrameLow_.load(std::memory_order_seq_cst);
+    const std::uint32_t high = publishedFrameHigh_.load(std::memory_order_seq_cst);
+    const std::uint32_t sequenceAfter =
+        publishedFrameSequence_.load(std::memory_order_seq_cst);
+
+    if (sequenceBefore == sequenceAfter) {
+      return (static_cast<std::uint64_t>(high) << 32U) | low;
+    }
+  }
 }
 
 }  // namespace music_master::audio
