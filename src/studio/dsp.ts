@@ -100,6 +100,25 @@ export function filterInPlace(x: Float32Array, c: Bq): void {
   }
 }
 
+/** Трёхполосный эквалайзер отдельной дорожки. Изменяет переданные PCM-буферы на месте. */
+export function applyTrackEq(
+  L: Float32Array,
+  R: Float32Array | null,
+  settings: { low?: number; mid?: number; high?: number },
+  fs = RATE,
+): void {
+  const low = Math.max(-12, Math.min(12, settings.low ?? 0));
+  const mid = Math.max(-12, Math.min(12, settings.mid ?? 0));
+  const high = Math.max(-12, Math.min(12, settings.high ?? 0));
+  if (low === 0 && mid === 0 && high === 0) return;
+  const channels = R ? [L, R] : [L];
+  for (const channel of channels) {
+    if (low !== 0) filterInPlace(channel, lowShelf(120, low, Math.SQRT1_2, fs));
+    if (mid !== 0) filterInPlace(channel, peaking(1000, mid, 0.8, fs));
+    if (high !== 0 && fs > 16000) filterInPlace(channel, highShelf(Math.min(8000, fs * 0.4), high, Math.SQRT1_2, fs));
+  }
+}
+
 // ------------------------------------------------------------------------------------------------ измерения
 
 export const toDb = (lin: number): number => (lin > 1e-12 ? 20 * Math.log10(lin) : -Infinity);
