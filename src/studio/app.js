@@ -228,17 +228,23 @@
   // ---------------------------------------------------------------------------------------------- микс
   function srcOf(t) {
     var L, R = null, play;
+    var fx = t.fx || {};
     if (genKind(t)) {
       var unit = t.unit || new Float32Array(0);
       play = Math.min(MAXSEC * RATE, unit.length * t.repeats);
-      L = new Float32Array(play);
-      if (unit.length) for (var i = 0; i < play; i++) L[i] = unit[i % unit.length];
+      if (fx.delayMix > 0 || fx.reverb > 0) {
+        // Для временных эффектов разворачиваем повтор в один непрерывный PCM-поток.
+        L = new Float32Array(play);
+        if (unit.length) for (var i = 0; i < play; i++) L[i] = unit[i % unit.length];
+      } else {
+        // Без delay/reverb оставляем компактный циклический источник: не выделяем до 32 МБ на дорожку.
+        L = Float32Array.from(unit);
+      }
     } else {
       L = t.clean ? E.cleanVoice(t.L) : Float32Array.from(t.L);
       R = t.R ? Float32Array.from(t.R) : null;
       play = t.L.length;
     }
-    var fx = t.fx || {};
     if (fx.low || fx.mid || fx.high) E.applyTrackEq(L, R, fx);
     if (fx.comp) E.applyTrackCompressor(L, R, fx.comp);
     if (fx.delayMix > 0) {
