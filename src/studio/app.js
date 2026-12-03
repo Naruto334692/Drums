@@ -720,6 +720,8 @@
       h('div', { class: 'row' }, select, apply, remove));
   }
 
+  var automationClipboard = null;
+
   function automationControls(t) {
     var wrap = h('details', { class: 'track-eq' }, h('summary', { text: 'Автоматизация · громкость, панорама и эффекты' }));
     var lanes = [
@@ -743,8 +745,30 @@
         changed(true);
         status(lane.title + ': точка добавлена на ' + time.toFixed(2) + ' с.');
       });
-      wrap.appendChild(h('div', { class: 'row' }, h('span', { class: 'small', text: lane.title + ' · ' + points.length + ' точек' }), add));
+      var copyCurve = h('button', { class: 'sm', type: 'button', text: 'Копировать' });
+      var pasteCurve = h('button', { class: 'sm', type: 'button', text: 'Вставить' });
+      copyCurve.disabled = points.length === 0;
+      copyCurve.addEventListener('click', function () {
+        automationClipboard = { id: lane.id, points: points.map(function (p) { return { time: p.time, value: p.value }; }) };
+        status('Кривая «' + lane.title + '» скопирована. Вставить можно в такую же полосу другой дорожки.');
+      });
+      pasteCurve.addEventListener('click', function () {
+        if (!automationClipboard || automationClipboard.id !== lane.id) {
+          status('Сначала скопируй кривую этого же параметра.', true); return;
+        }
+        if (automationClipboard.points.length > 200) { status('В буфере слишком много точек.', true); return; }
+        points = E.normalizeAutomationPoints(automationClipboard.points.map(function (p) { return { time: p.time, value: p.value }; }), lane.min, lane.max);
+        t.automation[lane.id] = points;
+        changed(true);
+        status('Кривая «' + lane.title + '» вставлена в дорожку «' + t.name + '».');
+      });
+      wrap.appendChild(h('div', { class: 'row' },
+        h('span', { class: 'small', text: lane.title + ' · ' + points.length + ' точек' }),
+        add, copyCurve, pasteCurve));
 
+      var zoom = h('input', { type: 'range', min: 1, max: 4, step: 1, value: 1, 'aria-label': 'Масштаб временной шкалы: ' + lane.title });
+      var zoomLabel = h('span', { class: 'small', text: '1×' });
+      wrap.appendChild(h('div', { class: 'row' }, h('span', { class: 'small', text: 'Масштаб' }), zoom, zoomLabel));
       var curve = h('canvas', { class: 'automation-curve', width: 720, height: 76, role: 'img', 'aria-label': 'Кривая автоматизации: ' + lane.title + '. Коснись линии, чтобы добавить точку, и перетаскивай точки.' });
       var curveBox = h('div', { class: 'automation-curve-wrap' }, curve);
       wrap.appendChild(curveBox);
@@ -758,8 +782,8 @@
         c.clearRect(0, 0, width, height);
         c.strokeStyle = 'rgba(168,163,127,.22)'; c.lineWidth = dpr;
         for (var g = 1; g < 4; g++) { var gy = height * g / 4; c.beginPath(); c.moveTo(0, gy); c.lineTo(width, gy); c.stroke(); }
-        var duration = Math.max(1, projDur());
-        var sorted = points.slice().sort(function (a, b) { return a.time - b.time; });
+        var duration = Math.max(1, projDur() / Math.pow(2, Number(zoom.value) - 1));
+        var sorted = points.filter(function (p) { return p.time <= duration; }).slice().sort(function (a, b) { return a.time - b.time; });
         function px(p) { return clamp(p.time / duration, 0, 1) * (width - 18 * dpr) + 9 * dpr; }
         function py(p) { return 7 * dpr + (1 - (p.value - lane.min) / (lane.max - lane.min)) * (height - 14 * dpr); }
         if (sorted.length) {
@@ -780,13 +804,15 @@
         var rect = curve.getBoundingClientRect();
         var x = clamp((ev.clientX - rect.left) / Math.max(1, rect.width), 0, 1);
         var y = clamp((ev.clientY - rect.top) / Math.max(1, rect.height), 0, 1);
-        return { time: Math.round(x * Math.max(1, projDur()) * 100) / 100, value: Math.round((lane.max - y * (lane.max - lane.min)) / lane.step) * lane.step };
+        var duration = Math.max(1, projDur() / Math.pow(2, Number(zoom.value) - 1));
+        return { time: Math.round(x * duration * 100) / 100, value: Math.round((lane.max - y * (lane.max - lane.min)) / lane.step) * lane.step };
       }
       curve.addEventListener('pointerdown', function (ev) {
         if (ev.button !== undefined && ev.button !== 0) return;
         var rect = curve.getBoundingClientRect(), hit = -1, best = 18;
         points.forEach(function (p, i) {
-          var dx = (p.time / Math.max(1, projDur())) * rect.width - (ev.clientX - rect.left);
+          var duration = Math.max(1, projDur() / Math.pow(2, Number(zoom.value) - 1));
+          var dx = (p.time / duration) * rect.width - (ev.clientX - rect.left);
           var dy = ((lane.max - p.value) / (lane.max - lane.min)) * rect.height - (ev.clientY - rect.top);
           var dist = Math.sqrt(dx * dx + dy * dy);
           if (dist < best) { best = dist; hit = i; }
@@ -815,6 +841,10 @@
       }
       curve.addEventListener('pointerup', finishDrag);
       curve.addEventListener('pointercancel', finishDrag);
+      zoom.addEventListener('input', function () {
+        zoomLabel.textContent = Math.pow(2, Number(zoom.value) - 1) + '×';
+        drawCurve();
+      });
       drawCurve();
 
       points.forEach(function (point, index) {
