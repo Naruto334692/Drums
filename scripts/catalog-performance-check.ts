@@ -2,6 +2,7 @@ import {
   INSTRUMENTS,
   PIECES_PER_INST,
   previewOf,
+  numbersWithPrefixInRange,
   rangeOf,
   SECTIONS,
   totalOf,
@@ -45,3 +46,23 @@ if (previewOf('gt', 0) !== undefined || previewOf('gt', PIECES_PER_INST + 1) !==
 
 const elapsed = performance.now() - starts;
 console.log(`OK lightweight catalog: ${visited} rows resolved without generating scores in ${elapsed.toFixed(1)} ms`);
+
+function expected(from: number, to: number, prefix: string): number[] {
+  const out: number[] = [];
+  for (let n = from; n <= to; n++) {
+    if (!prefix || String(n).startsWith(prefix)) out.push(n);
+  }
+  return out;
+}
+
+for (const [from, to] of [[1, 10000], [95, 125], [1000, 10000], [250, 499]]) {
+  for (const prefix of ['', '1', '10', '100', '99', '2', '250', '0', '01', '99999', 'abc']) {
+    const actual = numbersWithPrefixInRange(from, to, prefix);
+    const wanted = expected(from, to, prefix);
+    if (actual.length !== wanted.length || actual.some((value, index) => value !== wanted[index])) {
+      throw new Error(`Prefix search mismatch for ${from}–${to}, prefix "${prefix}"`);
+    }
+  }
+}
+
+console.log('OK catalogue prefix search: exact ordering and matching without filtering the full list');

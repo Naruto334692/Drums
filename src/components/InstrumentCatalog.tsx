@@ -4,7 +4,7 @@ import { FlatList, Pressable, Text, TextInput, View } from 'react-native';
 import { useStore } from '../lib/store';
 import { MONO, useTheme } from '../lib/theme';
 import type { InstId } from '../music/core';
-import { instById, learnedCount, learnId, previewOf, rangeOf, SECTIONS, totalOf } from '../music/catalog';
+import { instById, learnedCount, learnId, numbersWithPrefixInRange, previewOf, rangeOf, SECTIONS, totalOf } from '../music/catalog';
 import { Icon } from './Icon';
 import { Btn, Chip, T } from './ui';
 
@@ -68,9 +68,9 @@ export function InstrumentCatalog({ inst, header }: { inst: InstId; header: Reac
     const to = section >= 0 ? section : secs.length - 1;
     for (let s = from; s <= to; s++) {
       const [a, b] = rangeOf(inst, s, level);
-      for (let n = a; n <= b; n++) out.push(n);
+      out.push(...numbersWithPrefixInRange(a, b, query));
     }
-    return query ? out.filter((n) => String(n).startsWith(query)) : out;
+    return out;
   }, [inst, secs.length, section, level, query]);
 
   const active = (section >= 0 ? 1 : 0) + (level ? 1 : 0);

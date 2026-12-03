@@ -83,6 +83,32 @@ export function metaOf(inst: InstId, n: number): PieceMeta {
   return { inst, n, section: sec, level, j: local - ls[level - 1] };
 }
 
+/**
+ * Возвращает номера в диапазоне, начинающиеся с введённого префикса.
+ * Не перебирает все номера диапазона и не создаёт промежуточный полный список при поиске.
+ */
+export function numbersWithPrefixInRange(from: number, to: number, prefix: string): number[] {
+  if (!Number.isInteger(from) || !Number.isInteger(to) || from > to || to < 1) return [];
+  const first = Math.max(1, from);
+  const query = prefix.trim();
+  if (!query) {
+    const all: number[] = [];
+    for (let n = first; n <= to; n++) all.push(n);
+    return all;
+  }
+  if (!/^[0-9]+$/.test(query) || query[0] === '0' || query.length > 5) return [];
+
+  const out: number[] = [];
+  const base = Number(query);
+  for (let digits = query.length; digits <= 5; digits++) {
+    const factor = 10 ** (digits - query.length);
+    const low = Math.max(first, base * factor);
+    const high = Math.min(to, (base + 1) * factor - 1);
+    for (let n = low; n <= high; n++) out.push(n);
+  }
+  return out;
+}
+
 /** Облегчённые данные строки каталога: не создают партитуру и не запускают генератор нот. */
 export interface PiecePreview {
   sectionLabel: string;
