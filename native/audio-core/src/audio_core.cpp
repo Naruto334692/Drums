@@ -179,7 +179,7 @@ bool startPluckedString(
   voice.quietFrames = 0;
   voice.gain = gain;
   voice.pan = pan;
-  voice.damping = 0.996F;
+  voice.damping = 0.96F;
   std::uint32_t randomState = seed == 0 ? 1U : seed;
   for (std::uint32_t i = 0; i < voice.delayLength; ++i) {
     randomState = randomState * 1664525U + 1013904223U;

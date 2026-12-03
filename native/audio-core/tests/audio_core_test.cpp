@@ -148,7 +148,7 @@ int main() {
   // A fully quiet delay line is retired so the bank can reuse its slot.
   {
     PluckedStringVoice voice{};
-    std::vector<float> left(16384, 0.0F), right(16384, 0.0F);
+    std::vector<float> left(200000, 0.0F), right(200000, 0.0F);
     check("starts voice for decay check", startPluckedString(voice, 110.0F, sampleRate, 0.5F, 0.0F, 7U));
     check("renders long decay block", renderPluckedString(voice, left.size(), left.data(), right.data()));
     check("retires voice after its delay line becomes quiet", !voice.active);
@@ -161,7 +161,7 @@ int main() {
     for (std::size_t i = 0; i < PluckedStringBank::kVoiceCount; ++i) {
       startedAll = triggerPluckedString(
           bank, 196.0F + static_cast<float>(i) * 12.0F, sampleRate,
-          0.15F, -1.0F + static_cast<float>(i) * (2.0F / 15.0F),
+          0.15F, -1.0F + (2.0F * static_cast<float>(i) / 15.0F),
           static_cast<std::uint32_t>(i + 1U)) && startedAll;
     }
     check("starts all 16 polyphonic string voices", startedAll);
@@ -180,7 +180,7 @@ int main() {
           std::all_of(right.begin(), right.end(), [](float v) { return std::isfinite(v); }));
     check("rejects null bank output", !renderPluckedStringBank(bank, 16, nullptr, right.data()));
 
-    std::vector<float> decayLeft(16384, 0.0F), decayRight(16384, 0.0F);
+    std::vector<float> decayLeft(200000, 0.0F), decayRight(200000, 0.0F);
     check("renders bank decay", renderPluckedStringBank(bank, decayLeft.size(), decayLeft.data(), decayRight.data(), &stats));
     check("reports voices retired after decay", stats.activeVoices == 0U);
     check("reuses a retired bank slot", triggerPluckedString(bank, 330.0F, sampleRate, 0.2F, 0.0F, 100U) && bank.ages[0] == 18U);
