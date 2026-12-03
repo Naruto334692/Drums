@@ -5,9 +5,10 @@ import { midiFreq, PPQ, type Score, type InstId } from '../src/music/core';
 
 function pcmOf(wav: Uint8Array): Float32Array {
   const dv = new DataView(wav.buffer, wav.byteOffset, wav.byteLength);
-  const n = (wav.length - 44) / 2;
+  const channels = dv.getUint16(22, true);
+  const n = (wav.length - 44) / (2 * channels);
   const out = new Float32Array(n);
-  for (let i = 0; i < n; i++) out[i] = dv.getInt16(44 + i * 2, true) / 32768;
+  for (let i = 0; i < n; i++) out[i] = dv.getInt16(44 + i * channels * 2, true) / 32768;
   return out;
 }
 // высота по автокорреляции с параболической интерполяцией

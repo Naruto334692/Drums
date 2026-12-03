@@ -262,17 +262,30 @@ function keyNote(timbre: Timbre, m: number, len: number): Buf {
   });
 }
 
-function renderMusic(score: Score, bpm: number, timbre: Timbre, loopSamples: number): Buf {
+function notePan(inst: InstId, e: Ev, note: Ev['n'][number], index: number, count: number): number {
+  if (inst === 'bs') return 0;
+  if (inst !== 'sy' && note.s !== undefined) return Math.max(-0.28, Math.min(0.28, ((note.s / 5) * 2 - 1) * (inst === 'eg' ? 0.28 : 0.2)));
+  if (inst === 'sy' && e.hand !== undefined) return e.hand === 0 ? 0.12 : -0.12;
+  if (count > 1) return ((index / (count - 1)) * 2 - 1) * 0.16;
+  return inst === 'sy' ? Math.max(-0.06, Math.min(0.06, (note.m - 60) / 36 * 0.06)) : 0;
+}
+
+function renderMusic(score: Score, bpm: number, timbre: Timbre, loopSamples: number): { L: Buf; R: Buf } {
   const { start, dur } = timing(score, bpm);
-  const mix = new Float32Array(loopSamples);
+  const mixL = new Float32Array(loopSamples);
+  const mixR = new Float32Array(loopSamples);
   const inst: InstId = score.inst;
   const hasChords = !!score.shapes || score.evs.some((e) => e.chord && !e.slash);
-  /** Добавляет len отсчётов буфера b с громкостью gain; с fadeFrom громкость линейно падает до нуля */
-  const add = (b: Buf, at: number, len: number, fadeFrom: number, gain: number) => {
+  /** Equal-power pan: сохраняет субъективную громкость при перемещении ноты по стереополю. */
+  const add = (b: Buf, at: number, len: number, fadeFrom: number, gain: number, pan: number) => {
     let idx = at % loopSamples;
+    const angle = (Math.max(-1, Math.min(1, pan)) + 1) * Math.PI / 4;
+    const left = Math.cos(angle), right = Math.sin(angle);
     const span = Math.max(1, len - fadeFrom);
     for (let i = 0; i < len; i++) {
-      mix[idx] += b[i] * (i < fadeFrom ? gain : (gain * (len - i)) / span);
+      const sample = b[i] * (i < fadeFrom ? gain : (gain * (len - i)) / span);
+      mixL[idx] += sample * left;
+      mixR[idx] += sample * right;
       if (++idx === loopSamples) idx = 0;
     }
   };
@@ -300,7 +313,7 @@ function renderMusic(score: Score, bpm: number, timbre: Timbre, loopSamples: num
         const b = keyNote(timbre, n.m, len);
         const gain = (timbre === 'piano' ? 0.5 : timbre === 'organ' ? 0.32 : 0.45) / Math.sqrt(Math.max(1, e.n.length)) ** 0.6;
         // у пианино нота отпускается раньше, чем кончается: пока клавиша нажата, звук затухает сам
-        add(b, at, len, Math.round(sound * SR), gain);
+        add(b, at, len, Math.round(sound * SR), gain, notePan(inst, e, n, k, notes.length));
         return;
       }
       const eg = inst === 'eg';
@@ -327,11 +340,11 @@ function renderMusic(score: Score, bpm: number, timbre: Timbre, loopSamples: num
         colour(inst, b, n.m, kind);
       } else b = stringNote(inst, n.m, kind, len);
       const per = Math.sqrt(Math.max(1, e.n.length));
-      add(b, at, Math.min(len, b.length), Math.round(hold * SR), (((kind === 1 ? 0.55 : 0.8) * (eg ? 1.4 : 1)) / per));
+      add(b, at, Math.min(len, b.length), Math.round(hold * SR), (((kind === 1 ? 0.55 : 0.8) * (eg ? 1.4 : 1)) / per), notePan(inst, e, n, k, notes.length));
     });
     lastSingle = e.n.length === 1 ? e.n[0].m : null;
   }
-  return mix;
+  return { L: mixL, R: mixR };
 }
 
 function click(accent: boolean): Buf {
@@ -350,27 +363,34 @@ export function renderPiece(score: Score, bpm: number, metronome: boolean, timbr
   const loopSec = loopSamples / SR;
   const music = renderMusic(score, bpm, timbre, loopSamples);
   let peak = 1e-6;
-  for (let i = 0; i < music.length; i++) peak = Math.max(peak, Math.abs(music[i]));
+  for (let i = 0; i < loopSamples; i++) peak = Math.max(peak, Math.abs(music.L[i]), Math.abs(music.R[i]));
   const g = 0.8 / Math.max(peak, 0.25);
-  for (let i = 0; i < music.length; i++) music[i] *= g;
+  for (let i = 0; i < loopSamples; i++) { music.L[i] *= g; music.R[i] *= g; }
   if (metronome) {
     const a = click(true);
     const b = click(false);
     for (let k = 0; k < bt * score.bars; k++) {
       const at = Math.round(k * beatSamples);
       const c = k % bt === 0 ? a : b;
-      for (let i = 0; i < c.length; i++) music[(at + i) % loopSamples] += c[i] * 0.34;
+      for (let i = 0; i < c.length; i++) {
+        const j = (at + i) % loopSamples;
+        music.L[j] += c[i] * 0.34 * Math.SQRT1_2;
+        music.R[j] += c[i] * 0.34 * Math.SQRT1_2;
+      }
     }
   }
   const reps = Math.max(1, Math.ceil(MIN_SECONDS / loopSec));
-  const pcm = new Int16Array(loopSamples * reps);
-  for (let i = 0; i < loopSamples; i++) pcm[i] = Math.round(softClip(music[i] * 0.9) * 31128);
-  for (let r = 1; r < reps; r++) pcm.copyWithin(r * loopSamples, 0, loopSamples);
+  const pcm = new Int16Array(loopSamples * 2 * reps);
+  for (let i = 0; i < loopSamples; i++) {
+    pcm[i * 2] = Math.round(softClip(music.L[i] * 0.9) * 31128);
+    pcm[i * 2 + 1] = Math.round(softClip(music.R[i] * 0.9) * 31128);
+  }
+  for (let r = 1; r < reps; r++) pcm.copyWithin(r * loopSamples * 2, 0, loopSamples * 2);
   const ons = onsetsOf(score).map((t) => {
     const e = score.evs.find((x) => x.t === t && x.n.length) ?? score.evs.find((x) => x.t === t)!;
     return start(e);
   });
-  return { wav: encodeWav(pcm), loopSec, onsets: ons };
+  return { wav: encodeWav(pcm, 2), loopSec, onsets: ons };
 }
 
 
@@ -382,10 +402,10 @@ export function renderMusicPcm(score: Score, bpm: number, timbre: Timbre = 'pian
   const loopSamples = Math.round((60 / bpm) * SR * score.beats * score.bars);
   const music = renderMusic(score, bpm, timbre, loopSamples);
   let peak = 1e-6;
-  for (let i = 0; i < music.length; i++) peak = Math.max(peak, Math.abs(music[i]));
+  for (let i = 0; i < loopSamples; i++) peak = Math.max(peak, Math.abs(music.L[i]), Math.abs(music.R[i]));
   const g = 0.8 / Math.max(peak, 0.25);
-  for (let i = 0; i < music.length; i++) music[i] *= g;
-  return music;
+  for (let i = 0; i < loopSamples; i++) music.L[i] *= g;
+  return music.L;
 }
 
 /** Номер ноты, которая звучит в момент pos (секунды от начала прохода) */
@@ -403,8 +423,9 @@ export function onsetIndexAt(onsets: number[], pos: number): number {
   return ans;
 }
 
-export function encodeWav(pcm: Int16Array): Uint8Array {
+export function encodeWav(pcm: Int16Array, channels: 1 | 2 = 1): Uint8Array {
   const dataBytes = pcm.length * 2;
+  const blockAlign = channels * 2;
   const out = new Uint8Array(44 + dataBytes);
   const dv = new DataView(out.buffer);
   const ascii = (offset: number, s: string) => {
@@ -416,10 +437,10 @@ export function encodeWav(pcm: Int16Array): Uint8Array {
   ascii(12, 'fmt ');
   dv.setUint32(16, 16, true);
   dv.setUint16(20, 1, true);
-  dv.setUint16(22, 1, true);
+  dv.setUint16(22, channels, true);
   dv.setUint32(24, SR, true);
-  dv.setUint32(28, SR * 2, true);
-  dv.setUint16(32, 2, true);
+  dv.setUint32(28, SR * blockAlign, true);
+  dv.setUint16(32, blockAlign, true);
   dv.setUint16(34, 16, true);
   ascii(36, 'data');
   dv.setUint32(40, dataBytes, true);

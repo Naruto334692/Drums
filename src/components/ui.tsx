@@ -11,7 +11,7 @@ export function Screen({ children }: { children: ReactNode }) {
   return (
     <ScrollView
       style={{ flex: 1, backgroundColor: c.bg }}
-      contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 16, paddingBottom: 32 + insets.bottom }}
+      contentContainerStyle={{ paddingHorizontal: 18, paddingTop: 18, paddingBottom: 36 + insets.bottom }}
       contentInsetAdjustmentBehavior="automatic"
       keyboardShouldPersistTaps="handled"
     >
@@ -61,10 +61,15 @@ export function Card({ children, onPress, style, accessibilityLabel, highlight }
     backgroundColor: c.surface,
     borderColor: highlight ? c.ink : c.line,
     borderWidth: 1,
-    borderLeftWidth: 3,
-    borderLeftColor: c.ink,
-    borderRadius: 2,
-    padding: 14,
+    borderLeftWidth: highlight ? 3 : 1,
+    borderLeftColor: highlight ? c.ink : c.line,
+    borderRadius: 16,
+    padding: 16,
+    shadowColor: '#000000',
+    shadowOpacity: 0.16,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 5 },
+    elevation: 2,
   };
   if (!onPress) return <View style={[base, style]}>{children}</View>;
   return (
@@ -106,9 +111,9 @@ export function Btn({ label, onPress, kind = 'plain', small, disabled, icon, acc
           alignItems: 'center',
           justifyContent: 'center',
           gap: 8,
-          minHeight: small ? 40 : 52,
-          paddingHorizontal: small ? 12 : 18,
-          borderRadius: 2,
+          minHeight: small ? 40 : 50,
+          paddingHorizontal: small ? 14 : 20,
+          borderRadius: 13,
           borderWidth: 1,
           borderColor: ink ? c.ink : pressed ? c.ink : c.line,
           backgroundColor: ink ? c.ink : 'transparent',
@@ -178,7 +183,7 @@ export function Chip({ label, on, onPress }: { label: string; on: boolean; onPre
         minHeight: 38,
         paddingHorizontal: 12,
         justifyContent: 'center',
-        borderRadius: 2,
+        borderRadius: 20,
         borderWidth: 1,
         borderColor: on ? c.ink : c.line,
         backgroundColor: on ? c.ink : 'transparent',
@@ -213,6 +218,7 @@ export function Toggle({
       style={{
         width: 56,
         height: 30,
+        borderRadius: 16,
         borderWidth: 1,
         borderColor: value ? c.ink : c.line,
         backgroundColor: value ? c.ink : 'transparent',
@@ -220,7 +226,7 @@ export function Toggle({
         opacity: disabled ? 0.4 : 1,
       }}
     >
-      <View style={{ width: 22, height: 22, marginHorizontal: 3, backgroundColor: value ? c.onInk : c.muted, alignSelf: value ? 'flex-end' : 'flex-start' }} />
+      <View style={{ width: 22, height: 22, borderRadius: 11, marginHorizontal: 3, backgroundColor: value ? c.onInk : c.muted, alignSelf: value ? 'flex-end' : 'flex-start' }} />
     </Pressable>
   );
 }
