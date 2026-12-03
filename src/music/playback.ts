@@ -47,3 +47,39 @@ export function parseLessonSettings(raw: string | null): LessonSettings {
     return { ...DEFAULT_LESSON_SETTINGS };
   }
 }
+
+
+export interface LessonLoopRange {
+  startIndex: number;
+  endIndex: number;
+  startSec: number;
+  endSec: number;
+}
+
+/**
+ * Converts inclusive A–B score positions into a safe playback interval.
+ * B ends immediately before the next score onset (or at the end of the bar).
+ */
+export function getLessonLoopRange(
+  onsets: readonly number[],
+  startIndex: number | null,
+  endIndex: number | null,
+  loopSec: number,
+): LessonLoopRange | null {
+  if (
+    !Number.isFinite(loopSec) || loopSec <= 0 ||
+    startIndex === null || endIndex === null ||
+    !Number.isInteger(startIndex) || !Number.isInteger(endIndex) ||
+    startIndex < 0 || endIndex < startIndex ||
+    endIndex >= onsets.length
+  ) return null;
+
+  const startSec = onsets[startIndex];
+  const nextOnset = onsets[endIndex + 1];
+  const endSec = nextOnset === undefined ? loopSec : Math.min(loopSec, nextOnset);
+
+  if (!Number.isFinite(startSec) || !Number.isFinite(endSec)) return null;
+  if (startSec < 0 || startSec >= loopSec || endSec <= startSec + 0.015) return null;
+
+  return { startIndex, endIndex, startSec, endSec };
+}

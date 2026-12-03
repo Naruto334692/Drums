@@ -1,6 +1,7 @@
 import {
   clampLessonSpeed,
   clampLessonVolume,
+  getLessonLoopRange,
   DEFAULT_LESSON_SETTINGS,
   LESSON_SPEEDS,
   LESSON_VOLUMES,
@@ -33,3 +34,16 @@ const wrongShape = parseLessonSettings(JSON.stringify([1, 2]));
 if (wrongShape.volume !== 0.8 || wrongShape.speed !== 1) throw new Error('Invalid settings shape must fall back safely');
 
 console.log('OK lesson playback controls and persistence: bounds, presets, restore and corrupt-data fallback');
+
+
+const range = getLessonLoopRange([0, 0.5, 1, 1.5], 1, 2, 2);
+if (!range || range.startSec !== 0.5 || range.endSec !== 1.5) throw new Error('A–B range must end at the onset after B');
+const finalNote = getLessonLoopRange([0, 0.5, 1, 1.5], 3, 3, 2);
+if (!finalNote || finalNote.startSec !== 1.5 || finalNote.endSec !== 2) throw new Error('Final note range must end at the loop boundary');
+const singleNote = getLessonLoopRange([0, 0.5, 1], 1, 1, 2);
+if (!singleNote || singleNote.startSec !== 0.5 || singleNote.endSec !== 1) throw new Error('Single-position loop failed');
+if (getLessonLoopRange([0, 0.5], 1, 0, 2) !== null) throw new Error('Reversed A–B range must be rejected');
+if (getLessonLoopRange([0, 0.5], -1, 1, 2) !== null) throw new Error('Negative A position must be rejected');
+if (getLessonLoopRange([0, 0.5], 0, 2, 2) !== null) throw new Error('B outside score must be rejected');
+if (getLessonLoopRange([0, Number.NaN], 0, 1, 2) !== null) throw new Error('Invalid onset must be rejected');
+console.log('OK lesson A–B repeat: boundaries, single-position range and invalid selections');

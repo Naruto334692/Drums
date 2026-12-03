@@ -41,6 +41,8 @@ function PieceView({ inst, piece }: { inst: InstId; piece: Piece }) {
   const [volume, setVolume] = useState(0.8);
   const [speed, setSpeed] = useState(1);
   const [settingsReady, setSettingsReady] = useState(false);
+  const [loopStartIndex, setLoopStartIndex] = useState<number | null>(null);
+  const [loopEndIndex, setLoopEndIndex] = useState<number | null>(null);
 
   useEffect(() => {
     let mounted = true;
@@ -60,7 +62,7 @@ function PieceView({ inst, piece }: { inst: InstId; piece: Piece }) {
     void saveLessonSettings({ volume, speed });
   }, [settingsReady, volume, speed]);
 
-  const player = usePiecePlayer(`${inst}${n}`, piece.score, bpm, metronome, timbre, volume, speed);
+  const player = usePiecePlayer(`${inst}${n}`, piece.score, bpm, metronome, timbre, volume, speed, loopStartIndex, loopEndIndex);
   const lid = learnId(inst, n);
   const done = learned.has(lid);
   const chords = useMemo(() => piece.score.shapes, [piece]);
@@ -97,6 +99,47 @@ function PieceView({ inst, piece }: { inst: InstId; piece: Piece }) {
           onPress={player.toggle}
           icon={<Icon name={player.playing ? 'stop' : 'play'} color={player.playing ? c.fg : c.onInk} size={18} />}
         />
+        <View style={{ gap: 8 }}>
+          <T v="eyebrow">Повтор фрагмента A–B</T>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+            <Btn
+              small
+              kind={loopStartIndex !== null ? 'ink' : 'plain'}
+              label={loopStartIndex === null ? 'Установить A' : `A · позиция ${loopStartIndex + 1}`}
+              disabled={player.active === null}
+              onPress={() => {
+                if (player.active === null) return;
+                setLoopStartIndex(player.active);
+                setLoopEndIndex(null);
+              }}
+            />
+            <Btn
+              small
+              kind={loopEndIndex !== null ? 'ink' : 'plain'}
+              label={loopEndIndex === null ? 'Установить B' : `B · позиция ${loopEndIndex + 1}`}
+              disabled={player.active === null || loopStartIndex === null || player.active < loopStartIndex}
+              onPress={() => {
+                if (player.active === null || loopStartIndex === null || player.active < loopStartIndex) return;
+                setLoopEndIndex(player.active);
+              }}
+            />
+            <Btn
+              small
+              kind="plain"
+              label="Сбросить"
+              disabled={loopStartIndex === null && loopEndIndex === null}
+              onPress={() => {
+                setLoopStartIndex(null);
+                setLoopEndIndex(null);
+              }}
+            />
+          </View>
+          {loopStartIndex !== null && loopEndIndex !== null ? (
+            <T v="small" muted>Повтор включён: позиции {loopStartIndex + 1}–{loopEndIndex + 1}. Для выбора A и B нажимай кнопки во время воспроизведения.</T>
+          ) : (
+            <T v="small" muted>Во время воспроизведения отметь текущую позицию кнопкой A, затем более позднюю позицию кнопкой B.</T>
+          )}
+        </View>
         <Stepper value={bpm} onChange={(v) => setBpm(clampTempo(v))} />
         <Btn small label={`Рекомендуемый темп: ${piece.bpm} BPM`} onPress={() => setBpm(piece.bpm)} disabled={bpm === piece.bpm} />
         <View style={{ gap: 7 }}>

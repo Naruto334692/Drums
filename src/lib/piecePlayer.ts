@@ -7,7 +7,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import { onsetIndexAt, renderPiece, type Rendered, type Timbre } from '../music/audio';
 import type { Score } from '../music/core';
-import { clampLessonSpeed, clampLessonVolume } from '../music/playback';
+import { clampLessonSpeed, clampLessonVolume, getLessonLoopRange } from '../music/playback';
 import { ensureAudioMode, persist, type Stored } from './player';
 
 export interface PiecePlayer {
@@ -20,7 +20,7 @@ export interface PiecePlayer {
   stop: () => void;
 }
 
-export function usePiecePlayer(id: string, score: Score, bpm: number, metronome: boolean, timbre: Timbre, volume = 0.8, speed = 1): PiecePlayer {
+export function usePiecePlayer(id: string, score: Score, bpm: number, metronome: boolean, timbre: Timbre, volume = 0.8, speed = 1, loopStartIndex: number | null = null, loopEndIndex: number | null = null): PiecePlayer {
   const [playing, setPlaying] = useState(false);
   const [preparing, setPreparing] = useState(false);
   const [active, setActive] = useState<number | null>(null);
@@ -30,14 +30,18 @@ export function usePiecePlayer(id: string, score: Score, bpm: number, metronome:
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const tokenRef = useRef(0);
   const playingRef = useRef(false);
-  const latest = useRef({ score, bpm, metronome, timbre, volume, speed });
-  latest.current = { score, bpm, metronome, timbre, volume, speed };
+  const seekingRef = useRef(false);
+  const previousPositionRef = useRef<number | null>(null);
+  const latest = useRef({ score, bpm, metronome, timbre, volume, speed, loopStartIndex, loopEndIndex });
+  latest.current = { score, bpm, metronome, timbre, volume, speed, loopStartIndex, loopEndIndex };
 
   const teardown = useCallback(() => {
     if (timerRef.current) {
       clearInterval(timerRef.current);
       timerRef.current = null;
     }
+    seekingRef.current = false;
+    previousPositionRef.current = null;
     const pl = playerRef.current;
     playerRef.current = null;
     if (pl) {
@@ -93,10 +97,49 @@ export function usePiecePlayer(id: string, score: Score, bpm: number, metronome:
       player.shouldCorrectPitch = true;
       player.playbackRate = clampLessonSpeed(cur.speed);
       playerRef.current = player;
+
+      const initialRange = getLessonLoopRange(
+        rendered.onsets,
+        cur.loopStartIndex,
+        cur.loopEndIndex,
+        rendered.loopSec,
+      );
+      if (initialRange) {
+        await player.seekTo(initialRange.startSec);
+      }
+      if (my !== tokenRef.current) return;
+
       player.play();
       setPreparing(false);
+      previousPositionRef.current = initialRange?.startSec ?? 0;
       timerRef.current = setInterval(() => {
         const pos = player.currentTime % rendered.loopSec;
+        const range = getLessonLoopRange(
+          rendered.onsets,
+          latest.current.loopStartIndex,
+          latest.current.loopEndIndex,
+          rendered.loopSec,
+        );
+        const previous = previousPositionRef.current;
+        const wrapped = previous !== null && pos + 0.02 < previous;
+        previousPositionRef.current = pos;
+
+        const reachedEnd = !!range && (
+          pos >= range.endSec - 0.025 ||
+          (range.endSec >= rendered.loopSec - 0.015 && wrapped)
+        );
+
+        if (range && reachedEnd && !seekingRef.current) {
+          seekingRef.current = true;
+          previousPositionRef.current = range.startSec;
+          void player.seekTo(range.startSec).catch(() => undefined).finally(() => {
+            seekingRef.current = false;
+            if (playerRef.current === player && playingRef.current) {
+              setActive(range.startIndex);
+            }
+          });
+          return;
+        }
         setActive(onsetIndexAt(rendered.onsets, pos));
       }, 40);
     } catch {
