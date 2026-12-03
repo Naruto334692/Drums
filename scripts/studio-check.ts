@@ -1,7 +1,7 @@
 // Проверка студии: громкость (LUFS), истинный пик, лимитер, мастеринг, микс, чистка голоса, WAV, звуки.
 // Сборка и запуск: npx esbuild scripts/studio-check.ts --bundle --platform=node --format=cjs --outfile=/tmp/studio-check.js && node /tmp/studio-check.js
 import {
-  RATE, loudness, truePeak, samplePeak, toDb, fromDb, limit, compress, master, MASTER_PRESETS, mixdown, guardPeaks, noiseGateStereo, applyTrackEq, applyTrackCompressor, applyTrackDelay, applyTrackReverb, normalizeTrackFx, copyTrackFx, DEFAULT_TRACK_FX, normalizeAutomationPoints, evaluateAutomation,
+  RATE, loudness, truePeak, samplePeak, toDb, fromDb, limit, compress, master, MASTER_PRESETS, mixdown, guardPeaks, mixAutomationEffect, noiseGateStereo, applyTrackEq, applyTrackCompressor, applyTrackDelay, applyTrackReverb, normalizeTrackFx, copyTrackFx, DEFAULT_TRACK_FX, normalizeAutomationPoints, evaluateAutomation,
   fitTo, cleanVoice, encodeWav16, peaksOf, measure,
 } from '../src/studio/dsp';
 import { GROOVES, SOUNDS, renderGroove, renderInstrument, renderSound, pieceInfo, INSTRUMENTS } from '../src/studio/gen';
@@ -171,6 +171,15 @@ async function main() {
     ok('Автоматизация: сортировка, ограничение и удаление некорректных точек', points.length === 3 && points[0].time === 0 && points[0].value === 6 && points[1].value === -9 && points[2].time === 2);
     ok('Автоматизация: интерполяция между точками', near(evaluateAutomation(points, 1, 0), -9, 1e-6) && near(evaluateAutomation(points, 1.5, 0), -7.5, 1e-6));
     ok('Автоматизация: удержание крайних значений', evaluateAutomation(points, 0, 5) === 6 && evaluateAutomation(points, 9, 5) === -6);
+    const dry = new Float32Array([1, 1, 1, 1]);
+    const wet = new Float32Array([1, 3, 3, 3]);
+    const fxAuto = mixAutomationEffect(dry, null, wet, null,
+      [{ time: 0, value: 0 }, { time: 3 / RATE, value: 100 }], 50, 0, RATE);
+    ok('Автоматизация FX: плавное смешивание сухого и обработанного сигнала',
+      near(fxAuto.L[0], 1, 1e-6) && near(fxAuto.L[3], 3, 1e-6) && fxAuto.L[1] > 1 && fxAuto.L[1] < 3);
+    const fxTail = mixAutomationEffect(dry, null, new Float32Array([1, 3, 2, 1, 0.5]), null,
+      [{ time: 0, value: 100 }], 0, 0, RATE);
+    ok('Автоматизация FX: обработанный хвост сохраняется после сухого сигнала', fxTail.L.length === 5 && fxTail.L[4] === 0.5);
     const tone = new Float32Array(10).fill(1);
     const auto = mixdown([{ L: tone, R: null, gain: 1, pan: 0, offset: 0, play: 10,
       gainAutomation: [{ time: 0, value: 0 }, { time: 9 / RATE, value: -20 }],

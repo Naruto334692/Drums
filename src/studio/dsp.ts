@@ -756,6 +756,43 @@ export function evaluateAutomation(points: AutomationPoint[], time: number, fall
   return points[points.length - 1].value;
 }
 
+/** Автоматизированное смешивание сухого и полностью обработанного сигнала.
+ * Время точек — абсолютное время проекта; хвосты Delay/Reverb сохраняются. */
+export function mixAutomationEffect(
+  dryL: Float32Array, dryR: Float32Array | null,
+  wetL: Float32Array, wetR: Float32Array | null,
+  points: AutomationPoint[], fallbackPercent: number, offsetSec = 0, fs = RATE,
+): { L: Float32Array; R: Float32Array | null } {
+  const L = new Float32Array(wetL.length);
+  const stereo = !!wetR && wetR.length === wetL.length;
+  const R = stereo ? new Float32Array(wetL.length) : null;
+  let cursor = 0;
+  for (let i = 0; i < wetL.length; i++) {
+    const at = offsetSec + i / fs;
+    let amount = fallbackPercent;
+    if (points.length) {
+      if (at <= points[0].time) { cursor = 0; amount = points[0].value; }
+      else {
+        while (cursor + 1 < points.length && at > points[cursor + 1].time) cursor++;
+        if (cursor + 1 >= points.length) amount = points[points.length - 1].value;
+        else {
+          const a = points[cursor], b = points[cursor + 1];
+          const span = b.time - a.time;
+          amount = span <= 0 ? b.value : a.value + (b.value - a.value) * ((at - a.time) / span);
+        }
+      }
+    }
+    const mix = Math.max(0, Math.min(100, amount)) / 100;
+    const dryLeft = i < dryL.length ? dryL[i] : 0;
+    L[i] = dryLeft + ((wetL[i] || 0) - dryLeft) * mix;
+    if (R && stereo) {
+      const dryRight = dryR && i < dryR.length ? dryR[i] : 0;
+      R[i] = dryRight + (wetR![i] - dryRight) * mix;
+    }
+  }
+  return { L, R };
+}
+
 export interface MixSrc {
   L: Float32Array;
   /** null — моно: канал раскладывается по панораме */

@@ -160,12 +160,15 @@
   function unitSec(t) { return t.unit ? t.unit.length / RATE : 0; }
   function effectTailSec(t) {
     var fx = t.fx || {}, tail = 0;
-    if (fx.delayMix > 0) {
+    var automation = t.automation || {};
+    var hasDelay = fx.delayMix > 0 || (automation.delay || []).some(function (p) { return p.value > 0; });
+    var hasReverb = fx.reverb > 0 || (automation.reverb || []).some(function (p) { return p.value > 0; });
+    if (hasDelay) {
       var fb = clamp(fx.delayFeedback || 0, 0, 80) / 100;
       var echoes = fb > 0.001 ? Math.min(12, Math.ceil(Math.log(0.001) / Math.log(fb))) : 1;
       tail += Math.min(8, clamp(fx.delayTimeMs || 260, 40, 700) * echoes / 1000);
     }
-    if (fx.reverb > 0) tail += 2.5;
+    if (hasReverb) tail += 2.5;
     return tail;
   }
   function trackDur(t) {
@@ -212,7 +215,12 @@
     t.id = S.nextId++;
     if (t.gainDb == null) t.gainDb = t.kind === 'voice' || t.kind === 'file' ? 0 : -3;
     t.pan = t.pan || 0; t.mute = !!t.mute; t.solo = !!t.solo; t.offset = t.offset || 0; t.fx = E.normalizeTrackFx(t.fx);
-    t.automation = { gain: E.normalizeAutomationPoints(t.automation && t.automation.gain, -40, 6), pan: E.normalizeAutomationPoints(t.automation && t.automation.pan, -1, 1) };
+    t.automation = {
+      gain: E.normalizeAutomationPoints(t.automation && t.automation.gain, -40, 6),
+      pan: E.normalizeAutomationPoints(t.automation && t.automation.pan, -1, 1),
+      delay: E.normalizeAutomationPoints(t.automation && t.automation.delay, 0, 100),
+      reverb: E.normalizeAutomationPoints(t.automation && t.automation.reverb, 0, 100)
+    };
     S.tracks.push(t);
     return t;
   }
@@ -233,7 +241,7 @@
     if (genKind(t)) {
       var unit = t.unit || new Float32Array(0);
       play = Math.min(MAXSEC * RATE, unit.length * t.repeats);
-      if (fx.delayMix > 0 || fx.reverb > 0) {
+      if (fx.delayMix > 0 || fx.reverb > 0 || (t.automation && ((t.automation.delay || []).length || (t.automation.reverb || []).length))) {
         // Для временных эффектов разворачиваем повтор в один непрерывный PCM-поток.
         L = new Float32Array(play);
         if (unit.length) for (var i = 0; i < play; i++) L[i] = unit[i % unit.length];
@@ -248,13 +256,32 @@
     }
     if (fx.low || fx.mid || fx.high) E.applyTrackEq(L, R, fx);
     if (fx.comp) E.applyTrackCompressor(L, R, fx.comp);
-    if (fx.delayMix > 0) {
-      var delayed = E.applyTrackDelay(L, R, fx.delayMix, fx.delayTimeMs, fx.delayFeedback, RATE, MAXSEC * RATE);
-      L = delayed.L; R = delayed.R; play = L.length;
+    var automation = t.automation || {};
+    var delayPoints = automation.delay || [];
+    if (fx.delayMix > 0 || delayPoints.length) {
+      if (delayPoints.length) {
+        var dryDelayL = L, dryDelayR = R;
+        var fullDelay = E.applyTrackDelay(L, R, 100, fx.delayTimeMs, fx.delayFeedback, RATE, MAXSEC * RATE);
+        var delayMix = E.mixAutomationEffect(dryDelayL, dryDelayR, fullDelay.L, fullDelay.R, delayPoints, fx.delayMix, t.offset / 1000, RATE);
+        L = delayMix.L; R = delayMix.R;
+      } else {
+        var delayed = E.applyTrackDelay(L, R, fx.delayMix, fx.delayTimeMs, fx.delayFeedback, RATE, MAXSEC * RATE);
+        L = delayed.L; R = delayed.R;
+      }
+      play = L.length;
     }
-    if (fx.reverb > 0) {
-      var reverbed = E.applyTrackReverb(L, R, fx.reverb, RATE, MAXSEC * RATE);
-      L = reverbed.L; R = reverbed.R; play = L.length;
+    var reverbPoints = automation.reverb || [];
+    if (fx.reverb > 0 || reverbPoints.length) {
+      if (reverbPoints.length) {
+        var dryReverbL = L, dryReverbR = R;
+        var fullReverb = E.applyTrackReverb(L, R, 100, RATE, MAXSEC * RATE);
+        var reverbMix = E.mixAutomationEffect(dryReverbL, dryReverbR, fullReverb.L, fullReverb.R, reverbPoints, fx.reverb, t.offset / 1000, RATE);
+        L = reverbMix.L; R = reverbMix.R;
+      } else {
+        var reverbed = E.applyTrackReverb(L, R, fx.reverb, RATE, MAXSEC * RATE);
+        L = reverbed.L; R = reverbed.R;
+      }
+      play = L.length;
     }
     return { L: L, R: R, play: play };
   }
@@ -685,55 +712,55 @@
   }
 
   function automationControls(t) {
-    var wrap = h('details', { class: 'track-eq' }, h('summary', { text: 'Автоматизация · громкость и панорама' }));
-    var addGain = h('button', { class: 'sm', type: 'button', text: 'Точка громкости здесь' });
-    var addPan = h('button', { class: 'sm', type: 'button', text: 'Точка панорамы здесь' });
-    var clear = h('button', { class: 'sm danger', type: 'button', text: 'Сбросить автоматизацию' });
-    function addPoint(lane, value) {
-      var time = Math.round(curPos() * 100) / 100;
-      var points = t.automation[lane];
-      if (points.length >= 200) { status('Лимит автоматизации — 200 точек на параметр.', true); return; }
-      points.push({ time: time, value: value });
-      t.automation[lane] = E.normalizeAutomationPoints(points, lane === 'gain' ? -40 : -1, lane === 'gain' ? 6 : 1);
-      changed(true);
-      status((lane === 'gain' ? 'Громкость' : 'Панорама') + ': точка добавлена на ' + time.toFixed(2) + ' с.');
-    }
-    addGain.addEventListener('click', function () { addPoint('gain', t.gainDb); });
-    addPan.addEventListener('click', function () { addPoint('pan', t.pan); });
-    clear.addEventListener('click', function () {
-      if (!t.automation.gain.length && !t.automation.pan.length) return;
-      if (!window.confirm('Удалить все точки автоматизации этой дорожки?')) return;
-      t.automation = { gain: [], pan: [] };
-      changed(true);
-    });
-    wrap.appendChild(h('p', { class: 'hint', text: 'Поставь курсор воспроизведения в нужное место и добавь точку. Между точками значения меняются плавно.' }));
-    wrap.appendChild(h('div', { class: 'row' }, addGain, addPan, clear));
-    [['gain', 'Громкость'], ['pan', 'Панорама']].forEach(function (lane) {
-      var points = t.automation[lane[0]];
-      if (!points.length) return;
-      wrap.appendChild(h('p', { class: 'small muted', text: lane[1] + ' · ' + points.length + ' точек' }));
+    var wrap = h('details', { class: 'track-eq' }, h('summary', { text: 'Автоматизация · громкость, панорама и эффекты' }));
+    var lanes = [
+      { id: 'gain', title: 'Громкость', min: -40, max: 6, step: 0.5, current: function () { return t.gainDb; }, unit: 'дБ' },
+      { id: 'pan', title: 'Панорама', min: -1, max: 1, step: 0.05, current: function () { return t.pan; }, unit: 'L/R' },
+      { id: 'delay', title: 'Delay · уровень', min: 0, max: 100, step: 5, current: function () { return t.fx.delayMix; }, unit: '%' },
+      { id: 'reverb', title: 'Reverb · уровень', min: 0, max: 100, step: 5, current: function () { return t.fx.reverb; }, unit: '%' }
+    ];
+    lanes.forEach(function (lane) {
+      var points = t.automation[lane.id] || [];
+      var add = h('button', { class: 'sm', type: 'button', text: '＋ ' + lane.title });
+      add.addEventListener('click', function () {
+        var time = Math.round(curPos() * 100) / 100;
+        if (points.length >= 200) { status('Лимит автоматизации — 200 точек на параметр.', true); return; }
+        points.push({ time: time, value: lane.current() });
+        t.automation[lane.id] = E.normalizeAutomationPoints(points, lane.min, lane.max);
+        changed(true);
+        status(lane.title + ': точка добавлена на ' + time.toFixed(2) + ' с.');
+      });
+      wrap.appendChild(h('div', { class: 'row' }, h('span', { class: 'small', text: lane.title + ' · ' + points.length + ' точек' }), add));
       points.forEach(function (point, index) {
-        var time = h('input', { type: 'number', min: 0, max: 180, step: 0.01, value: point.time.toFixed(2), style: 'width:82px', 'aria-label': lane[1] + ', время точки' });
-        var value = h('input', { type: 'number', min: lane[0] === 'gain' ? -40 : -1, max: lane[0] === 'gain' ? 6 : 1, step: lane[0] === 'gain' ? 0.5 : 0.05, value: point.value, style: 'width:76px', 'aria-label': lane[1] + ', значение точки' });
+        var time = h('input', { type: 'number', min: 0, max: 180, step: 0.01, value: point.time.toFixed(2), style: 'width:82px', 'aria-label': lane.title + ', время точки' });
+        var value = h('input', { type: 'number', min: lane.min, max: lane.max, step: lane.step, value: point.value, style: 'width:76px', 'aria-label': lane.title + ', значение точки' });
         var remove = h('button', { class: 'sm danger', type: 'button', text: '✕', 'aria-label': 'Удалить точку ' + (index + 1) });
         function update() {
           point.time = clamp(parseFloat(time.value) || 0, 0, 180);
-          point.value = clamp(parseFloat(value.value) || 0, lane[0] === 'gain' ? -40 : -1, lane[0] === 'gain' ? 6 : 1);
-          t.automation[lane[0]] = E.normalizeAutomationPoints(points, lane[0] === 'gain' ? -40 : -1, lane[0] === 'gain' ? 6 : 1);
+          point.value = clamp(parseFloat(value.value) || 0, lane.min, lane.max);
+          t.automation[lane.id] = E.normalizeAutomationPoints(points, lane.min, lane.max);
           changed(true);
         }
         time.addEventListener('change', update);
         value.addEventListener('change', update);
         remove.addEventListener('click', function () {
-          t.automation[lane[0]] = points.filter(function (_, i) { return i !== index; });
+          t.automation[lane.id] = points.filter(function (_, i) { return i !== index; });
           changed(true);
         });
         wrap.appendChild(h('div', { class: 'row' },
-          h('span', { class: 'small', text: lane[1] + ' · ' + (index + 1) }),
+          h('span', { class: 'small', text: lane.title + ' · ' + (index + 1) }),
           h('label', { class: 'small', text: 'сек.' }), time,
-          h('label', { class: 'small', text: lane[0] === 'gain' ? 'дБ' : 'L/R' }), value, remove));
+          h('label', { class: 'small', text: lane.unit }), value, remove));
       });
     });
+    var clear = h('button', { class: 'sm danger', type: 'button', text: 'Сбросить автоматизацию' });
+    clear.addEventListener('click', function () {
+      if (!window.confirm('Удалить все точки автоматизации этой дорожки?')) return;
+      t.automation = { gain: [], pan: [], delay: [], reverb: [] };
+      changed(true);
+    });
+    wrap.appendChild(h('div', { class: 'row' }, clear));
+    wrap.appendChild(h('p', { class: 'hint', text: 'Точки задаются по времени проекта. Между ними параметры меняются плавно; хвосты Delay и Reverb учитываются в миксе.' }));
     return wrap;
   }
 
