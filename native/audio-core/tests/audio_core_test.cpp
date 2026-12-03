@@ -136,7 +136,7 @@ int main() {
     check("plucked string renders caller buffers", renderPluckedString(voiceA, leftA.size(), leftA.data(), rightA.data()));
     check("plucked string is isolated to selected stereo side", energy(rightA) == 0.0 && energy(leftA) > 0.01);
     check("string output remains finite", std::all_of(leftA.begin(), leftA.end(), [](float v) { return std::isfinite(v); }));
-    renderPluckedString(voiceB, leftB.size(), rightB.data(), rightB.data());
+    renderPluckedString(voiceB, leftB.size(), leftB.data(), rightB.data());
     check("same seed produces repeatable pluck", leftA == leftB && rightA == rightB);
     const std::uint32_t previousDelayLength = voiceB.delayLength;
     check("invalid retrigger preserves current voice",
