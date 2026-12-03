@@ -1,9 +1,9 @@
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { useMemo, useState } from 'react';
-import { Switch, View } from 'react-native';
+import { View } from 'react-native';
 import { Icon } from '../../../components/Icon';
 import { ChordBoxes, ScoreView } from '../../../components/ScoreView';
-import { Btn, Card, Chip, Screen, Stepper, T } from '../../../components/ui';
+import { Btn, Card, Chip, Screen, Stepper, T, Toggle } from '../../../components/ui';
 import { usePiecePlayer } from '../../../lib/piecePlayer';
 import { clampTempo, useStore } from '../../../lib/store';
 import { useTheme } from '../../../lib/theme';
@@ -77,12 +77,10 @@ function PieceView({ inst, piece }: { inst: InstId; piece: Piece }) {
         <Btn small label={`Рекомендуемый темп: ${piece.bpm} BPM`} onPress={() => setBpm(piece.bpm)} disabled={bpm === piece.bpm} />
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
           <T style={{ fontWeight: '600' }}>Метроном</T>
-          <Switch
+          <Toggle
             value={metronome}
             onValueChange={setMetronome}
             accessibilityLabel="Метроном"
-            trackColor={{ false: c.line, true: c.ink }}
-            thumbColor={c.surface}
           />
         </View>
         {inst === 'sy' && (

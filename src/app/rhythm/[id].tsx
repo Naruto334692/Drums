@@ -1,9 +1,9 @@
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
-import { Switch, View } from 'react-native';
+import { View } from 'react-native';
 import { Chart } from '../../components/Chart';
 import { Icon } from '../../components/Icon';
 import { Staff } from '../../components/Staff';
-import { Btn, Card, Screen, Stepper, T } from '../../components/ui';
+import { Btn, Card, Screen, Stepper, T, Toggle } from '../../components/ui';
 import { getModule, patterns } from '../../data/course';
 import { isLibraryId, LIB_FIRST, LIB_LAST, libNumber, levelOf, startTempo } from '../../data/library';
 import { findPattern } from '../../data/lookup';
@@ -131,12 +131,10 @@ function RhythmView({ pattern: p }: { pattern: NonNullable<ReturnType<typeof fin
         )}
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
           <T style={{ fontWeight: '600' }}>Метроном</T>
-          <Switch
+          <Toggle
             value={metronome}
             onValueChange={setMetronome}
             accessibilityLabel="Метроном"
-            trackColor={{ false: c.line, true: c.ink }}
-            thumbColor={c.surface}
           />
         </View>
       </Card>

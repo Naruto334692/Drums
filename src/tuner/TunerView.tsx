@@ -1,6 +1,6 @@
 import { useIsFocused } from 'expo-router';
 import { useCallback, useEffect, useRef, useState, type ComponentType, type Ref } from 'react';
-import { useColorScheme, View } from 'react-native';
+import { View } from 'react-native';
 import { WebView } from 'react-native-webview';
 import type { WebViewProps } from 'react-native-webview/lib/WebView';
 import type { ShouldStartLoadRequest } from 'react-native-webview/lib/WebViewTypes';
@@ -32,7 +32,6 @@ function allow(r: ShouldStartLoadRequest): boolean {
 
 export function TunerView() {
   const c = useTheme();
-  const scheme = useColorScheme();
   const focused = useIsFocused();
   const ref = useRef<WebViewHandle>(null);
   const [dead, setDead] = useState(false);
@@ -42,14 +41,6 @@ export function TunerView() {
   const run = useCallback((code: string) => {
     ref.current?.injectJavaScript(`try{${code}}catch(e){}true;`);
   }, []);
-
-  const pushTheme = useCallback(() => {
-    run(`window.__setTheme&&window.__setTheme(${JSON.stringify(scheme === 'dark' ? 'dark' : 'light')});`);
-  }, [run, scheme]);
-
-  useEffect(() => {
-    if (ready.current) pushTheme();
-  }, [pushTheme]);
 
   // Уходим с вкладки: ставим на паузу, иначе метроном продолжит щёлкать за экраном, пока WebView «спит»
   useEffect(() => {
@@ -85,7 +76,6 @@ export function TunerView() {
       onShouldStartLoadWithRequest={allow}
       onLoadEnd={() => {
         ready.current = true;
-        pushTheme();
       }}
       onContentProcessDidTerminate={() => setDead(true)}
       onRenderProcessGone={() => setDead(true)}

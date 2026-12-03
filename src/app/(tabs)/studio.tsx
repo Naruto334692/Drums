@@ -1,12 +1,12 @@
 import { View } from 'react-native';
 import { useTheme } from '../../lib/theme';
-import { TrackView } from '../../track/TrackView';
+import { StudioView } from '../../studio/StudioView';
 
-export default function TrackScreen() {
+export default function StudioScreen() {
   const c = useTheme();
   return (
     <View style={{ flex: 1, backgroundColor: c.bg }}>
-      <TrackView />
+      <StudioView />
     </View>
   );
 }

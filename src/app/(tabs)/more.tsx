@@ -1,19 +1,43 @@
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
-import { Switch, View } from 'react-native';
+import { View } from 'react-native';
 import { Legend } from '../../components/Diagrams';
-import { Btn, Card, Screen, Stepper, T } from '../../components/ui';
+import { Btn, Card, Screen, Stepper, T, Toggle } from '../../components/ui';
 import { useStore } from '../../lib/store';
 import { useTheme } from '../../lib/theme';
 
 export default function MoreScreen() {
   const c = useTheme();
   const router = useRouter();
-  const { tempo, setTempo, metronome, setMetronome, learned, resetProgress } = useStore();
+  const { tempo, setTempo, metronome, setMetronome, learned, resetProgress, teacher, setTeacher } = useStore();
   const [confirming, setConfirming] = useState(false);
 
   return (
     <Screen>
+      <T v="eyebrow">ИИ и справка</T>
+      <Card style={{ gap: 12 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+          <View style={{ flex: 1 }}>
+            <T v="h3">ИИ-учитель</T>
+            <T v="small" muted>
+              Совет на каждом экране и ответы на вопросы. Включается и выключается этим переключателем или кнопкой в шапке.
+            </T>
+          </View>
+          <Toggle value={teacher} onValueChange={setTeacher} accessibilityLabel="ИИ-учитель" />
+        </View>
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          <Btn label="Настройки ИИ" onPress={() => router.push('/ai')} style={{ flex: 1 }} />
+          <Btn label="Инструкция" onPress={() => router.push('/help')} style={{ flex: 1 }} />
+        </View>
+      </Card>
+      <Card style={{ gap: 10 }}>
+        <T>Тюнер для гитары и баса и тренировка под свой трек.</T>
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          <Btn label="Тюнер" onPress={() => router.push('/tuner')} style={{ flex: 1 }} />
+          <Btn label="Свой трек" onPress={() => router.push('/track')} style={{ flex: 1 }} />
+        </View>
+      </Card>
+
       <T v="eyebrow">Настройки</T>
       <Card style={{ gap: 14 }}>
         <View style={{ gap: 4 }}>
@@ -30,12 +54,10 @@ export default function MoreScreen() {
               Щелчок на каждой доле, на первой выше. Действует у всех инструментов.
             </T>
           </View>
-          <Switch
+          <Toggle
             value={metronome}
             onValueChange={setMetronome}
             accessibilityLabel="Метроном"
-            trackColor={{ false: c.line, true: c.ink }}
-            thumbColor={c.surface}
           />
         </View>
       </Card>
@@ -77,7 +99,7 @@ export default function MoreScreen() {
 
       <T v="eyebrow">О приложении</T>
       <Card style={{ gap: 8 }}>
-        <T>Music Master: барабаны, гитара, электрогитара, бас-гитара и синтезатор. Все упражнения и звуки находятся внутри приложения, интернет нужен только для открытия видеоуроков. Аккаунт не нужен, данные никуда не отправляются. Микрофон используется только тюнером, пока он включён.</T>
+        <T>Music Master: барабаны, гитара, электрогитара, бас-гитара и синтезатор. Все упражнения и звуки находятся внутри приложения, интернет нужен только для видеоуроков и ссылок из поиска. Аккаунт не нужен, прогресс хранится на телефоне. Микрофон используется только тюнером и Студией, пока они включены. Если подключить нейросеть по своему ключу, на сервер Anthropic уходят только вопросы учителя и поисковые запросы.</T>
         <T v="small" muted>
           Звук синтезируется на телефоне. Он нужен для счёта, темпа и проверки себя, а не заменяет живое звучание инструментов. Упражнения создаются программой по номеру: они разные, но не написаны вручную преподавателем. Проверяй трудные места со своим педагогом. Видеоуроки принадлежат
           их авторам и открываются в браузере. Часть материалов платная, это указано в пометке под названием.

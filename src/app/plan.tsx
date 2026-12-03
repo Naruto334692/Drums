@@ -1,11 +1,11 @@
 import { useRouter } from 'expo-router';
 import { View } from 'react-native';
-import { Icon } from '../../components/Icon';
-import { Card, Screen, T } from '../../components/ui';
-import { getModule } from '../../data/course';
-import { PLAN, PLAN_NOTE, PLAN_RULE, ROUTINE } from '../../data/plan';
-import { countLearned, useStore } from '../../lib/store';
-import { useTheme } from '../../lib/theme';
+import { Icon } from '../components/Icon';
+import { Card, Screen, T } from '../components/ui';
+import { getModule } from '../data/course';
+import { PLAN, PLAN_NOTE, PLAN_RULE, ROUTINE } from '../data/plan';
+import { countLearned, useStore } from '../lib/store';
+import { useTheme } from '../lib/theme';
 
 export default function PlanScreen() {
   const c = useTheme();

@@ -373,6 +373,21 @@ export function renderPiece(score: Score, bpm: number, metronome: boolean, timbr
   return { wav: encodeWav(pcm), loopSec, onsets: ons };
 }
 
+
+/**
+ * Один проход упражнения без метронома для студии: звуковые данные в частоте SR (32 кГц), пик 0,8.
+ * Хвосты нот, которые заходят за конец такта, переходят в начало: проход можно повторять без щелчка.
+ */
+export function renderMusicPcm(score: Score, bpm: number, timbre: Timbre = 'piano'): Float32Array {
+  const loopSamples = Math.round((60 / bpm) * SR * score.beats * score.bars);
+  const music = renderMusic(score, bpm, timbre, loopSamples);
+  let peak = 1e-6;
+  for (let i = 0; i < music.length; i++) peak = Math.max(peak, Math.abs(music[i]));
+  const g = 0.8 / Math.max(peak, 0.25);
+  for (let i = 0; i < music.length; i++) music[i] *= g;
+  return music;
+}
+
 /** Номер ноты, которая звучит в момент pos (секунды от начала прохода) */
 export function onsetIndexAt(onsets: number[], pos: number): number {
   let lo = 0;

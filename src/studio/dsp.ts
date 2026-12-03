@@ -1,0 +1,694 @@
+/**
+ * Обработка звука для студии: микс дорожек и мастеринг. Только чистые функции над Float32Array, без браузера,
+ * поэтому те же функции проверяются в Node (scripts/studio-check.ts) и работают в странице студии.
+ *
+ * Громкость считается по ITU-R BS.1770-4 (LUFS): K-фильтр, блоки по 400 мс с шагом 100 мс, абсолютный порог
+ * −70 LUFS и относительный −10 LU. Пик измеряется с четырёхкратной передискретизацией (истинный пик, dBTP).
+ */
+
+export const RATE = 44100;
+
+// ------------------------------------------------------------------------------------------------ фильтры
+
+export interface Bq {
+  b0: number;
+  b1: number;
+  b2: number;
+  a1: number;
+  a2: number;
+}
+
+const norm = (b0: number, b1: number, b2: number, a0: number, a1: number, a2: number): Bq => ({
+  b0: b0 / a0,
+  b1: b1 / a0,
+  b2: b2 / a0,
+  a1: a1 / a0,
+  a2: a2 / a0,
+});
+
+export function highpass(f: number, q = Math.SQRT1_2, fs = RATE): Bq {
+  const w = (2 * Math.PI * f) / fs;
+  const c = Math.cos(w);
+  const al = Math.sin(w) / (2 * q);
+  return norm((1 + c) / 2, -(1 + c), (1 + c) / 2, 1 + al, -2 * c, 1 - al);
+}
+
+export function lowpass(f: number, q = Math.SQRT1_2, fs = RATE): Bq {
+  const w = (2 * Math.PI * f) / fs;
+  const c = Math.cos(w);
+  const al = Math.sin(w) / (2 * q);
+  return norm((1 - c) / 2, 1 - c, (1 - c) / 2, 1 + al, -2 * c, 1 - al);
+}
+
+/** Полосовой фильтр с единичным усилением в центре */
+export function bandpass(f: number, q = 1, fs = RATE): Bq {
+  const w = (2 * Math.PI * f) / fs;
+  const c = Math.cos(w);
+  const al = Math.sin(w) / (2 * q);
+  return norm(al, 0, -al, 1 + al, -2 * c, 1 - al);
+}
+
+export function lowShelf(f: number, gDb: number, q = Math.SQRT1_2, fs = RATE): Bq {
+  const A = Math.pow(10, gDb / 40);
+  const w = (2 * Math.PI * f) / fs;
+  const c = Math.cos(w);
+  const t = 2 * Math.sqrt(A) * (Math.sin(w) / (2 * q));
+  return norm(
+    A * (A + 1 - (A - 1) * c + t),
+    2 * A * (A - 1 - (A + 1) * c),
+    A * (A + 1 - (A - 1) * c - t),
+    A + 1 + (A - 1) * c + t,
+    -2 * (A - 1 + (A + 1) * c),
+    A + 1 + (A - 1) * c - t,
+  );
+}
+
+export function highShelf(f: number, gDb: number, q = Math.SQRT1_2, fs = RATE): Bq {
+  const A = Math.pow(10, gDb / 40);
+  const w = (2 * Math.PI * f) / fs;
+  const c = Math.cos(w);
+  const t = 2 * Math.sqrt(A) * (Math.sin(w) / (2 * q));
+  return norm(
+    A * (A + 1 + (A - 1) * c + t),
+    -2 * A * (A - 1 + (A + 1) * c),
+    A * (A + 1 + (A - 1) * c - t),
+    A + 1 - (A - 1) * c + t,
+    2 * (A - 1 - (A + 1) * c),
+    A + 1 - (A - 1) * c - t,
+  );
+}
+
+export function peaking(f: number, gDb: number, q = 0.8, fs = RATE): Bq {
+  const A = Math.pow(10, gDb / 40);
+  const w = (2 * Math.PI * f) / fs;
+  const c = Math.cos(w);
+  const al = Math.sin(w) / (2 * q);
+  return norm(1 + al * A, -2 * c, 1 - al * A, 1 + al / A, -2 * c, 1 - al / A);
+}
+
+/** Фильтр «на месте», транспонированная форма 2, состояние в двойной точности */
+export function filterInPlace(x: Float32Array, c: Bq): void {
+  let z1 = 0;
+  let z2 = 0;
+  const { b0, b1, b2, a1, a2 } = c;
+  for (let i = 0; i < x.length; i++) {
+    const v = x[i];
+    const y = b0 * v + z1;
+    z1 = b1 * v - a1 * y + z2;
+    z2 = b2 * v - a2 * y;
+    x[i] = y;
+  }
+}
+
+// ------------------------------------------------------------------------------------------------ измерения
+
+export const toDb = (lin: number): number => (lin > 1e-12 ? 20 * Math.log10(lin) : -Infinity);
+export const fromDb = (db: number): number => Math.pow(10, db / 20);
+
+/**
+ * K-фильтр из BS.1770: полка +4 дБ от 1,7 кГц и фильтр высоких частот 38 Гц. Коэффициенты считаются для любой частоты
+ * дискретизации по той же формуле, что даёт опубликованные в стандарте числа для 48 кГц.
+ */
+function kFilters(fs: number): [Bq, Bq] {
+  const Q = 0.7071752369554196;
+  const K = Math.tan((Math.PI * 1681.974450955533) / fs);
+  const Vh = Math.pow(10, 3.999843853973347 / 20);
+  const Vb = Math.pow(Vh, 0.499666774155);
+  const a0 = 1 + K / Q + K * K;
+  const shelf: Bq = {
+    b0: (Vh + (Vb * K) / Q + K * K) / a0,
+    b1: (2 * (K * K - Vh)) / a0,
+    b2: (Vh - (Vb * K) / Q + K * K) / a0,
+    a1: (2 * (K * K - 1)) / a0,
+    a2: (1 - K / Q + K * K) / a0,
+  };
+  const Kh = Math.tan((Math.PI * 38.13547087602444) / fs);
+  const Qh = 0.5003270373238773;
+  const d = 1 + Kh / Qh + Kh * Kh;
+  const hp: Bq = { b0: 1, b1: -2, b2: 1, a1: (2 * (Kh * Kh - 1)) / d, a2: (1 - Kh / Qh + Kh * Kh) / d };
+  return [shelf, hp];
+}
+
+/** Энергия каждых 100 мс после K-фильтра, сумма по каналам (средний квадрат) */
+function subBlockEnergy(chs: Float32Array[], fs: number): Float64Array {
+  const sub = Math.round(fs / 10);
+  const n = chs[0].length;
+  const cnt = Math.floor(n / sub);
+  const e = new Float64Array(cnt);
+  const [s, h] = kFilters(fs);
+  for (const x of chs) {
+    let s1 = 0;
+    let s2 = 0;
+    let h1 = 0;
+    let h2 = 0;
+    for (let j = 0; j < cnt; j++) {
+      let acc = 0;
+      const end = (j + 1) * sub;
+      for (let i = j * sub; i < end; i++) {
+        const v = x[i];
+        const y = s.b0 * v + s1;
+        s1 = s.b1 * v - s.a1 * y + s2;
+        s2 = s.b2 * v - s.a2 * y;
+        const z = h.b0 * y + h1;
+        h1 = h.b1 * y - h.a1 * z + h2;
+        h2 = h.b2 * y - h.a2 * z;
+        acc += z * z;
+      }
+      e[j] += acc / sub;
+    }
+  }
+  return e;
+}
+
+/** Интегральная громкость, LUFS; −Infinity, если звука нет (или он тише порога −70 LUFS) */
+export function loudness(chs: Float32Array[], fs = RATE): number {
+  const e = subBlockEnergy(chs, fs);
+  if (e.length === 0) return -Infinity;
+  const blocks: number[] = [];
+  if (e.length < 4) blocks.push(e.reduce((a, b) => a + b, 0) / e.length);
+  else for (let j = 0; j + 4 <= e.length; j++) blocks.push((e[j] + e[j + 1] + e[j + 2] + e[j + 3]) / 4);
+  const lk = (en: number) => -0.691 + 10 * Math.log10(en);
+  const abs = blocks.filter((b) => b > 0 && lk(b) > -70);
+  if (!abs.length) return -Infinity;
+  const mean1 = abs.reduce((a, b) => a + b, 0) / abs.length;
+  const thr = lk(mean1) - 10;
+  const rel = abs.filter((b) => lk(b) > thr);
+  if (!rel.length) return -Infinity;
+  return lk(rel.reduce((a, b) => a + b, 0) / rel.length);
+}
+
+/** Пик по отсчётам (линейный) */
+export function samplePeak(chs: Float32Array[]): number {
+  let p = 0;
+  for (const x of chs) for (let i = 0; i < x.length; i++) p = Math.max(p, Math.abs(x[i]));
+  return p;
+}
+
+const TP_TAPS = 8;
+const TP_COEF: Float64Array[] = [0.25, 0.5, 0.75].map((f) => {
+  const c = new Float64Array(TP_TAPS);
+  for (let k = -3; k <= 4; k++) {
+    const d = k - f;
+    const sinc = Math.sin(Math.PI * d) / (Math.PI * d);
+    const win = 0.5 + 0.5 * Math.cos((Math.PI * d) / 4);
+    c[k + 3] = sinc * win;
+  }
+  return c;
+});
+
+/** Истинный пик (линейный): отсчёты и три точки между ними (передискретизация ×4) */
+export function truePeak(chs: Float32Array[]): number {
+  const sp = samplePeak(chs);
+  if (sp === 0) return 0;
+  let tp = sp;
+  const gate = sp * 0.5;
+  for (const x of chs) {
+    const n = x.length;
+    for (let i = 0; i < n - 1; i++) {
+      // между двумя тихими отсчётами выброса не бывает: считаем только там, где рядом есть громкие
+      if (Math.abs(x[i]) < gate && Math.abs(x[i + 1]) < gate) continue;
+      for (let p = 0; p < 3; p++) {
+        const c = TP_COEF[p];
+        let acc = 0;
+        for (let k = -3; k <= 4; k++) {
+          const j = i + k;
+          if (j >= 0 && j < n) acc += x[j] * c[k + 3];
+        }
+        const a = Math.abs(acc);
+        if (a > tp) tp = a;
+      }
+    }
+  }
+  return tp;
+}
+
+export interface Stats {
+  /** Интегральная громкость, LUFS (−Infinity для тишины) */
+  lufs: number;
+  /** Истинный пик, dBTP */
+  peak: number;
+  /** Разница между пиком и громкостью (PLR), дБ: чем меньше, тем плотнее звук */
+  plr: number;
+}
+
+export function measure(chs: Float32Array[], fs = RATE): Stats {
+  const lufs = loudness(chs, fs);
+  const peak = toDb(truePeak(chs));
+  return { lufs, peak, plr: Number.isFinite(lufs) && Number.isFinite(peak) ? peak - lufs : NaN };
+}
+
+// ------------------------------------------------------------------------------------------------ динамика
+
+/** Компрессор со связанными каналами и мягким коленом; считает усиление раз в 16 отсчётов. Возвращает макс. сжатие, дБ */
+export function compress(
+  L: Float32Array,
+  R: Float32Array,
+  o: { thr: number; ratio: number; knee: number; attackMs: number; releaseMs: number },
+  fs = RATE,
+): number {
+  const hop = 16;
+  const n = L.length;
+  const nh = Math.ceil(n / hop);
+  const g = new Float32Array(nh + 1);
+  const ca = Math.exp(-hop / ((fs * o.attackMs) / 1000));
+  const cr = Math.exp(-hop / ((fs * o.releaseMs) / 1000));
+  const slope = 1 / o.ratio - 1;
+  let cur = 0;
+  let maxGr = 0;
+  for (let h = 0; h < nh; h++) {
+    let pk = 0;
+    const end = Math.min(n, (h + 1) * hop);
+    for (let i = h * hop; i < end; i++) {
+      const a = Math.abs(L[i]);
+      const b = Math.abs(R[i]);
+      if (a > pk) pk = a;
+      if (b > pk) pk = b;
+    }
+    const over = (pk > 1e-9 ? 20 * Math.log10(pk) : -180) - o.thr;
+    let gr: number;
+    if (2 * over < -o.knee) gr = 0;
+    else if (2 * Math.abs(over) <= o.knee) gr = (slope * Math.pow(over + o.knee / 2, 2)) / (2 * o.knee);
+    else gr = slope * over;
+    cur = gr < cur ? ca * cur + (1 - ca) * gr : cr * cur + (1 - cr) * gr;
+    if (cur < maxGr) maxGr = cur;
+    g[h] = Math.pow(10, cur / 20);
+  }
+  g[nh] = g[nh - 1] ?? 1;
+  for (let i = 0; i < n; i++) {
+    const t = i / hop;
+    const h = Math.floor(t);
+    const f = t - h;
+    const k = g[h] * (1 - f) + g[h + 1] * f;
+    L[i] *= k;
+    R[i] *= k;
+  }
+  return maxGr;
+}
+
+/**
+ * Лимитер с упреждением 5 мс: усиление заранее опускается так, что ни один отсчёт не превысит потолок.
+ * Каждый отсчёт получает усиление не больше требуемого им: скользящий минимум по окну в N отсчётов, затем
+ * среднее по N отсчётам (плавный спуск), затем медленный возврат (60 мс). Возвращает максимальное сжатие, дБ.
+ */
+export function limit(L: Float32Array, R: Float32Array, ceiling: number, fs = RATE): number {
+  const n = L.length;
+  if (n === 0) return 0;
+  const N = Math.max(8, Math.round(0.005 * fs));
+  const req = new Float32Array(n);
+  let any = false;
+  for (let i = 0; i < n; i++) {
+    const p = Math.max(Math.abs(L[i]), Math.abs(R[i]));
+    if (p > ceiling) {
+      req[i] = ceiling / p;
+      any = true;
+    } else req[i] = 1;
+  }
+  if (!any) return 0;
+  // скользящий минимум m[j] = min(req[j … j+N−1])
+  const m = new Float32Array(n);
+  const cap = N + 2;
+  const dq = new Int32Array(cap);
+  let head = 0;
+  let size = 0;
+  for (let i = 0; i < n + N - 1; i++) {
+    if (i < n) {
+      while (size > 0 && req[dq[(head + size - 1) % cap]] >= req[i]) size--;
+      dq[(head + size) % cap] = i;
+      size++;
+    }
+    const j = i - N + 1;
+    if (j >= 0) {
+      while (size > 0 && dq[head] < j) {
+        head = (head + 1) % cap;
+        size--;
+      }
+      if (j < n) m[j] = req[dq[head]];
+    }
+  }
+  // сглаживание: G[t] = среднее m[t−N+1 … t]; до начала берётся m[0]
+  const G = req; // req больше не нужен
+  let sum = 0;
+  const m0 = m[0];
+  for (let j = -N + 1; j <= 0; j++) sum += j < 0 ? m0 : m[0];
+  // sum — сумма окна для t = 0 (N значений)
+  for (let t = 0; t < n; t++) {
+    if (t > 0) sum += m[t] - (t - N >= 0 ? m[t - N] : m0);
+    G[t] = sum / N;
+  }
+  const rc = Math.exp(-1 / (fs * 0.06));
+  let prev = 1;
+  let minG = 1;
+  for (let t = 0; t < n; t++) {
+    const gt = G[t];
+    prev = gt < prev ? gt : prev + (gt - prev) * (1 - rc);
+    G[t] = prev;
+    if (prev < minG) minG = prev;
+    L[t] *= prev;
+    R[t] *= prev;
+  }
+  return -toDb(minG);
+}
+
+// ------------------------------------------------------------------------------------------------ мастеринг
+
+export interface MasterSettings {
+  /** Целевая громкость, LUFS */
+  lufs: number;
+  /** Потолок истинного пика, dBTP */
+  ceiling: number;
+  /** Срез низких частот (убирает гул и «бубнёж»), Гц; 0 — выключен */
+  hp: number;
+  /** Тембр, дБ: низ (полка 100 Гц), середина (колокол 2,5 кГц), верх (полка 8 кГц) */
+  low: number;
+  mid: number;
+  high: number;
+  /** Сжатие 0…100 % */
+  comp: number;
+  /** Ширина стерео, % (100 — как есть, 0 — моно) */
+  width: number;
+}
+
+export interface MasterPreset {
+  id: string;
+  name: string;
+  hint: string;
+  s: MasterSettings;
+}
+
+export const MASTER_PRESETS: MasterPreset[] = [
+  { id: 'std', name: 'Стандарт', hint: 'Громкость как у стриминговых сервисов', s: { lufs: -14, ceiling: -1, hp: 30, low: 0, mid: 0, high: 0, comp: 30, width: 100 } },
+  { id: 'voice', name: 'Голос', hint: 'Подкаст и вокал: разборчиво и ровно', s: { lufs: -16, ceiling: -1, hp: 80, low: -1, mid: 2, high: 1.5, comp: 55, width: 100 } },
+  { id: 'warm', name: 'Тёплый', hint: 'Плотный низ, мягкий верх', s: { lufs: -14, ceiling: -1, hp: 30, low: 2, mid: -0.5, high: 1, comp: 35, width: 110 } },
+  { id: 'loud', name: 'Громко', hint: 'Максимум плотности, заметное сжатие', s: { lufs: -9, ceiling: -0.5, hp: 35, low: 1.5, mid: 1, high: 3, comp: 60, width: 120 } },
+  { id: 'soft', name: 'Мягко', hint: 'Акустика и спокойная музыка', s: { lufs: -16, ceiling: -1, hp: 30, low: 1, mid: 0, high: 0.5, comp: 15, width: 100 } },
+];
+
+export interface MasterReport {
+  before: Stats;
+  after: Stats;
+  /** Общий подъём или спад уровня, дБ */
+  gainDb: number;
+  /** Наибольшее сжатие лимитером, дБ */
+  limiterDb: number;
+  /** Наибольшее сжатие компрессором, дБ */
+  compDb: number;
+  /** Цель достигнута с точностью до 0,5 LU */
+  reached: boolean;
+  /** Пояснения человеческим языком */
+  notes: string[];
+}
+
+export interface MasterResult {
+  L: Float32Array;
+  R: Float32Array;
+  report: MasterReport;
+}
+
+const tick = () => new Promise<void>((r) => setTimeout(r, 0));
+
+/**
+ * Мастеринг: срез низких → тембр → ширина → сжатие → подгонка громкости с лимитером → проверка истинного пика.
+ * Входные массивы не меняются. Между этапами отдаёт управление странице (onStage вызывается перед каждым этапом).
+ */
+export async function master(
+  inL: Float32Array,
+  inR: Float32Array,
+  s: MasterSettings,
+  onStage?: (name: string, k: number) => void,
+  fs = RATE,
+): Promise<MasterResult> {
+  const stage = async (name: string, k: number) => {
+    onStage?.(name, k);
+    await tick();
+  };
+  const notes: string[] = [];
+  await stage('Измеряю исходный звук', 0.05);
+  const before = measure([inL, inR], fs);
+  const L = Float32Array.from(inL);
+  const R = Float32Array.from(inR);
+  if (!Number.isFinite(before.lufs)) {
+    notes.push('Звук слишком тихий или пустой: громкость не изменена.');
+    return { L, R, report: { before, after: before, gainDb: 0, limiterDb: 0, compDb: 0, reached: false, notes } };
+  }
+
+  await stage('Фильтры и тембр', 0.2);
+  const chain: Bq[] = [];
+  if (s.hp > 0) chain.push(highpass(s.hp, Math.SQRT1_2, fs));
+  if (Math.abs(s.low) >= 0.05) chain.push(lowShelf(100, s.low, Math.SQRT1_2, fs));
+  if (Math.abs(s.mid) >= 0.05) chain.push(peaking(2500, s.mid, 0.8, fs));
+  if (Math.abs(s.high) >= 0.05) chain.push(highShelf(8000, s.high, Math.SQRT1_2, fs));
+  for (const c of chain) {
+    filterInPlace(L, c);
+    filterInPlace(R, c);
+  }
+
+  if (Math.abs(s.width - 100) >= 1) {
+    await stage('Ширина стерео', 0.35);
+    const k = s.width / 100;
+    for (let i = 0; i < L.length; i++) {
+      const m = (L[i] + R[i]) / 2;
+      const d = ((L[i] - R[i]) / 2) * k;
+      L[i] = m + d;
+      R[i] = m - d;
+    }
+  }
+
+  let compDb = 0;
+  if (s.comp >= 1) {
+    await stage('Сжатие', 0.5);
+    const a = s.comp / 100;
+    // порог привязан к громкости самого звука: сжимаются только пики выше средней громкости
+    const lk = loudness([L, R], fs);
+    const thr = (Number.isFinite(lk) ? lk : -20) + 4 - 4 * a;
+    compDb = -compress(L, R, { thr, ratio: 1.5 + 2.5 * a, knee: 8, attackMs: 15, releaseMs: 160 }, fs);
+  }
+
+  await stage('Подгоняю громкость', 0.65);
+  const ceilLin = fromDb(s.ceiling);
+  const pre = loudness([L, R], fs);
+  let gDb = Number.isFinite(pre) ? s.lufs - pre : 0;
+  gDb = Math.max(-30, Math.min(30, gDb));
+  let outL: Float32Array = L;
+  let outR: Float32Array = R;
+  let limDb = 0;
+  let usedG = gDb;
+  let after = before;
+  const tryGain = (g: number): { l: Float32Array; r: Float32Array; lim: number } => {
+    const k = fromDb(g);
+    const l = new Float32Array(L.length);
+    const r = new Float32Array(R.length);
+    for (let i = 0; i < L.length; i++) {
+      l[i] = L[i] * k;
+      r[i] = R[i] * k;
+    }
+    // предел по отсчётам чуть ниже потолка: запас на пики между отсчётами
+    const lim = limit(l, r, ceilLin * 0.97, fs);
+    return { l, r, lim };
+  };
+  for (let it = 0; it < 4; it++) {
+    const t = tryGain(gDb);
+    usedG = gDb;
+    outL = t.l;
+    outR = t.r;
+    limDb = t.lim;
+    const got = loudness([outL, outR], fs);
+    const err = s.lufs - got;
+    if (!Number.isFinite(got) || Math.abs(err) < 0.2) break;
+    if (limDb > 9) break; // дальнейший подъём только искажает звук
+    gDb += err;
+    gDb = Math.max(-30, Math.min(30, gDb));
+    await tick();
+  }
+
+  await stage('Проверяю пики', 0.9);
+  let tp = truePeak([outL, outR]);
+  if (tp > ceilLin) {
+    const k = ceilLin / tp;
+    for (let i = 0; i < outL.length; i++) {
+      outL[i] *= k;
+      outR[i] *= k;
+    }
+    tp = truePeak([outL, outR]);
+  }
+  after = measure([outL, outR], fs);
+  const reached = Number.isFinite(after.lufs) && Math.abs(after.lufs - s.lufs) <= 0.5;
+  if (!reached && Number.isFinite(after.lufs)) {
+    if (after.lufs < s.lufs) notes.push(`До ${s.lufs} LUFS не дотянуть без заметных искажений: получилось ${after.lufs.toFixed(1)}. Поставь цель потише или ослабь пики на дорожках.`);
+    else notes.push(`Громкость ${after.lufs.toFixed(1)} LUFS выше цели.`);
+  }
+  if (limDb > 6) notes.push(`Лимитер сжимает до ${limDb.toFixed(1)} дБ: звук станет плотным и может «пыхтеть».`);
+  if (compDb < -6) notes.push(`Компрессор сжимает до ${(-compDb).toFixed(1)} дБ: если звук кажется придушенным, убавь сжатие.`);
+  return { L: outL, R: outR, report: { before, after, gainDb: usedG, limiterDb: limDb, compDb: -compDb, reached, notes } };
+}
+
+// ------------------------------------------------------------------------------------------------ микс
+
+export interface MixSrc {
+  L: Float32Array;
+  /** null — моно: канал раскладывается по панораме */
+  R: Float32Array | null;
+  /** Линейное усиление */
+  gain: number;
+  /** −1…1 */
+  pan: number;
+  /** Сдвиг начала, секунды (может быть отрицательным: начало обрезается) */
+  offset: number;
+  /** Сколько отсчётов играть; если больше длины записи, запись повторяется по кругу */
+  play: number;
+}
+
+export function mixdown(srcs: MixSrc[], total: number): { L: Float32Array; R: Float32Array } {
+  const L = new Float32Array(total);
+  const R = new Float32Array(total);
+  for (const s of srcs) {
+    const u = s.L.length;
+    if (u === 0 || s.gain === 0) continue;
+    const start = Math.round(s.offset * RATE);
+    const a = Math.max(0, -start);
+    const b = Math.min(s.play, total - start);
+    if (s.R) {
+      const gl = s.gain * Math.min(1, 1 - s.pan);
+      const gr = s.gain * Math.min(1, 1 + s.pan);
+      for (let i = a; i < b; i++) {
+        const k = i < u ? i : i % u;
+        L[start + i] += s.L[k] * gl;
+        R[start + i] += s.R[k] * gr;
+      }
+    } else {
+      const th = ((s.pan + 1) * Math.PI) / 4;
+      const gl = s.gain * Math.cos(th);
+      const gr = s.gain * Math.sin(th);
+      for (let i = a; i < b; i++) {
+        const v = s.L[i < u ? i : i % u];
+        L[start + i] += v * gl;
+        R[start + i] += v * gr;
+      }
+    }
+  }
+  return { L, R };
+}
+
+/** Опускает уровень, если в миксе есть пики выше 0,98: чтобы предпрослушивание не хрипело. Возвращает опускание в дБ */
+export function guardPeaks(L: Float32Array, R: Float32Array): number {
+  const p = samplePeak([L, R]);
+  if (p <= 0.98) return 0;
+  const k = 0.98 / p;
+  for (let i = 0; i < L.length; i++) {
+    L[i] *= k;
+    R[i] *= k;
+  }
+  return -toDb(k);
+}
+
+// ------------------------------------------------------------------------------------------------ вспомогательное
+
+/** Растягивает или сжимает звук до len отсчётов (кубическая интерполяция); wrap — край зациклен */
+export function fitTo(x: Float32Array, len: number, wrap = true): Float32Array {
+  const n = x.length;
+  const out = new Float32Array(len);
+  if (n === 0 || len === 0) return out;
+  const step = n / len;
+  const at = (i: number) => (wrap ? x[((i % n) + n) % n] : x[Math.min(n - 1, Math.max(0, i))]);
+  for (let o = 0; o < len; o++) {
+    const p = o * step;
+    const i = Math.floor(p);
+    const f = p - i;
+    const y0 = at(i - 1);
+    const y1 = at(i);
+    const y2 = at(i + 1);
+    const y3 = at(i + 2);
+    out[o] = y1 + 0.5 * f * (y2 - y0 + f * (2 * y0 - 5 * y1 + 4 * y2 - y3 + f * (3 * (y1 - y2) + y3 - y0)));
+  }
+  return out;
+}
+
+/** Сжатие огибающей для рисования: наибольший модуль в каждой доле секунды (perSec значений на секунду) */
+export function peaksOf(x: Float32Array, perSec = 40, fs = RATE): Float32Array {
+  const per = Math.max(1, Math.round(fs / perSec));
+  const n = Math.ceil(x.length / per);
+  const out = new Float32Array(n);
+  for (let j = 0; j < n; j++) {
+    let m = 0;
+    const end = Math.min(x.length, (j + 1) * per);
+    for (let i = j * per; i < end; i++) {
+      const a = Math.abs(x[i]);
+      if (a > m) m = a;
+    }
+    out[j] = m;
+  }
+  return out;
+}
+
+/** Чистка голоса: срез гула ниже 80 Гц и мягкий шумоподавитель, который закрывается в паузах */
+export function cleanVoice(x: Float32Array, fs = RATE): Float32Array {
+  const y = Float32Array.from(x);
+  filterInPlace(y, highpass(80, Math.SQRT1_2, fs));
+  const fl = Math.round(0.02 * fs);
+  const nf = Math.floor(y.length / fl);
+  if (nf < 5) return y;
+  const rms = new Float32Array(nf);
+  for (let f = 0; f < nf; f++) {
+    let a = 0;
+    for (let i = f * fl; i < (f + 1) * fl; i++) a += y[i] * y[i];
+    rms[f] = Math.sqrt(a / fl);
+  }
+  const sorted = Float32Array.from(rms).sort();
+  const floor = sorted[Math.floor(nf * 0.1)];
+  const thr = Math.max(floor * 3, 0.002);
+  const target = new Float32Array(nf);
+  for (let f = 0; f < nf; f++) {
+    // берём самый громкий из соседних кадров: затвор открывается чуть раньше слова и закрывается чуть позже
+    const r = Math.max(rms[f], rms[Math.max(0, f - 1)], rms[Math.min(nf - 1, f + 1)]);
+    target[f] = r >= thr ? 1 : Math.pow(r / thr, 2);
+  }
+  const ka = 1 - Math.exp(-1 / (fs * 0.008));
+  const kr = 1 - Math.exp(-1 / (fs * 0.15));
+  let g = 1;
+  for (let i = 0; i < y.length; i++) {
+    const t = target[Math.min(nf - 1, Math.floor(i / fl))];
+    g += (t - g) * (t > g ? ka : kr);
+    y[i] *= g;
+  }
+  return y;
+}
+
+let seed = 0x9e3779b9;
+const rnd = () => {
+  seed ^= seed << 13;
+  seed ^= seed >>> 17;
+  seed ^= seed << 5;
+  return (seed >>> 0) / 4294967296;
+};
+
+/** WAV, 16 бит, стерео, с шумом дизеринга (TPDF) при округлении */
+export function encodeWav16(L: Float32Array, R: Float32Array, fs = RATE): Uint8Array {
+  const n = L.length;
+  const bytes = n * 4;
+  const out = new Uint8Array(44 + bytes);
+  const dv = new DataView(out.buffer);
+  const ascii = (o: number, s: string) => {
+    for (let i = 0; i < s.length; i++) dv.setUint8(o + i, s.charCodeAt(i));
+  };
+  ascii(0, 'RIFF');
+  dv.setUint32(4, 36 + bytes, true);
+  ascii(8, 'WAVE');
+  ascii(12, 'fmt ');
+  dv.setUint32(16, 16, true);
+  dv.setUint16(20, 1, true);
+  dv.setUint16(22, 2, true);
+  dv.setUint32(24, fs, true);
+  dv.setUint32(28, fs * 4, true);
+  dv.setUint16(32, 4, true);
+  dv.setUint16(34, 16, true);
+  ascii(36, 'data');
+  dv.setUint32(40, bytes, true);
+  let o = 44;
+  for (let i = 0; i < n; i++) {
+    const l = Math.round(L[i] * 32767 + (rnd() - rnd()));
+    const r = Math.round(R[i] * 32767 + (rnd() - rnd()));
+    dv.setInt16(o, l > 32767 ? 32767 : l < -32768 ? -32768 : l, true);
+    dv.setInt16(o + 2, r > 32767 ? 32767 : r < -32768 ? -32768 : r, true);
+    o += 4;
+  }
+  return out;
+}

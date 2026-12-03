@@ -1,0 +1,1057 @@
+/* Страница «Студия»: запись голоса, дорожки, микс, мастеринг, экспорт WAV.
+   Звуковые расчёты делает движок (window.StudioEngine, исходники src/studio/dsp.ts и gen.ts). */
+(function () {
+  'use strict';
+  var E = window.StudioEngine;
+  var RATE = E.RATE;
+  var MAXSEC = 180;
+  var PEAK_PER = Math.round(RATE / 40);
+  var $ = function (id) { return document.getElementById(id); };
+  var tick = function () { return new Promise(function (r) { setTimeout(r, 0); }); };
+
+  var KINDS = {
+    voice: { label: 'Голос', color: '#fcee0a' },
+    inst: { label: 'Инструмент', color: '#ffc400' },
+    drums: { label: 'Барабаны', color: '#ff9e00' },
+    sound: { label: 'Звук', color: '#d7ff3f' },
+    file: { label: 'Файл', color: '#e6e2b8' },
+  };
+  var SOUND_NOTE = { sub: 40, bass: 40, stab: 57, pluck: 64 };
+  var STEP_PRESETS = [
+    ['Каждая доля', 'x---x---x---x---'],
+    ['2 и 4', '----x-------x---'],
+    ['Восьмые', 'x-x-x-x-x-x-x-x-'],
+    ['Шестнадцатые', 'xxxxxxxxxxxxxxxx'],
+    ['Синкопа', 'x--x--x---x--x--'],
+    ['Очистить', '----------------'],
+  ];
+
+  var S = {
+    bpm: 100, metro: true, countIn: true, latency: 0,
+    tracks: [], nextId: 1, ver: 1,
+    pos: 0, playing: false, t0: 0, src: null, metroSrc: null,
+    mix: null, master: null, listen: 'mix',
+    settings: Object.assign({}, E.MASTER_PRESETS[0].s), preset: 'std',
+    panel: null, rec: null, preview: null, mixTimer: 0, saveTimer: 0, raf: 0, busy: false,
+  };
+  var ctx = null;
+  var outGain = null;
+  var workletReady = false;
+
+  // ---------------------------------------------------------------------------------------------- мелочи
+  function h(tag, props) {
+    var el = document.createElement(tag);
+    if (props) for (var k in props) {
+      var v = props[k];
+      if (k === 'class') el.className = v;
+      else if (k === 'text') el.textContent = v;
+      else if (k.slice(0, 2) === 'on') el.addEventListener(k.slice(2), v);
+      else if (v === true) el.setAttribute(k, '');
+      else if (v !== false && v != null) el.setAttribute(k, v);
+    }
+    var add = function (c) {
+      if (c == null || c === false) return;
+      if (Array.isArray(c)) { c.forEach(add); return; }
+      el.appendChild(typeof c === 'string' ? document.createTextNode(c) : c);
+    };
+    for (var i = 2; i < arguments.length; i++) add(arguments[i]);
+    return el;
+  }
+  function fmt(sec) {
+    sec = Math.max(0, sec);
+    var m = Math.floor(sec / 60);
+    var s = sec - m * 60;
+    return m + ':' + (s < 10 ? '0' : '') + s.toFixed(1);
+  }
+  function fmtInt(sec) {
+    var m = Math.floor(sec / 60), s = Math.round(sec - m * 60);
+    return m + ':' + (s < 10 ? '0' : '') + s;
+  }
+  function status(msg, err) {
+    var el = $('status');
+    el.textContent = msg || '';
+    el.className = err ? 'err' : '';
+  }
+  function clamp(v, a, b) { return Math.min(b, Math.max(a, v)); }
+  function noteLabel(m) { return E.NOTE_NAMES[((m % 12) + 12) % 12] + (Math.floor(m / 12) - 1); }
+  function post(msg) {
+    try { if (window.ReactNativeWebView) window.ReactNativeWebView.postMessage(JSON.stringify(msg)); } catch (e) { /* нет моста */ }
+  }
+
+  function ensureCtx() {
+    if (!ctx) {
+      var AC = window.AudioContext || window.webkitAudioContext;
+      try { ctx = new AC({ sampleRate: RATE }); } catch (e) { ctx = new AC(); }
+      outGain = ctx.createGain();
+      outGain.connect(ctx.destination);
+      // задержка по умолчанию — оценка самого браузера, если он её сообщает; подстроить можно вручную
+      if (!S.latencySet) {
+        var est = Math.round(1000 * ((ctx.baseLatency || 0) + (ctx.outputLatency || 0)));
+        if (est > 0) { S.latency = Math.min(500, est); $('lat').value = S.latency; }
+      }
+    }
+    if (ctx.state === 'suspended') ctx.resume();
+    return ctx;
+  }
+  function makeBuf(L, R) {
+    var b;
+    try { b = new AudioBuffer({ length: L.length, numberOfChannels: 2, sampleRate: RATE }); }
+    catch (e) { b = ensureCtx().createBuffer(2, L.length, RATE); }
+    b.copyToChannel(L, 0);
+    b.copyToChannel(R, 1);
+    return b;
+  }
+  function monoBuf(x) {
+    var b = ensureCtx().createBuffer(1, Math.max(1, x.length), RATE);
+    b.copyToChannel(x, 0);
+    return b;
+  }
+
+  // ---------------------------------------------------------------------------------------------- дорожки
+  function genKind(t) { return t.kind === 'inst' || t.kind === 'drums' || t.kind === 'sound'; }
+  function unitSec(t) { return t.unit ? t.unit.length / RATE : 0; }
+  function trackDur(t) {
+    if (genKind(t)) return Math.min(MAXSEC, unitSec(t) * t.repeats);
+    return t.L ? t.L.length / RATE : 0;
+  }
+  function trackEnd(t) { return t.offset / 1000 + trackDur(t); }
+  function projDur() {
+    var m = 4;
+    S.tracks.forEach(function (t) { m = Math.max(m, trackEnd(t)); });
+    return Math.min(MAXSEC, Math.ceil(m * 10) / 10);
+  }
+  function clampRepeats(t) {
+    var u = unitSec(t);
+    if (u > 0) t.repeats = clamp(Math.round(t.repeats || 1), 1, Math.max(1, Math.floor(MAXSEC / u)));
+  }
+  function defaultRepeats(u) {
+    var target = Math.max(16, S.tracks.length ? projDur() : 0);
+    return Math.max(1, Math.ceil(target / u));
+  }
+  function renderUnit(t) {
+    var p = t.params, u;
+    if (t.kind === 'inst') u = E.renderInstrument(p.inst, p.n, S.bpm, p.timbre || 'piano');
+    else if (t.kind === 'drums') u = E.renderGroove(p.groove, S.bpm);
+    else u = E.renderSound(p.sound, p.note, p.steps, S.bpm);
+    if (!u) throw new Error('Нет такого упражнения');
+    t.unit = u.pcm;
+    t.pk = E.peaksOf(u.pcm, 40);
+    clampRepeats(t);
+  }
+  function computePeaks(t) {
+    if (t.L) t.pk = E.peaksOf(t.L, 40);
+  }
+  function nameFor(kind, p) {
+    if (kind === 'inst') {
+      var inst = E.INSTRUMENTS.filter(function (i) { return i.id === p.inst; })[0];
+      return (inst ? inst.short : p.inst) + ' № ' + p.n;
+    }
+    if (kind === 'drums') return E.GROOVES[p.groove].name;
+    var s = E.SOUNDS.filter(function (x) { return x.id === p.sound; })[0];
+    return s.name + (s.tonal ? ' ' + noteLabel(p.note) : '');
+  }
+  function addTrack(t) {
+    t.id = S.nextId++;
+    if (t.gainDb == null) t.gainDb = t.kind === 'voice' || t.kind === 'file' ? 0 : -3;
+    t.pan = t.pan || 0; t.mute = !!t.mute; t.solo = !!t.solo; t.offset = t.offset || 0;
+    S.tracks.push(t);
+    return t;
+  }
+  function changed(rerender, audioId) {
+    S.ver++;
+    if (rerender) renderTracks();
+    scheduleMix();
+    refreshMasterUi();
+    saveSoon(audioId);
+    updateClock();
+  }
+
+  // ---------------------------------------------------------------------------------------------- микс
+  function srcOf(t) {
+    if (genKind(t)) return { L: t.unit, R: null, play: t.unit.length * t.repeats };
+    var L = t.L;
+    if (t.clean) { if (!t.cleanL) t.cleanL = E.cleanVoice(t.L); L = t.cleanL; }
+    return { L: L, R: t.R || null, play: t.L.length };
+  }
+  function rebuildMix() {
+    clearTimeout(S.mixTimer);
+    S.mixTimer = 0;
+    var total = Math.ceil(projDur() * RATE);
+    var anySolo = S.tracks.some(function (t) { return t.solo; });
+    var srcs = S.tracks.filter(function (t) { return anySolo ? t.solo : !t.mute; }).map(function (t) {
+      var s = srcOf(t);
+      return { L: s.L, R: s.R, gain: E.fromDb(t.gainDb), pan: t.pan, offset: t.offset / 1000, play: s.play };
+    });
+    var m = E.mixdown(srcs, total);
+    var cut = E.guardPeaks(m.L, m.R);
+    S.mix = { buf: makeBuf(m.L, m.R), ver: S.ver, cut: cut };
+    warnUi();
+    return S.mix;
+  }
+  function mixFresh() { return S.mix && S.mix.ver === S.ver ? S.mix : rebuildMix(); }
+  function scheduleMix() {
+    clearTimeout(S.mixTimer);
+    S.mixTimer = setTimeout(function () {
+      S.mixTimer = 0;
+      if (S.rec) return;
+      var wasPlaying = S.playing, pos = curPos();
+      rebuildMix();
+      if (wasPlaying) startSrc(pos);
+    }, 160);
+  }
+  function masterFresh() { return S.master && S.master.ver === S.ver; }
+  function curBuf() {
+    if (S.listen === 'master' && masterFresh()) return S.master.buf;
+    return mixFresh().buf;
+  }
+  function warnUi() {
+    var w = $('warn');
+    if (S.mix && S.mix.cut > 0.05) {
+      w.hidden = false;
+      w.className = 'pill';
+      w.textContent = 'Микс перегружен, −' + S.mix.cut.toFixed(1) + ' дБ';
+    } else w.hidden = true;
+  }
+
+  // ---------------------------------------------------------------------------------------------- воспроизведение
+  function beatSec() { return 60 / S.bpm; }
+  var metroCache = { bpm: 0, buf: null };
+  function metroBuf() {
+    if (metroCache.bpm !== S.bpm) {
+      var bar = Math.round(beatSec() * 4 * RATE);
+      var x = new Float32Array(bar);
+      for (var k = 0; k < 4; k++) {
+        var c = E.clickSound(k === 0), at = Math.round(k * beatSec() * RATE);
+        for (var i = 0; i < c.length && at + i < bar; i++) x[at + i] += c[i];
+      }
+      metroCache = { bpm: S.bpm, buf: monoBuf(x) };
+    }
+    return metroCache.buf;
+  }
+  function curPos() {
+    if (S.playing && ctx) return clamp(ctx.currentTime - S.t0, 0, S.dur || 0);
+    return S.pos;
+  }
+  function startMetro(T, pos) {
+    var m = ctx.createBufferSource();
+    m.buffer = metroBuf();
+    m.loop = true;
+    var g = ctx.createGain();
+    g.gain.value = 0.45;
+    m.connect(g); g.connect(outGain);
+    m.start(T, pos % (beatSec() * 4));
+    S.metroSrc = m;
+  }
+  function stopSrc() {
+    if (S.src) { S.src.onended = null; try { S.src.stop(); } catch (e) { /* уже остановлен */ } S.src = null; }
+    if (S.metroSrc) { try { S.metroSrc.stop(); } catch (e) { /* уже остановлен */ } S.metroSrc = null; }
+  }
+  function startSrc(pos, at, withMetro) {
+    ensureCtx();
+    var buf = curBuf();
+    S.dur = buf.duration;
+    if (pos >= buf.duration - 0.05) pos = 0;
+    stopSrc();
+    var T = at != null ? at : ctx.currentTime + 0.05;
+    var src = ctx.createBufferSource();
+    src.buffer = buf;
+    src.connect(outGain);
+    src.start(T, pos);
+    S.src = src;
+    S.t0 = T - pos;
+    S.playing = true;
+    if (withMetro !== false && S.metro) startMetro(T, pos);
+    src.onended = function () {
+      if (S.src !== src) return;
+      S.src = null;
+      S.playing = false;
+      S.pos = 0;
+      if (S.metroSrc) { try { S.metroSrc.stop(); } catch (e) { /* уже остановлен */ } S.metroSrc = null; }
+      updatePlayUi();
+      updateClock();
+    };
+    updatePlayUi();
+    loop();
+  }
+  function pausePlay() {
+    if (!S.playing) return;
+    S.pos = curPos();
+    stopSrc();
+    S.playing = false;
+    updatePlayUi();
+    updateClock();
+  }
+  function togglePlay() {
+    if (S.rec) return;
+    if (S.playing) { pausePlay(); return; }
+    if (!S.tracks.length) { status('Сначала добавь дорожку или запиши голос.'); return; }
+    stopPreview();
+    startSrc(S.pos);
+  }
+  function seekTo(sec) {
+    S.pos = clamp(sec, 0, projDur());
+    if (S.playing) startSrc(S.pos);
+    updateClock();
+  }
+  function loop() {
+    cancelAnimationFrame(S.raf);
+    var f = function () {
+      updateClock();
+      if (S.playing || S.rec) S.raf = requestAnimationFrame(f);
+    };
+    S.raf = requestAnimationFrame(f);
+  }
+  function updatePlayUi() {
+    $('play').textContent = S.playing ? '❚❚ Пауза' : '▶ Играть';
+  }
+  function updateClock() {
+    var dur = projDur();
+    var pos = S.playing ? curPos() : S.pos;
+    $('pos').textContent = fmt(pos);
+    $('dur').textContent = fmtInt(dur);
+    var sk = $('seek');
+    if (document.activeElement !== sk) sk.value = String(Math.round((pos / dur) * 1000));
+    var lanes = document.querySelectorAll('.lane');
+    for (var i = 0; i < lanes.length; i++) {
+      var ph = lanes[i].firstChild.nextSibling;
+      if (ph) ph.style.transform = 'translateX(' + (pos / dur) * lanes[i].clientWidth + 'px)';
+    }
+    if (S.rec) updateRecUi();
+  }
+
+  // ---------------------------------------------------------------------------------------------- предпрослушивание
+  function stopPreview() {
+    if (S.preview) { try { S.preview.stop(); } catch (e) { /* уже остановлен */ } S.preview = null; }
+  }
+  function playPreview(unit, times) {
+    ensureCtx();
+    stopPreview();
+    if (S.playing) pausePlay();
+    var n = Math.max(1, times || 1);
+    var x = new Float32Array(unit.length * n);
+    for (var i = 0; i < n; i++) x.set(unit, i * unit.length);
+    var b = monoBuf(x);
+    var s = ctx.createBufferSource();
+    s.buffer = b;
+    var g = ctx.createGain();
+    g.gain.value = 0.8;
+    s.connect(g); g.connect(outGain);
+    s.start();
+    S.preview = s;
+  }
+
+  // ---------------------------------------------------------------------------------------------- запись
+  function recWorkletCode() {
+    return 'class MMRec extends AudioWorkletProcessor{constructor(){super();this.a=[];this.n=0;this.f0=0;}' +
+      'process(i){var c=i[0]&&i[0][0];if(c){if(!this.n)this.f0=currentFrame;this.a.push(c.slice(0));this.n++;' +
+      'if(this.n>=16){var o=new Float32Array(2048);for(var k=0;k<16;k++)o.set(this.a[k],k*128);this.port.postMessage({f:this.f0,d:o},[o.buffer]);this.a=[];this.n=0;}}return true;}}' +
+      'registerProcessor("mm-rec",MMRec);';
+  }
+  async function ensureWorklet() {
+    if (workletReady) return;
+    if (!ctx.audioWorklet) throw new Error('нет AudioWorklet');
+    var url = URL.createObjectURL(new Blob([recWorkletCode()], { type: 'text/javascript' }));
+    await ctx.audioWorklet.addModule(url);
+    workletReady = true;
+  }
+  async function startRec() {
+    if (S.rec || S.busy) return;
+    ensureCtx();
+    stopPreview();
+    if (S.playing) pausePlay();
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      status('Здесь микрофон недоступен. В приложении на телефоне он работает.', true);
+      return;
+    }
+    var stream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 } });
+    } catch (e) {
+      status('Нет доступа к микрофону. Разреши его в настройках телефона и нажми «Запись» ещё раз.', true);
+      return;
+    }
+    var sr = ctx.sampleRate;
+    var r = { stream: stream, chunks: [], frame0: null, peak: 0, total: 0, sr: sr, mode: '', startFrame: 0, pos0: S.pos >= projDur() - 0.05 ? 0 : S.pos, cancelled: false };
+    var src = ctx.createMediaStreamSource(stream);
+    var sink = ctx.createGain();
+    sink.gain.value = 0;
+    sink.connect(ctx.destination);
+    var onChunk = function (f, d) {
+      if (r.frame0 == null) r.frame0 = f;
+      r.chunks.push(d);
+      r.total += d.length;
+      var p = 0;
+      for (var i = 0; i < d.length; i++) { var a = d[i] < 0 ? -d[i] : d[i]; if (a > p) p = a; }
+      r.level = p;
+      if (p > r.peak) r.peak = p;
+      if (r.total >= MAXSEC * sr + 4 * sr) setTimeout(stopRec, 0);
+    };
+    try {
+      await ensureWorklet();
+      var node = new AudioWorkletNode(ctx, 'mm-rec', { numberOfInputs: 1, numberOfOutputs: 1, channelCount: 1 });
+      node.port.onmessage = function (ev) { onChunk(ev.data.f, ev.data.d); };
+      src.connect(node); node.connect(sink);
+      r.node = node; r.mode = 'worklet';
+    } catch (e) {
+      var sp = ctx.createScriptProcessor(4096, 1, 1);
+      var frames = 0;
+      sp.onaudioprocess = function (ev) {
+        var d = new Float32Array(ev.inputBuffer.getChannelData(0));
+        if (r.frame0 == null) { frames = Math.round(ctx.currentTime * sr) - d.length; }
+        onChunk(frames, d);
+        frames += d.length;
+      };
+      src.connect(sp); sp.connect(sink);
+      r.node = sp; r.mode = 'script';
+    }
+    r.src = src; r.sink = sink;
+    S.rec = r;
+    // отсчёт и подложка
+    var T0 = ctx.currentTime + 0.2;
+    var count = S.countIn ? 4 * beatSec() : 0;
+    var Tmix = T0 + count;
+    r.T0 = T0; r.Tmix = Tmix;
+    r.startFrame = Math.round(Tmix * sr);
+    if (S.countIn) {
+      var cb = [];
+      var x = new Float32Array(Math.round(count * RATE));
+      for (var k = 0; k < 4; k++) {
+        var c = E.clickSound(k === 0), at = Math.round(k * beatSec() * RATE);
+        for (var i = 0; i < c.length; i++) x[at + i] += c[i];
+      }
+      var cs = ctx.createBufferSource();
+      cs.buffer = monoBuf(x);
+      var cg = ctx.createGain();
+      cg.gain.value = 0.6;
+      cs.connect(cg); cg.connect(outGain);
+      cs.start(T0);
+      r.countSrc = cs;
+    }
+    var audible = S.tracks.some(function (t) { return !t.mute; });
+    if (audible) startSrc(r.pos0, Tmix, true);
+    else if (S.metro) { startMetro(Tmix, r.pos0); }
+    $('recbar').hidden = false;
+    $('count').hidden = !S.countIn;
+    var btn = $('rec');
+    btn.setAttribute('aria-pressed', 'true');
+    btn.textContent = '■ Стоп';
+    $('play').disabled = true;
+    document.body.classList.add('recording');
+    $('tracks').style.pointerEvents = 'none';
+    status('');
+    loop();
+  }
+  function updateRecUi() {
+    var r = S.rec;
+    if (!r) return;
+    var now = ctx.currentTime;
+    var counting = now < r.Tmix;
+    if (S.countIn) {
+      $('count').hidden = !counting;
+      if (counting) $('count').textContent = String(Math.min(4, Math.floor((now - r.T0) / beatSec()) + 1));
+    }
+    var secs = counting ? 0 : now - r.Tmix;
+    $('recTime').textContent = fmt(Math.max(0, secs));
+    var lv = Math.min(1, (r.level || 0) * 1.2);
+    $('recLevel').firstChild.style.width = Math.round(lv * 100) + '%';
+    var hot = (r.level || 0) > 0.98;
+    $('recLevel').className = 'level' + (hot ? ' hot' : '');
+    $('recWarn').hidden = !(r.peak > 0.98);
+  }
+  async function stopRec() {
+    var r = S.rec;
+    if (!r) return;
+    S.rec = null;
+    stopSrc();
+    S.playing = false;
+    if (r.countSrc) { try { r.countSrc.stop(); } catch (e) { /* уже остановлен */ } }
+    try { r.src.disconnect(); r.node.disconnect(); r.sink.disconnect(); } catch (e) { /* уже отключён */ }
+    if (r.node && r.node.port) r.node.port.onmessage = null;
+    if (r.node && r.node.onaudioprocess) r.node.onaudioprocess = null;
+    r.stream.getTracks().forEach(function (t) { t.stop(); });
+    $('recbar').hidden = true;
+    var btn = $('rec');
+    btn.setAttribute('aria-pressed', 'false');
+    btn.textContent = '● Запись';
+    $('play').disabled = false;
+    $('tracks').style.pointerEvents = '';
+    S.pos = r.pos0;
+    updatePlayUi();
+    var all = new Float32Array(r.total);
+    var o = 0;
+    r.chunks.forEach(function (d) { all.set(d, o); o += d.length; });
+    var startIdx = r.startFrame - (r.frame0 || 0) + Math.round((S.latency / 1000) * r.sr);
+    if (r.cancelled || r.frame0 == null || startIdx >= all.length - 1) { status('Запись отменена.'); changed(true); return; }
+    var data = startIdx > 0 ? all.subarray(startIdx) : all;
+    if (startIdx < 0) { var pad = new Float32Array(data.length - startIdx); pad.set(data, -startIdx); data = pad; }
+    if (r.sr !== RATE) data = E.fitTo(data, Math.round((data.length * RATE) / r.sr), false);
+    else data = Float32Array.from(data);
+    if (data.length > MAXSEC * RATE) data = data.slice(0, MAXSEC * RATE);
+    if (data.length < RATE * 0.3) { status('Запись слишком короткая, дорожка не создана.', true); changed(true); return; }
+    var n = S.tracks.filter(function (t) { return t.kind === 'voice'; }).length + 1;
+    var t = addTrack({ kind: 'voice', name: 'Голос ' + n, L: data, R: null, offset: Math.round(r.pos0 * 1000), clean: false });
+    computePeaks(t);
+    var pk = E.samplePeak([data]);
+    changed(true, t.id);
+    if (pk < 0.01) status('Микрофон почти ничего не записал: проверь разрешение и громкость. Дорожка создана.', true);
+    else if (pk > 0.98) status('В записи есть перегруз (звук «зашкалил»). Запиши ещё раз тише или дальше от микрофона.', true);
+    else if (pk < 0.15) status('Запись тихая. Нажми «Выровнять уровень» на дорожке.');
+    else status('Запись добавлена: «' + t.name + '». Режим «' + (r.mode === 'worklet' ? 'AudioWorklet' : 'совместимый') + '».');
+  }
+
+  // ---------------------------------------------------------------------------------------------- список дорожек
+  function peakRange(t, ta, tb) {
+    var pk = t.pk;
+    if (!pk || !pk.length) return 0;
+    var per = genKind(t) ? t.unit.length / pk.length : PEAK_PER;
+    var sa = ta * RATE, sb = tb * RATE;
+    var i0 = Math.floor(sa / per), i1 = Math.max(i0 + 1, Math.ceil(sb / per));
+    var step = Math.max(1, Math.floor((i1 - i0) / 24));
+    var m = 0;
+    for (var k = i0; k < i1; k += step) {
+      var idx = genKind(t) ? k % pk.length : k;
+      if (idx >= 0 && idx < pk.length && pk[idx] > m) m = pk[idx];
+    }
+    return m;
+  }
+  function drawLane(t, cv) {
+    var dpr = Math.min(2, window.devicePixelRatio || 1);
+    var w = cv.clientWidth, hh = cv.clientHeight;
+    if (!w) return;
+    cv.width = Math.round(w * dpr);
+    cv.height = Math.round(hh * dpr);
+    var g = cv.getContext('2d');
+    g.scale(dpr, dpr);
+    var dur = projDur(), pps = w / dur, color = KINDS[t.kind].color;
+    // линии тактов
+    g.fillStyle = 'rgba(252,238,10,0.10)';
+    var bar = beatSec() * 4;
+    for (var b = 0; b * bar < dur; b++) g.fillRect(Math.round(b * bar * pps), 0, 1, hh);
+    var x0 = (t.offset / 1000) * pps, x1 = trackEnd(t) * pps;
+    var a = Math.max(0, Math.floor(x0)), z = Math.min(w, Math.ceil(x1));
+    g.globalAlpha = 0.16;
+    g.fillStyle = color;
+    g.fillRect(a, 2, z - a, hh - 4);
+    g.globalAlpha = t.mute ? 0.35 : 1;
+    var mid = hh / 2;
+    for (var x = a; x < z; x++) {
+      var p = peakRange(t, (x - x0) / pps, (x + 1 - x0) / pps);
+      var amp = Math.min(1, p * E.fromDb(t.gainDb)) * (mid - 3);
+      g.fillRect(x, mid - amp, 1, Math.max(1, amp * 2));
+    }
+    g.globalAlpha = 1;
+  }
+  function slider(label, min, max, step, value, fmtFn, onInput) {
+    var out = h('output', { text: fmtFn(value) });
+    var inp = h('input', { type: 'range', min: min, max: max, step: step, value: value, 'aria-label': label });
+    inp.addEventListener('input', function () { var v = parseFloat(inp.value); out.textContent = fmtFn(v); onInput(v); });
+    return h('div', { class: 'ctl' }, h('span', { text: label }), inp, out);
+  }
+  function renderTracks() {
+    var box = $('tracks');
+    box.textContent = '';
+    $('empty').hidden = S.tracks.length > 0;
+    var anySolo = S.tracks.some(function (t) { return t.solo; });
+    S.tracks.forEach(function (t) {
+      var k = KINDS[t.kind];
+      var off = anySolo ? !t.solo : t.mute;
+      var cv = h('canvas', { 'aria-hidden': 'true' });
+      var lane = h('div', { class: 'lane', role: 'slider', 'aria-label': 'Волна дорожки ' + t.name + ': нажми, чтобы перейти' }, cv, h('div', { class: 'ph' }));
+      lane.addEventListener('click', function (ev) {
+        var r = lane.getBoundingClientRect();
+        seekTo(((ev.clientX - r.left) / r.width) * projDur());
+      });
+      var head = h('div', { class: 'head' },
+        h('span', { class: 'kind', text: k.label }),
+        h('span', { class: 'name', text: t.name }),
+        h('button', { class: 'sm', type: 'button', 'aria-pressed': String(t.mute), 'aria-label': 'Выключить звук дорожки ' + t.name, text: 'M', onclick: function () { t.mute = !t.mute; changed(true); } }),
+        h('button', { class: 'sm', type: 'button', 'aria-pressed': String(t.solo), 'aria-label': 'Слушать только дорожку ' + t.name, text: 'S', onclick: function () { t.solo = !t.solo; changed(true); } }),
+        genKind(t) ? h('button', { class: 'sm', type: 'button', 'aria-label': 'Изменить дорожку ' + t.name, text: 'Изм.', onclick: function () { openPanel(t.kind, t.id); } }) : null,
+        h('button', { class: 'sm danger', type: 'button', 'aria-label': 'Удалить дорожку ' + t.name, text: '✕', onclick: function () { removeTrack(t.id); } }));
+      var card = h('div', { class: 'track' + (off ? ' off' : '') }, head, lane,
+        slider('Громкость', -40, 6, 0.5, t.gainDb, function (v) { return (v > 0 ? '+' : '') + v.toFixed(1) + ' дБ'; }, function (v) { t.gainDb = v; changed(false); drawLane(t, cv); }),
+        slider('Панорама', -1, 1, 0.05, t.pan, function (v) { return Math.abs(v) < 0.03 ? 'центр' : (v < 0 ? 'Л ' : 'П ') + Math.round(Math.abs(v) * 100); }, function (v) { t.pan = v; changed(false); }),
+        slider('Сдвиг', -2000, 8000, 10, t.offset, function (v) { return v + ' мс'; }, function (v) { t.offset = v; changed(false); drawLane(t, cv); }));
+      card.style.setProperty('--tc', k.color);
+      if (genKind(t)) {
+        var rep = h('input', { type: 'number', min: 1, max: Math.max(1, Math.floor(MAXSEC / unitSec(t))), value: t.repeats, inputmode: 'numeric', style: 'width:72px', 'aria-label': 'Сколько раз повторить' });
+        rep.addEventListener('change', function () {
+          t.repeats = parseInt(rep.value, 10) || 1;
+          clampRepeats(t);
+          changed(true);
+        });
+        card.appendChild(h('div', { class: 'row' }, h('label', { text: 'Повторов' }), rep, h('span', { class: 'muted small', text: unitSec(t).toFixed(1) + ' с каждый, всего ' + trackDur(t).toFixed(1) + ' с' })));
+      } else {
+        var row = h('div', { class: 'row' });
+        if (t.kind === 'voice') {
+          row.appendChild(h('button', { class: 'sm', type: 'button', 'aria-pressed': String(!!t.clean), text: 'Чистка голоса', onclick: function () { t.clean = !t.clean; changed(true); } }));
+        }
+        row.appendChild(h('button', { class: 'sm', type: 'button', text: 'Выровнять уровень', onclick: function () {
+          var pk = E.samplePeak([t.L]);
+          if (pk < 1e-4) { status('Дорожка пустая.', true); return; }
+          t.gainDb = clamp(Math.round((-3 - E.toDb(pk)) * 2) / 2, -40, 6);
+          changed(true);
+          status('Уровень дорожки выровнен: пик около −3 дБ (' + t.gainDb.toFixed(1) + ' дБ).');
+        } }));
+        row.appendChild(h('span', { class: 'muted small', text: (trackDur(t)).toFixed(1) + ' с' + (t.R ? ', стерео' : ', моно') }));
+        card.appendChild(row);
+      }
+      box.appendChild(card);
+      drawLane(t, cv);
+    });
+    updateClock();
+  }
+  function removeTrack(id) {
+    S.tracks = S.tracks.filter(function (t) { return t.id !== id; });
+    if (S.panel && S.panel.trackId === id) closePanel();
+    idbDel('a:' + id);
+    changed(true);
+  }
+
+  // ---------------------------------------------------------------------------------------------- панель добавления
+  function closePanel() { S.panel = null; stopPreview(); $('panel').textContent = ''; }
+  function openPanel(kind, trackId) {
+    var base = { kind: kind, trackId: trackId || 0 };
+    var t = trackId ? S.tracks.filter(function (x) { return x.id === trackId; })[0] : null;
+    if (kind === 'inst') base.p = t ? Object.assign({}, t.params) : { inst: 'gt', n: 1, timbre: 'piano' };
+    else if (kind === 'drums') base.p = t ? Object.assign({}, t.params) : { groove: 0 };
+    else base.p = t ? Object.assign({}, t.params) : { sound: 'kick', note: 40, steps: E.SOUNDS[0].steps };
+    base.repeats = t ? t.repeats : 0;
+    S.panel = base;
+    renderPanel();
+    $('panel').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }
+  function panelUnit(p, kind) {
+    if (kind === 'inst') return E.renderInstrument(p.inst, p.n, S.bpm, p.timbre || 'piano');
+    if (kind === 'drums') return E.renderGroove(p.groove, S.bpm);
+    return E.renderSound(p.sound, p.note, p.steps, S.bpm);
+  }
+  function commitPanel() {
+    var P = S.panel;
+    if (!P) return;
+    var unit;
+    try { unit = panelUnit(P.p, P.kind); } catch (e) { status('Не получилось создать звук: ' + e.message, true); return; }
+    if (!unit) { status('Такого упражнения нет.', true); return; }
+    var t = P.trackId ? S.tracks.filter(function (x) { return x.id === P.trackId; })[0] : null;
+    var isNew = !t;
+    if (isNew) t = addTrack({ kind: P.kind, params: Object.assign({}, P.p), repeats: 1 });
+    else t.params = Object.assign({}, P.p);
+    t.name = nameFor(P.kind, t.params);
+    renderUnit(t);
+    var u = unitSec(t);
+    t.repeats = P.repeats > 0 ? P.repeats : defaultRepeats(u);
+    clampRepeats(t);
+    closePanel();
+    changed(true);
+    status(isNew ? 'Дорожка «' + t.name + '» добавлена.' : 'Дорожка обновлена.');
+  }
+  function renderPanel() {
+    var P = S.panel, box = $('panel');
+    box.textContent = '';
+    if (!P) return;
+    var p = P.p;
+    var panel = h('div', { class: 'panel' });
+    var editing = !!P.trackId;
+    var repIn = h('input', { type: 'number', min: 1, max: 99, value: P.repeats || '', placeholder: 'авто', inputmode: 'numeric', style: 'width:84px', 'aria-label': 'Сколько раз повторить' });
+    repIn.addEventListener('change', function () { P.repeats = parseInt(repIn.value, 10) || 0; });
+    var preview = h('button', { type: 'button', text: '▶ Прослушать', onclick: function () {
+      try { var u = panelUnit(p, P.kind); if (u) playPreview(u.pcm, u.pcm.length / RATE < 3 ? 2 : 1); } catch (e) { status('Не получилось: ' + e.message, true); }
+    } });
+    var chipsOf = function (items, cur, onPick) {
+      return h('div', { class: 'chips' }, items.map(function (it, i) {
+        return h('button', { type: 'button', 'aria-pressed': String(cur(it, i)), text: it.name, onclick: function () { onPick(it, i); renderPanel(); } });
+      }));
+    };
+    if (P.kind === 'inst') {
+      var instSel = h('select', { 'aria-label': 'Инструмент' }, E.INSTRUMENTS.map(function (i) { return h('option', { value: i.id, text: i.name, selected: i.id === p.inst }); }));
+      instSel.addEventListener('change', function () { p.inst = instSel.value; p.n = clamp(p.n, 1, E.pieceCount(p.inst)); renderPanel(); });
+      var numIn = h('input', { type: 'number', min: 1, max: E.pieceCount(p.inst), value: p.n, inputmode: 'numeric', style: 'width:92px', 'aria-label': 'Номер упражнения' });
+      var setN = function (v) { p.n = clamp(Math.round(v) || 1, 1, E.pieceCount(p.inst)); renderPanel(); };
+      numIn.addEventListener('change', function () { setN(parseInt(numIn.value, 10)); });
+      var info = E.pieceInfo(p.inst, p.n);
+      panel.appendChild(h('div', { class: 'row' }, h('label', { text: 'Инструмент' }), instSel));
+      panel.appendChild(h('div', { class: 'row' }, h('label', { text: 'Номер' }),
+        h('button', { class: 'sm', type: 'button', 'aria-label': 'Предыдущее', text: '◀', onclick: function () { setN(p.n - 1); } }), numIn,
+        h('button', { class: 'sm', type: 'button', 'aria-label': 'Следующее', text: '▶', onclick: function () { setN(p.n + 1); } }),
+        h('button', { class: 'sm', type: 'button', text: 'Случайное', onclick: function () { setN(1 + Math.floor(Math.random() * E.pieceCount(p.inst))); } })));
+      if (info) {
+        panel.appendChild(h('p', { class: 'small', text: info.title + ' · ' + info.sub }));
+        panel.appendChild(h('p', { class: 'hint', text: info.bars + ' тактов, ' + info.beats + ' доли в такте, уровень ' + info.level + ' из 5. Рекомендуемый темп ' + info.bpm + ' BPM.' }));
+        if (info.bpm !== S.bpm) panel.appendChild(h('div', { class: 'row' }, h('button', { class: 'sm', type: 'button', text: 'Поставить темп ' + info.bpm, onclick: function () { setBpm(info.bpm); renderPanel(); } })));
+      }
+      if (p.inst === 'sy') {
+        panel.appendChild(h('div', { class: 'row' }, h('label', { text: 'Тембр' }), h('div', { class: 'seg', style: 'flex:1 1 0' }, E.TIMBRES.map(function (tb) {
+          return h('button', { type: 'button', 'aria-pressed': String((p.timbre || 'piano') === tb.id), text: tb.name, onclick: function () { p.timbre = tb.id; renderPanel(); } });
+        }))));
+      }
+    } else if (P.kind === 'drums') {
+      panel.appendChild(chipsOf(E.GROOVES, function (g, i) { return i === p.groove; }, function (g, i) { p.groove = i; }));
+      var gr = E.GROOVES[p.groove];
+      panel.appendChild(h('p', { class: 'hint', text: 'Один такт 4/4, повторяется. Обычно такой ритм играют около ' + gr.bpm + ' BPM.' }));
+      if (gr.bpm !== S.bpm) panel.appendChild(h('div', { class: 'row' }, h('button', { class: 'sm', type: 'button', text: 'Поставить темп ' + gr.bpm, onclick: function () { setBpm(gr.bpm); renderPanel(); } })));
+    } else if (P.kind === 'sound') {
+      panel.appendChild(chipsOf(E.SOUNDS, function (s) { return s.id === p.sound; }, function (s) {
+        p.sound = s.id; p.steps = s.steps;
+        if (s.tonal) p.note = SOUND_NOTE[s.id] || 45;
+      }));
+      var def = E.SOUNDS.filter(function (s) { return s.id === p.sound; })[0];
+      if (def.tonal) {
+        var lo = def.id === 'sub' || def.id === 'bass' ? 28 : 48, hi = lo + 31;
+        var noteSel = h('select', { 'aria-label': 'Нота' }, (function () { var a = []; for (var m = lo; m <= hi; m++) a.push(h('option', { value: m, text: noteLabel(m), selected: m === p.note })); return a; })());
+        noteSel.addEventListener('change', function () { p.note = parseInt(noteSel.value, 10); });
+        panel.appendChild(h('div', { class: 'row' }, h('label', { text: 'Нота' }), noteSel));
+      }
+      panel.appendChild(h('p', { class: 'hint', text: 'Рисунок такта: 16 шестнадцатых. Подсвечены удары.' }));
+      var grid = h('div', { class: 'grid16' }, p.steps.split('').map(function (c, i) {
+        return h('button', { type: 'button', 'aria-pressed': String(c === 'x'), 'aria-label': 'Шаг ' + (i + 1), text: String(i + 1), onclick: function () {
+          p.steps = p.steps.slice(0, i) + (c === 'x' ? '-' : 'x') + p.steps.slice(i + 1);
+          renderPanel();
+        } });
+      }));
+      panel.appendChild(grid);
+      panel.appendChild(h('div', { class: 'chips' }, STEP_PRESETS.map(function (sp) {
+        return h('button', { type: 'button', text: sp[0], onclick: function () { p.steps = sp[1]; renderPanel(); } });
+      })));
+    }
+    panel.appendChild(h('div', { class: 'row' }, h('label', { text: 'Повторов' }), repIn, preview));
+    panel.appendChild(h('div', { class: 'row' },
+      h('button', { class: 'primary grow', type: 'button', text: editing ? 'Применить' : 'Добавить на дорожку', onclick: commitPanel }),
+      h('button', { type: 'button', text: 'Отмена', onclick: closePanel })));
+    box.appendChild(panel);
+  }
+
+  // ---------------------------------------------------------------------------------------------- файл
+  async function loadFile(file) {
+    if (!file) return;
+    status('Читаю файл…');
+    try {
+      ensureCtx();
+      var ab = await file.arrayBuffer();
+      var buf = await ctx.decodeAudioData(ab);
+      var sr = buf.sampleRate;
+      var cut = false;
+      var take = function (ch) {
+        var x = buf.getChannelData(Math.min(ch, buf.numberOfChannels - 1));
+        if (x.length > MAXSEC * sr) { x = x.subarray(0, MAXSEC * sr); cut = true; }
+        x = Float32Array.from(x);
+        return sr === RATE ? x : E.fitTo(x, Math.round((x.length * RATE) / sr), false);
+      };
+      var L = take(0);
+      var R = buf.numberOfChannels > 1 ? take(1) : null;
+      var name = (file.name || 'Файл').replace(/\.[^.]+$/, '').slice(0, 32);
+      var t = addTrack({ kind: 'file', name: name, L: L, R: R, offset: 0 });
+      computePeaks(t);
+      changed(true, t.id);
+      closePanel();
+      status('Файл «' + name + '» добавлен' + (cut ? ' (взяты первые 3 минуты)' : '') + '.');
+    } catch (e) {
+      status('Не получилось открыть этот файл. Подойдут WAV, MP3, M4A, OGG.', true);
+    }
+  }
+
+  // ---------------------------------------------------------------------------------------------- темп
+  async function regenAll() {
+    var gens = S.tracks.filter(genKind);
+    if (!gens.length) { changed(true); return; }
+    var wasPlaying = S.playing, pos = curPos();
+    if (wasPlaying) pausePlay();
+    S.busy = true;
+    status('Пересчитываю дорожки под новый темп…');
+    for (var i = 0; i < gens.length; i++) {
+      await tick();
+      try { renderUnit(gens[i]); } catch (e) { /* оставляем прежний звук */ }
+    }
+    S.busy = false;
+    status('');
+    changed(true);
+    if (wasPlaying) startSrc(Math.min(pos, projDur()));
+  }
+  function setBpm(v) {
+    v = clamp(Math.round(v) || 100, 40, 240);
+    if (v === S.bpm) { $('bpm').value = v; return; }
+    S.bpm = v;
+    $('bpm').value = v;
+    regenAll();
+  }
+
+  // ---------------------------------------------------------------------------------------------- мастеринг
+  var SLIDERS = [
+    { k: 'lufs', label: 'Громкость', min: -23, max: -8, step: 0.5, f: function (v) { return v.toFixed(1) + ' LUFS'; } },
+    { k: 'ceiling', label: 'Потолок пика', min: -3, max: -0.1, step: 0.1, f: function (v) { return v.toFixed(1) + ' dBTP'; } },
+    { k: 'hp', label: 'Срез низа', min: 0, max: 120, step: 5, f: function (v) { return v ? Math.round(v) + ' Гц' : 'выкл'; } },
+    { k: 'low', label: 'Низ', min: -6, max: 6, step: 0.5, f: function (v) { return (v > 0 ? '+' : '') + v.toFixed(1) + ' дБ'; } },
+    { k: 'mid', label: 'Середина', min: -6, max: 6, step: 0.5, f: function (v) { return (v > 0 ? '+' : '') + v.toFixed(1) + ' дБ'; } },
+    { k: 'high', label: 'Верх', min: -6, max: 6, step: 0.5, f: function (v) { return (v > 0 ? '+' : '') + v.toFixed(1) + ' дБ'; } },
+    { k: 'comp', label: 'Сжатие', min: 0, max: 100, step: 5, f: function (v) { return Math.round(v) + ' %'; } },
+    { k: 'width', label: 'Стерео', min: 0, max: 200, step: 5, f: function (v) { return Math.round(v) + ' %'; } },
+  ];
+  function renderMasterControls() {
+    var pr = $('presets');
+    pr.textContent = '';
+    E.MASTER_PRESETS.forEach(function (p) {
+      pr.appendChild(h('button', { type: 'button', 'aria-pressed': String(S.preset === p.id), text: p.name, onclick: function () {
+        S.preset = p.id;
+        S.settings = Object.assign({}, p.s);
+        renderMasterControls();
+        saveSoon();
+      } }));
+    });
+    var cur = E.MASTER_PRESETS.filter(function (p) { return p.id === S.preset; })[0];
+    $('presetHint').textContent = cur ? cur.hint : 'Свои настройки';
+    var box = $('msliders');
+    box.textContent = '';
+    SLIDERS.forEach(function (d) {
+      box.appendChild(slider(d.label, d.min, d.max, d.step, S.settings[d.k], d.f, function (v) {
+        S.settings[d.k] = v;
+        S.preset = '';
+        $('presetHint').textContent = 'Свои настройки';
+        var all = $('presets').querySelectorAll('button');
+        for (var i = 0; i < all.length; i++) all[i].setAttribute('aria-pressed', 'false');
+        saveSoon();
+      }));
+    });
+  }
+  function refreshMasterUi() {
+    var fresh = masterFresh();
+    var m = S.master;
+    $('listenMaster').disabled = !fresh;
+    $('expMaster').disabled = !fresh;
+    if (!fresh && S.listen === 'master') S.listen = 'mix';
+    $('listenMix').setAttribute('aria-pressed', String(S.listen === 'mix'));
+    $('listenMaster').setAttribute('aria-pressed', String(S.listen === 'master'));
+    if (m && !fresh) $('mstatus').textContent = 'Дорожки изменились: нажми «Обработать» ещё раз.';
+  }
+  function fnum(v, d) { return Number.isFinite(v) ? v.toFixed(d) : '—'; }
+  function showReport(rep) {
+    $('report').hidden = false;
+    $('rb1').textContent = fnum(rep.before.lufs, 1);
+    $('ra1').textContent = fnum(rep.after.lufs, 1);
+    $('rb2').textContent = fnum(rep.before.peak, 1);
+    $('ra2').textContent = fnum(rep.after.peak, 1);
+    $('rb3').textContent = fnum(rep.before.plr, 1);
+    $('ra3').textContent = fnum(rep.after.plr, 1);
+    $('ra1').className = rep.reached ? 'good' : '';
+    var notes = $('notes');
+    notes.textContent = '';
+    if (rep.reached) notes.appendChild(h('span', { class: 'pill ok', text: 'Цель достигнута' }));
+    rep.notes.forEach(function (n) { notes.appendChild(h('div', { class: 'note', text: n })); });
+  }
+  async function doMaster() {
+    if (S.busy || S.rec) return;
+    if (!S.tracks.length) { $('mstatus').textContent = 'Сначала добавь дорожки.'; return; }
+    S.busy = true;
+    var wasPlaying = S.playing;
+    if (wasPlaying) pausePlay();
+    $('doMaster').disabled = true;
+    try {
+      var mix = mixFresh();
+      var ver = S.ver;
+      var res = await E.master(mix.buf.getChannelData(0), mix.buf.getChannelData(1), Object.assign({}, S.settings), function (name, k) {
+        $('mstatus').textContent = name + '… ' + Math.round(k * 100) + ' %';
+      });
+      S.master = { buf: makeBuf(res.L, res.R), ver: ver, report: res.report };
+      showReport(res.report);
+      $('mstatus').textContent = 'Готово. Переключайся между «Микс» и «Мастер» и сравнивай.';
+      S.listen = S.ver === ver ? 'master' : 'mix';
+      refreshMasterUi();
+      saveSoon();
+    } catch (e) {
+      $('mstatus').textContent = 'Мастеринг не получился: ' + (e && e.message ? e.message : e);
+    }
+    $('doMaster').disabled = false;
+    S.busy = false;
+    if (wasPlaying) startSrc(S.pos);
+  }
+  function listen(which) {
+    if (which === 'master' && !masterFresh()) return;
+    var wasPlaying = S.playing, pos = curPos();
+    S.listen = which;
+    refreshMasterUi();
+    if (wasPlaying) startSrc(pos);
+  }
+
+  // ---------------------------------------------------------------------------------------------- экспорт
+  var ackWait = null;
+  window.__ack = function (i) { if (ackWait && ackWait.i === i) { var r = ackWait.res; ackWait = null; r(); } };
+  window.__exportDone = function (ok, msg) { status(msg || (ok ? 'Готово.' : 'Не получилось сохранить файл.'), !ok); };
+  function b64(u8) {
+    var s = '';
+    for (var i = 0; i < u8.length; i += 8192) s += String.fromCharCode.apply(null, u8.subarray(i, i + 8192));
+    return btoa(s);
+  }
+  async function sendNative(name, bytes) {
+    var CH = 96 * 1024, n = Math.ceil(bytes.length / CH);
+    post({ t: 'exp-start', name: name, size: bytes.length, chunks: n });
+    for (var i = 0; i < n; i++) {
+      var p = new Promise(function (res, rej) {
+        ackWait = { i: i, res: res };
+        setTimeout(function () { if (ackWait && ackWait.i === i) { ackWait = null; rej(new Error('телефон не ответил')); } }, 20000);
+      });
+      post({ t: 'exp-chunk', i: i, b: b64(bytes.subarray(i * CH, (i + 1) * CH)) });
+      await p;
+      if (i % 8 === 0) status('Передаю файл: ' + Math.round(((i + 1) / n) * 100) + ' %');
+    }
+    post({ t: 'exp-end' });
+    status('Файл готов. Выбери, куда его сохранить или отправить.');
+  }
+  function downloadBlob(name, bytes) {
+    var url = URL.createObjectURL(new Blob([bytes], { type: 'audio/wav' }));
+    var a = h('a', { href: url, download: name });
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function () { URL.revokeObjectURL(url); a.remove(); }, 4000);
+    status('Файл «' + name + '» отправлен на скачивание. Если ничего не скачалось, открой студию в приложении.');
+  }
+  async function exportWav(which) {
+    if (S.busy) return;
+    if (!S.tracks.length) { status('Нечего сохранять: добавь дорожки.', true); return; }
+    S.busy = true;
+    try {
+      var buf = which === 'master' ? S.master.buf : mixFresh().buf;
+      status('Готовлю файл…');
+      await tick();
+      var bytes = E.encodeWav16(buf.getChannelData(0), buf.getChannelData(1));
+      var d = new Date();
+      var z = function (v) { return (v < 10 ? '0' : '') + v; };
+      var name = 'music-master-' + (which === 'master' ? 'master' : 'mix') + '-' + d.getFullYear() + z(d.getMonth() + 1) + z(d.getDate()) + '-' + z(d.getHours()) + z(d.getMinutes()) + '.wav';
+      if (window.ReactNativeWebView) await sendNative(name, bytes);
+      else downloadBlob(name, bytes);
+    } catch (e) {
+      status('Сохранить не получилось: ' + (e && e.message ? e.message : e), true);
+    }
+    S.busy = false;
+  }
+
+  // ---------------------------------------------------------------------------------------------- сохранение проекта (IndexedDB)
+  var dbp = null;
+  function idb() {
+    if (dbp) return dbp;
+    dbp = new Promise(function (res, rej) {
+      try {
+        var rq = indexedDB.open('music-master-studio', 1);
+        rq.onupgradeneeded = function () { rq.result.createObjectStore('kv'); };
+        rq.onsuccess = function () { res(rq.result); };
+        rq.onerror = function () { rej(rq.error); };
+      } catch (e) { rej(e); }
+    });
+    return dbp;
+  }
+  function idbPut(k, v) { return idb().then(function (db) { return new Promise(function (res, rej) { var tx = db.transaction('kv', 'readwrite'); tx.objectStore('kv').put(v, k); tx.oncomplete = res; tx.onerror = function () { rej(tx.error); }; }); }).catch(function () { /* без сохранения */ }); }
+  function idbGet(k) { return idb().then(function (db) { return new Promise(function (res, rej) { var rq = db.transaction('kv').objectStore('kv').get(k); rq.onsuccess = function () { res(rq.result); }; rq.onerror = function () { rej(rq.error); }; }); }).catch(function () { return undefined; }); }
+  function idbDel(k) { return idb().then(function (db) { return new Promise(function (res) { var tx = db.transaction('kv', 'readwrite'); tx.objectStore('kv').delete(k); tx.oncomplete = res; tx.onerror = res; }); }).catch(function () { /* без сохранения */ }); }
+  function idbClear() { return idb().then(function (db) { return new Promise(function (res) { var tx = db.transaction('kv', 'readwrite'); tx.objectStore('kv').clear(); tx.oncomplete = res; tx.onerror = res; }); }).catch(function () { /* без сохранения */ }); }
+  var pendingAudio = {};
+  function saveSoon(audioId) {
+    if (audioId) pendingAudio[audioId] = true;
+    clearTimeout(S.saveTimer);
+    S.saveTimer = setTimeout(saveNow, 1500);
+  }
+  async function saveNow() {
+    if (S.rec) return;
+    var ids = Object.keys(pendingAudio);
+    pendingAudio = {};
+    for (var i = 0; i < ids.length; i++) {
+      var t = S.tracks.filter(function (x) { return String(x.id) === ids[i]; })[0];
+      if (t && t.L) await idbPut('a:' + t.id, { L: t.L, R: t.R || null });
+    }
+    await idbPut('meta', {
+      v: 1, bpm: S.bpm, nextId: S.nextId, latency: S.latency, metro: S.metro, countIn: S.countIn, settings: S.settings, preset: S.preset,
+      tracks: S.tracks.map(function (t) {
+        return { id: t.id, kind: t.kind, name: t.name, gainDb: t.gainDb, pan: t.pan, mute: t.mute, solo: t.solo, offset: t.offset, params: t.params || null, repeats: t.repeats || 0, clean: !!t.clean };
+      }),
+    });
+  }
+  async function restore(meta) {
+    S.busy = true;
+    status('Восстанавливаю проект…');
+    S.bpm = meta.bpm || 100;
+    S.nextId = meta.nextId || 1;
+    S.latency = meta.latency || 0;
+    S.latencySet = true;
+    S.metro = meta.metro !== false;
+    S.countIn = meta.countIn !== false;
+    if (meta.settings) S.settings = Object.assign({}, S.settings, meta.settings);
+    S.preset = meta.preset == null ? 'std' : meta.preset;
+    $('bpm').value = S.bpm;
+    $('lat').value = S.latency;
+    $('metro').setAttribute('aria-pressed', String(S.metro));
+    $('countin').setAttribute('aria-pressed', String(S.countIn));
+    for (var i = 0; i < meta.tracks.length; i++) {
+      var m = meta.tracks[i];
+      var t = { id: m.id, kind: m.kind, name: m.name, gainDb: m.gainDb, pan: m.pan, mute: m.mute, solo: m.solo, offset: m.offset, params: m.params, repeats: m.repeats, clean: m.clean };
+      try {
+        if (genKind(t)) { await tick(); renderUnit(t); t.repeats = m.repeats; clampRepeats(t); }
+        else {
+          var a = await idbGet('a:' + t.id);
+          if (!a || !a.L) continue;
+          t.L = a.L; t.R = a.R || null;
+          computePeaks(t);
+        }
+        S.tracks.push(t);
+      } catch (e) { /* дорожку не удалось восстановить */ }
+    }
+    S.busy = false;
+    renderMasterControls();
+    changed(true);
+    status('Проект восстановлен: ' + S.tracks.length + ' дорожек.');
+  }
+
+  // ---------------------------------------------------------------------------------------------- запуск
+  function init() {
+    renderMasterControls();
+    refreshMasterUi();
+    updateClock();
+    $('play').addEventListener('click', togglePlay);
+    $('toStart').addEventListener('click', function () { seekTo(0); });
+    $('rec').addEventListener('click', function () { if (S.rec) stopRec(); else startRec(); });
+    $('seek').addEventListener('input', function () { seekTo((parseInt($('seek').value, 10) / 1000) * projDur()); });
+    $('bpm').addEventListener('change', function () { setBpm(parseFloat($('bpm').value)); });
+    $('bpmDown').addEventListener('click', function () { setBpm(S.bpm - 1); });
+    $('bpmUp').addEventListener('click', function () { setBpm(S.bpm + 1); });
+    $('metro').addEventListener('click', function () {
+      S.metro = !S.metro;
+      $('metro').setAttribute('aria-pressed', String(S.metro));
+      if (S.playing && !S.rec) startSrc(curPos());
+      saveSoon();
+    });
+    $('countin').addEventListener('click', function () {
+      S.countIn = !S.countIn;
+      $('countin').setAttribute('aria-pressed', String(S.countIn));
+      saveSoon();
+    });
+    $('lat').addEventListener('change', function () { S.latencySet = true; S.latency = clamp(parseInt($('lat').value, 10) || 0, 0, 500); $('lat').value = S.latency; saveSoon(); });
+    document.querySelectorAll('[data-add]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var k = b.getAttribute('data-add');
+        if (k === 'file') { $('file').value = ''; $('file').click(); return; }
+        openPanel(k, 0);
+      });
+    });
+    $('file').addEventListener('change', function () { loadFile($('file').files && $('file').files[0]); });
+    $('doMaster').addEventListener('click', doMaster);
+    $('listenMix').addEventListener('click', function () { listen('mix'); });
+    $('listenMaster').addEventListener('click', function () { listen('master'); });
+    $('expMix').addEventListener('click', function () { exportWav('mix'); });
+    $('expMaster').addEventListener('click', function () { if (masterFresh()) exportWav('master'); });
+    window.addEventListener('resize', function () { S.tracks.forEach(function () { /* перерисуем ниже */ }); renderTracks(); });
+    idbGet('meta').then(function (meta) {
+      if (meta && meta.tracks && meta.tracks.length && !S.tracks.length) {
+        $('restore').hidden = false;
+        $('restoreText').textContent = 'Найден прошлый проект: ' + meta.tracks.length + ' дорожек, темп ' + (meta.bpm || 100) + ' BPM.';
+        $('restoreYes').onclick = function () { $('restore').hidden = true; restore(meta); };
+        $('restoreNo').onclick = function () { $('restore').hidden = true; idbClear(); };
+      }
+    });
+  }
+
+  window.StudioApp = {
+    pause: function () {
+      if (S.rec) stopRec();
+      else if (S.playing) pausePlay();
+      stopPreview();
+    },
+    state: function () { return S; },
+  };
+  window.__setTheme = function () { /* единая тёмная тема */ };
+  init();
+})();

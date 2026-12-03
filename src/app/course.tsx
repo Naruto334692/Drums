@@ -1,11 +1,11 @@
 import { useRouter } from 'expo-router';
 import { View } from 'react-native';
-import { Icon } from '../../components/Icon';
-import { Btn, Card, ProgressBar, Screen, T } from '../../components/ui';
-import { modules, patterns, patternsOf } from '../../data/course';
-import { rhythmsWord } from '../../lib/format';
-import { countLearned, useStore } from '../../lib/store';
-import { useTheme } from '../../lib/theme';
+import { Icon } from '../components/Icon';
+import { Btn, Card, ProgressBar, Screen, T } from '../components/ui';
+import { modules, patterns, patternsOf } from '../data/course';
+import { rhythmsWord } from '../lib/format';
+import { countLearned, useStore } from '../lib/store';
+import { useTheme } from '../lib/theme';
 
 export default function CourseScreen() {
   const c = useTheme();

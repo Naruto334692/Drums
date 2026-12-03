@@ -222,3 +222,27 @@ function encodeWav(pcm: Int16Array): Uint8Array {
   for (let i = 0; i < pcm.length; i++) dv.setInt16(44 + i * 2, pcm[i], true);
   return out;
 }
+
+/**
+ * Один такт 4/4 для студии: только удары (без метронома) в частоте SAMPLE_RATE. Хвосты крэша и открытого хэта
+ * переходят в начало такта, поэтому такт можно повторять без щелчка.
+ */
+export function renderPatternPcm(p: Pick<Pattern, 'n' | 'rows'>, bpm: number): Float32Array {
+  const v = voices();
+  const total = Math.round(((60 / bpm) * 4) * SR);
+  const mix = new Float32Array(total);
+  const stepSamples = total / p.n;
+  const keys = Object.keys(p.rows) as RowKey[];
+  for (let s = 0; s < p.n; s++) {
+    const start = Math.round(s * stepSamples);
+    for (const k of keys) {
+      const c = p.rows[k]?.[s];
+      if (!c || c === '-') continue;
+      const buf = k === 'HH' ? (c === 'o' ? v.HH_OPEN : v.HH) : v[k];
+      const gain = k === 'SD' && c === 'g' ? 0.28 : 1;
+      for (let i = 0; i < buf.length; i++) mix[(start + i) % total] += buf[i] * gain;
+    }
+  }
+  for (let i = 0; i < total; i++) mix[i] = Math.tanh(mix[i] * 0.8) * 0.95;
+  return mix;
+}

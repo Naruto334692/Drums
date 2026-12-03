@@ -1,7 +1,25 @@
 import type { ColorValue } from 'react-native';
 import Svg, { Circle, Path, Rect } from 'react-native-svg';
 
-export type IconName = 'home' | 'tuner' | 'course' | 'library' | 'track' | 'plan' | 'more' | 'chevron' | 'check' | 'play' | 'stop';
+export type IconName =
+  | 'home'
+  | 'tuner'
+  | 'course'
+  | 'library'
+  | 'track'
+  | 'plan'
+  | 'more'
+  | 'chevron'
+  | 'back'
+  | 'check'
+  | 'play'
+  | 'stop'
+  | 'studio'
+  | 'search'
+  | 'help'
+  | 'spark'
+  | 'close'
+  | 'send';
 
 interface Props {
   name: IconName;
@@ -52,6 +70,29 @@ export function Icon({ name, color, size = 24 }: Props) {
         </>
       )}
       {name === 'chevron' && <Path d="M9 6l6 6-6 6" {...stroke} />}
+      {name === 'back' && <Path d="M15 6l-6 6 6 6" {...stroke} />}
+      {name === 'close' && <Path d="M6 6l12 12M18 6L6 18" {...stroke} />}
+      {name === 'send' && <Path d="M4 12h15M13 6l6 6-6 6" {...stroke} />}
+      {name === 'search' && (
+        <>
+          <Circle cx={10.5} cy={10.5} r={6} {...stroke} />
+          <Path d="M15 15l5.5 5.5" {...stroke} />
+        </>
+      )}
+      {name === 'studio' && (
+        <>
+          <Rect x={9} y={3} width={6} height={11} rx={3} {...stroke} />
+          <Path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3M8.5 21h7" {...stroke} />
+        </>
+      )}
+      {name === 'help' && (
+        <>
+          <Circle cx={12} cy={12} r={9} {...stroke} />
+          <Path d="M9.5 9.5a2.6 2.6 0 1 1 3.9 2.2c-.9.5-1.4 1.1-1.4 2.1" {...stroke} />
+          <Circle cx={12} cy={17} r={1.1} fill={color} />
+        </>
+      )}
+      {name === 'spark' && <Path d="M12 3l1.9 6.1L20 11l-6.1 1.9L12 19l-1.9-6.1L4 11l6.1-1.9z" {...stroke} />}
       {name === 'check' && <Path d="M5 12.5l4.5 4.5L19 7" {...stroke} strokeWidth={2.6} />}
       {name === 'play' && <Path d="M7 4.5l12 7.5-12 7.5z" fill={color} />}
       {name === 'stop' && <Rect x={6} y={6} width={12} height={12} rx={2} fill={color} />}

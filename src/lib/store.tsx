@@ -1,5 +1,8 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { DEFAULT_MODEL } from '../ai/llm';
+import { cleanKey, keyLooksValid } from '../ai/llm';
+import { loadKey, saveKey } from '../ai/secret';
 
 const KEY = 'barabany.v1';
 export const MIN_TEMPO = 40;
@@ -9,6 +12,11 @@ interface Saved {
   learned: number[];
   tempo: number;
   metronome: boolean;
+  /** ИИ-учитель включён */
+  teacher: boolean;
+  /** Спрашивать нейросеть (нужен свой ключ) */
+  neural: boolean;
+  model: string;
 }
 
 interface Store {
@@ -16,6 +24,16 @@ interface Store {
   learned: Set<number>;
   tempo: number;
   metronome: boolean;
+  teacher: boolean;
+  neural: boolean;
+  model: string;
+  /** Ключ нейросети, введённый пользователем; лежит в защищённом хранилище телефона */
+  apiKey: string;
+  setTeacher: (on: boolean) => void;
+  setNeural: (on: boolean) => void;
+  setModel: (m: string) => void;
+  /** Сохранить ключ (пустая строка удаляет). Возвращает false, если сохранить не удалось */
+  setApiKey: (k: string) => Promise<boolean>;
   toggleLearned: (id: number) => void;
   setTempo: (bpm: number) => void;
   setMetronome: (on: boolean) => void;
@@ -31,6 +49,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [learned, setLearned] = useState<Set<number>>(new Set());
   const [tempo, setTempoState] = useState(70);
   const [metronome, setMetronomeState] = useState(true);
+  const [teacher, setTeacherState] = useState(true);
+  const [neural, setNeuralState] = useState(false);
+  const [model, setModelState] = useState(DEFAULT_MODEL);
+  const [apiKey, setApiKeyState] = useState('');
   const loaded = useRef(false);
 
   // Загрузка сохранённого состояния. Если хранилище недоступно, приложение работает без сохранения.
@@ -44,10 +66,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           if (Array.isArray(s.learned)) setLearned(new Set(s.learned.filter((n) => Number.isInteger(n))));
           if (typeof s.tempo === 'number') setTempoState(clampTempo(s.tempo));
           if (typeof s.metronome === 'boolean') setMetronomeState(s.metronome);
+          if (typeof s.teacher === 'boolean') setTeacherState(s.teacher);
+          if (typeof s.neural === 'boolean') setNeuralState(s.neural);
+          if (typeof s.model === 'string' && s.model.trim()) setModelState(s.model.trim().slice(0, 80));
         }
       } catch {
         /* пустое хранилище */
       }
+      const k = await loadKey();
+      if (alive && k) setApiKeyState(k);
       if (alive) {
         loaded.current = true;
         setReady(true);
@@ -60,9 +87,17 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!loaded.current) return;
-    const s: Saved = { learned: [...learned].sort((a, b) => a - b), tempo, metronome };
+    const s: Saved = { learned: [...learned].sort((a, b) => a - b), tempo, metronome, teacher, neural, model };
     AsyncStorage.setItem(KEY, JSON.stringify(s)).catch(() => undefined);
-  }, [learned, tempo, metronome]);
+  }, [learned, tempo, metronome, teacher, neural, model]);
+
+  const setApiKey = useCallback(async (k: string) => {
+    const v = cleanKey(k);
+    if (v && !keyLooksValid(v)) return false;
+    const ok = await saveKey(v);
+    if (ok) setApiKeyState(v);
+    return ok;
+  }, []);
 
   const toggleLearned = useCallback((id: number) => {
     setLearned((prev) => {
@@ -79,12 +114,20 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       learned,
       tempo,
       metronome,
+      teacher,
+      neural,
+      model,
+      apiKey,
+      setTeacher: setTeacherState,
+      setNeural: setNeuralState,
+      setModel: (m: string) => setModelState(m.trim().slice(0, 80) || DEFAULT_MODEL),
+      setApiKey,
       toggleLearned,
       setTempo: (bpm: number) => setTempoState(clampTempo(bpm)),
       setMetronome: setMetronomeState,
       resetProgress: () => setLearned(new Set()),
     }),
-    [ready, learned, tempo, metronome, toggleLearned],
+    [ready, learned, tempo, metronome, teacher, neural, model, apiKey, setApiKey, toggleLearned],
   );
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

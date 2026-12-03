@@ -1,0 +1,385 @@
+/**
+ * Звуки для дорожек студии: инструменты из каталога, ритмы барабанов и готовые звуки (ударные, бас, аккорд).
+ * Всё создаётся кодом, без звуковых файлов. Каждый источник возвращает «такт или проход», который студия повторяет.
+ */
+import { renderPatternPcm } from '../lib/synth';
+import { getPiece, INSTRUMENTS, metaOf, SECTIONS, totalOf } from '../music/catalog';
+import type { InstId } from '../music/core';
+import { renderMusicPcm, TIMBRES, type Timbre } from '../music/audio';
+import { bandpass, filterInPlace, fitTo, highpass, lowpass, RATE } from './dsp';
+
+export { INSTRUMENTS, TIMBRES };
+export type { InstId, Timbre };
+
+export interface Unit {
+  /** Один проход, RATE Гц, моно */
+  pcm: Float32Array;
+  bars: number;
+  beats: number;
+}
+
+export interface PieceInfo {
+  title: string;
+  sub: string;
+  tip: string;
+  /** Рекомендуемый темп упражнения */
+  bpm: number;
+  bars: number;
+  beats: number;
+  level: number;
+}
+
+export const PIECES = 10000;
+
+export function pieceInfo(inst: InstId, n: number): PieceInfo | null {
+  const p = getPiece(inst, n);
+  if (!p) return null;
+  return { title: p.title, sub: p.sub, tip: p.tip, bpm: p.bpm, bars: p.score.bars, beats: p.score.beats, level: metaOf(inst, n).level };
+}
+
+export function pieceCount(inst: InstId): number {
+  return totalOf(inst);
+}
+
+export function sectionNames(inst: InstId): string[] {
+  return SECTIONS[inst].map((s) => s.label);
+}
+
+/** Упражнение каталога как дорожка: один проход в темпе проекта */
+export function renderInstrument(inst: InstId, n: number, bpm: number, timbre: Timbre = 'piano'): Unit | null {
+  const p = getPiece(inst, n);
+  if (!p) return null;
+  const pcm = renderMusicPcm(p.score, bpm, timbre);
+  const len = Math.round(((p.score.beats * p.score.bars * 60) / bpm) * RATE);
+  return { pcm: fitTo(pcm, len), bars: p.score.bars, beats: p.score.beats };
+}
+
+// ------------------------------------------------------------------------------------------------ барабаны
+
+export interface Groove {
+  id: string;
+  name: string;
+  /** Сколько долей в такте сетки: 8, 12 или 16 */
+  n: number;
+  rows: Partial<Record<'HH' | 'RD' | 'SD' | 'TM' | 'FT' | 'BD' | 'CR', string>>;
+  /** Подходящий темп */
+  bpm: number;
+}
+
+export const GROOVES: Groove[] = [
+  { id: 'rock8', name: 'Рок, восьмые', n: 16, bpm: 110, rows: { HH: 'x-x-x-x-x-x-x-x-', BD: 'x-------x-x-----', SD: '----x-------x---' } },
+  { id: 'rock4', name: 'Рок, простой', n: 8, bpm: 100, rows: { HH: 'xxxxxxxx', BD: 'x---x---', SD: '--x---x-' } },
+  { id: 'pop', name: 'Поп', n: 16, bpm: 105, rows: { HH: 'x-x-x-x-x-x-x-x-', BD: 'x-----x-x-x-----', SD: '----x-------x---' } },
+  { id: 'disco', name: 'Диско', n: 16, bpm: 118, rows: { HH: 'x-o-x-o-x-o-x-o-', BD: 'x---x---x---x---', SD: '----x-------x---' } },
+  { id: 'funk', name: 'Фанк', n: 16, bpm: 98, rows: { HH: 'xxxxxxxxxxxxxxxx', BD: 'x--x--x---x-----', SD: '----x--g-g--x--g' } },
+  { id: 'hiphop', name: 'Хип-хоп', n: 16, bpm: 88, rows: { HH: 'x-x-x-x-x-x-x-x-', BD: 'x-----x---x-----', SD: '----x-------x---' } },
+  { id: 'shuffle', name: 'Шаффл (триоли)', n: 12, bpm: 100, rows: { HH: 'x-xx-xx-xx-x', BD: 'x-----x-----', SD: '---x-----x--' } },
+  { id: 'reggae', name: 'Регги', n: 8, bpm: 80, rows: { HH: 'xxxxxxxx', BD: '----x---', SD: '----x---' } },
+  { id: 'ballad', name: 'Баллада', n: 8, bpm: 70, rows: { HH: 'xxxxxxxx', BD: 'x-------', SD: '----x---' } },
+  { id: 'metal', name: 'Метал, двойная бочка', n: 16, bpm: 140, rows: { HH: 'x-x-x-x-x-x-x-x-', BD: 'xxxxxxxxxxxxxxxx', SD: '----x-------x---' } },
+  { id: 'bossa', name: 'Босса-нова', n: 16, bpm: 120, rows: { HH: 'x-x-x-x-x-x-x-x-', BD: 'x--x--x-x--x--x-', SD: '--x--x--x--x--x-' } },
+  { id: 'house', name: 'Хаус, четыре на пол', n: 16, bpm: 124, rows: { HH: '--o---o---o---o-', BD: 'x---x---x---x---', SD: '----x-------x---' } },
+  { id: 'dnb', name: 'Драм-н-бейс', n: 16, bpm: 170, rows: { HH: 'xxxxxxxxxxxxxxxx', BD: 'x---------x-----', SD: '----x-------x---' } },
+];
+
+export function renderGroove(index: number, bpm: number): Unit {
+  const g = GROOVES[Math.max(0, Math.min(GROOVES.length - 1, index))];
+  const pcm = renderPatternPcm({ n: g.n, rows: g.rows }, bpm);
+  return { pcm: fitTo(pcm, Math.round(((4 * 60) / bpm) * RATE)), bars: 1, beats: 4 };
+}
+
+// ------------------------------------------------------------------------------------------------ готовые звуки
+
+function noiseSrc(seed: number): () => number {
+  let s = seed | 0 || 1;
+  return () => {
+    s ^= s << 13;
+    s ^= s >>> 17;
+    s ^= s << 5;
+    return (s >>> 0) / 2147483648 - 1;
+  };
+}
+
+const sec = (t: number) => Math.ceil(t * RATE);
+
+function noiseBuf(seed: number, dur: number, decay: number): Float32Array {
+  const r = noiseSrc(seed);
+  const n = sec(dur);
+  const o = new Float32Array(n);
+  for (let i = 0; i < n; i++) o[i] = r() * Math.exp(-i / (RATE * decay));
+  return o;
+}
+
+function sweep(f0: number, f1: number, dur: number, decay: number, shape: 'sine' | 'tri' = 'sine'): Float32Array {
+  const n = sec(dur);
+  const o = new Float32Array(n);
+  let ph = 0;
+  const tau = dur * 0.25;
+  for (let i = 0; i < n; i++) {
+    const t = i / RATE;
+    const f = f1 + (f0 - f1) * Math.exp(-t / tau);
+    ph += (2 * Math.PI * f) / RATE;
+    const v = shape === 'sine' ? Math.sin(ph) : (2 / Math.PI) * Math.asin(Math.sin(ph));
+    o[i] = v * Math.exp(-t / decay);
+  }
+  return o;
+}
+
+function addInto(dst: Float32Array, src: Float32Array, gain = 1, at = 0): void {
+  for (let i = 0; i < src.length && at + i < dst.length; i++) dst[at + i] += src[i] * gain;
+}
+
+const hz = (m: number) => 440 * Math.pow(2, (m - 69) / 12);
+
+/** Пилообразная волна с полосой частот, ограниченной суммой гармоник (без грубого «звона» на высоких нотах) */
+function sawVoice(f: number, dur: number, detuneCents: number[]): Float32Array {
+  const n = sec(dur);
+  const o = new Float32Array(n);
+  for (const d of detuneCents) {
+    const ff = f * Math.pow(2, d / 1200);
+    const harm = Math.max(1, Math.min(40, Math.floor(9000 / ff)));
+    const inc = (2 * Math.PI * ff) / RATE;
+    let ph = (d + 7) * 0.37;
+    for (let i = 0; i < n; i++) {
+      let v = 0;
+      for (let h = 1; h <= harm; h++) v += Math.sin(ph * h) / h;
+      o[i] += v * 0.55 / detuneCents.length;
+      ph += inc;
+    }
+  }
+  return o;
+}
+
+function envAD(x: Float32Array, attack: number, decay: number, hold = 0): Float32Array {
+  const a = Math.max(1, sec(attack));
+  for (let i = 0; i < x.length; i++) {
+    const t = i / RATE;
+    const up = i < a ? i / a : 1;
+    const down = t < hold ? 1 : Math.exp(-(t - hold) / decay);
+    x[i] *= up * down;
+  }
+  return x;
+}
+
+export interface SoundDef {
+  id: string;
+  name: string;
+  /** Звучит на выбранной ноте */
+  tonal: boolean;
+  /** Рисунок по умолчанию: 16 шестнадцатых в такте */
+  steps: string;
+  make: (midi: number) => Float32Array;
+}
+
+const cache = new Map<string, Float32Array>();
+function memo(key: string, f: () => Float32Array): Float32Array {
+  let v = cache.get(key);
+  if (!v) {
+    v = f();
+    cache.set(key, v);
+  }
+  return v;
+}
+
+export const SOUNDS: SoundDef[] = [
+  {
+    id: 'kick',
+    name: 'Бочка',
+    tonal: false,
+    steps: 'x---x---x---x---',
+    make: () =>
+      memo('kick', () => {
+        const b = sweep(170, 48, 0.4, 0.13);
+        addInto(b, noiseBuf(3, 0.01, 0.002), 0.25);
+        return b;
+      }),
+  },
+  {
+    id: 'snare',
+    name: 'Малый барабан',
+    tonal: false,
+    steps: '----x-------x---',
+    make: () =>
+      memo('snare', () => {
+        const n = noiseBuf(5, 0.22, 0.06);
+        filterInPlace(n, highpass(1500, 0.7));
+        const t = sweep(240, 170, 0.15, 0.04, 'tri');
+        const o = new Float32Array(Math.max(n.length, t.length));
+        addInto(o, n, 0.7);
+        addInto(o, t, 0.5);
+        return o;
+      }),
+  },
+  {
+    id: 'hat',
+    name: 'Хэт закрытый',
+    tonal: false,
+    steps: 'x-x-x-x-x-x-x-x-',
+    make: () =>
+      memo('hat', () => {
+        const n = noiseBuf(7, 0.07, 0.014);
+        filterInPlace(n, highpass(7000, 0.7));
+        return n.map((v) => v * 0.5);
+      }),
+  },
+  {
+    id: 'ohat',
+    name: 'Хэт открытый',
+    tonal: false,
+    steps: '--x---x---x---x-',
+    make: () =>
+      memo('ohat', () => {
+        const n = noiseBuf(9, 0.4, 0.11);
+        filterInPlace(n, highpass(6500, 0.7));
+        return n.map((v) => v * 0.4);
+      }),
+  },
+  {
+    id: 'clap',
+    name: 'Хлопок',
+    tonal: false,
+    steps: '----x-------x---',
+    make: () =>
+      memo('clap', () => {
+        const o = new Float32Array(sec(0.3));
+        for (let k = 0; k < 3; k++) {
+          const b = noiseBuf(11 + k, 0.03, 0.01);
+          filterInPlace(b, bandpass(1300, 0.9));
+          addInto(o, b, 1.4, sec(0.011 * k));
+        }
+        const tail = noiseBuf(21, 0.28, 0.07);
+        filterInPlace(tail, bandpass(1200, 0.8));
+        addInto(o, tail, 0.8, sec(0.03));
+        return o;
+      }),
+  },
+  {
+    id: 'tom',
+    name: 'Том',
+    tonal: false,
+    steps: '------x-----x-x-',
+    make: () => memo('tom', () => sweep(220, 120, 0.45, 0.16)),
+  },
+  {
+    id: 'cow',
+    name: 'Ковбелл',
+    tonal: false,
+    steps: 'x--x--x---x-x---',
+    make: () =>
+      memo('cow', () => {
+        const n = sec(0.35);
+        const o = new Float32Array(n);
+        for (let i = 0; i < n; i++) {
+          const t = i / RATE;
+          const sq = (f: number) => (Math.sin(2 * Math.PI * f * t) >= 0 ? 1 : -1);
+          o[i] = (sq(540) + sq(810)) * 0.2 * Math.exp(-t / 0.09);
+        }
+        filterInPlace(o, bandpass(700, 1.5));
+        return o.map((v) => v * 2.2);
+      }),
+  },
+  {
+    id: 'shaker',
+    name: 'Шейкер',
+    tonal: false,
+    steps: 'xxxxxxxxxxxxxxxx',
+    make: () =>
+      memo('shaker', () => {
+        const n = noiseBuf(13, 0.09, 0.028);
+        filterInPlace(n, bandpass(6500, 0.8));
+        // мягкая атака: шейкер «шуршит», а не щёлкает
+        for (let i = 0; i < Math.min(n.length, 220); i++) n[i] *= i / 220;
+        return n.map((v) => v * 0.7);
+      }),
+  },
+  {
+    id: 'sub',
+    name: 'Бас 808',
+    tonal: true,
+    steps: 'x-----x-----x---',
+    make: (m) =>
+      memo('sub' + m, () => {
+        const f = hz(m);
+        const n = sec(0.9);
+        const o = new Float32Array(n);
+        let ph = 0;
+        for (let i = 0; i < n; i++) {
+          const t = i / RATE;
+          const ff = f * (1 + 1.2 * Math.exp(-t / 0.025));
+          ph += (2 * Math.PI * ff) / RATE;
+          // чуть насыщения добавляет гармоник, чтобы бас был слышен и на маленьком динамике
+          o[i] = Math.tanh(1.6 * Math.sin(ph)) * 0.8 * Math.exp(-t / 0.4) * Math.min(1, i / 60);
+        }
+        return o;
+      }),
+  },
+  {
+    id: 'bass',
+    name: 'Синтбас',
+    tonal: true,
+    steps: 'x--x--x-x--x----',
+    make: (m) =>
+      memo('bass' + m, () => {
+        const o = sawVoice(hz(m), 0.32, [-6, 6]);
+        filterInPlace(o, lowpass(Math.min(1400, hz(m) * 6), 1.4));
+        return envAD(o, 0.004, 0.14, 0.06).map((v) => v * 1.1);
+      }),
+  },
+  {
+    id: 'stab',
+    name: 'Аккорд-удар',
+    tonal: true,
+    steps: 'x-----x---x-----',
+    make: (m) =>
+      memo('stab' + m, () => {
+        const o = new Float32Array(sec(0.5));
+        for (const st of [0, 4, 7]) addInto(o, sawVoice(hz(m + st), 0.5, [-8, 8]), 0.4);
+        filterInPlace(o, lowpass(2600, 0.9));
+        return envAD(o, 0.006, 0.12, 0.04);
+      }),
+  },
+  {
+    id: 'pluck',
+    name: 'Щипок (мелодия)',
+    tonal: true,
+    steps: 'x-x-x--x-x-x----',
+    make: (m) =>
+      memo('pluck' + m, () => {
+        const f = hz(m);
+        const n = sec(0.45);
+        const o = new Float32Array(n);
+        for (let i = 0; i < n; i++) {
+          const t = i / RATE;
+          const a = Math.sin(2 * Math.PI * f * t) + 0.4 * Math.sin(4 * Math.PI * f * t) + 0.2 * Math.sin(6 * Math.PI * f * t);
+          o[i] = a * 0.4 * Math.exp(-t / 0.13) * Math.min(1, i / 40);
+        }
+        return o;
+      }),
+  },
+];
+
+export const NOTE_NAMES = ['До', 'До#', 'Ре', 'Ре#', 'Ми', 'Фа', 'Фа#', 'Соль', 'Соль#', 'Ля', 'Ля#', 'Си'];
+
+/** Звук по шагам: steps — строка из 16 символов, «x» играет звук. Возвращает один такт 4/4 */
+export function renderSound(id: string, midi: number, steps: string, bpm: number): Unit {
+  const def = SOUNDS.find((s) => s.id === id) ?? SOUNDS[0];
+  const one = def.make(midi);
+  const bar = Math.round(((4 * 60) / bpm) * RATE);
+  const out = new Float32Array(bar);
+  const stepLen = bar / 16;
+  for (let s = 0; s < 16; s++) {
+    if (steps[s] !== 'x') continue;
+    const at = Math.round(s * stepLen);
+    for (let i = 0; i < one.length; i++) out[(at + i) % bar] += one[i];
+  }
+  return { pcm: out, bars: 1, beats: 4 };
+}
+
+/** Щелчок метронома для записи: сильная доля выше */
+export function clickSound(accent: boolean): Float32Array {
+  const n = sec(0.04);
+  const o = new Float32Array(n);
+  const f = accent ? 1900 : 1250;
+  for (let i = 0; i < n; i++) o[i] = Math.sin((2 * Math.PI * f * i) / RATE) * Math.exp(-i / (RATE * 0.008)) * 0.6;
+  return o;
+}

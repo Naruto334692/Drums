@@ -6,7 +6,8 @@
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
-    "userInterfaceStyle": "automatic",
+    "userInterfaceStyle": "dark",
+    "backgroundColor": "#070706",
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "app.barabany.course",
@@ -18,7 +19,7 @@
     "android": {
       "package": "app.barabany.course",
       "adaptiveIcon": {
-        "backgroundColor": "#141a22",
+        "backgroundColor": "#070706",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
@@ -52,7 +53,7 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#141a22",
+          "backgroundColor": "#070706",
           "image": "./assets/splash-icon.png",
           "imageWidth": 200
         }
