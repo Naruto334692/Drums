@@ -832,9 +832,11 @@
     { k: 'mid', label: 'Середина', min: -6, max: 6, step: 0.5, f: function (v) { return (v > 0 ? '+' : '') + v.toFixed(1) + ' дБ'; } },
     { k: 'high', label: 'Верх', min: -6, max: 6, step: 0.5, f: function (v) { return (v > 0 ? '+' : '') + v.toFixed(1) + ' дБ'; } },
     { k: 'comp', label: 'Сжатие', min: 0, max: 100, step: 5, f: function (v) { return Math.round(v) + ' %'; } },
-    { k: 'width', label: 'Стерео', min: 0, max: 200, step: 5, f: function (v) { return Math.round(v) + ' %'; } },
+    { k: 'width', label: 'Ширина стерео', min: 0, max: 200, step: 5, f: function (v) { return Math.round(v) + ' %'; } },
+    { k: 'noiseGate', label: 'Шумоподавление пауз', min: 0, max: 100, step: 5, f: function (v) { return Math.round(v) + ' %'; } },
   ];
   function renderMasterControls() {
+    if (!Number.isFinite(S.settings.noiseGate)) S.settings.noiseGate = 0;
     var pr = $('presets');
     pr.textContent = '';
     E.MASTER_PRESETS.forEach(function (p) {
