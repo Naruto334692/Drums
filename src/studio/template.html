@@ -65,6 +65,10 @@ label { font-size: 13px; color: var(--muted); }
 .level { height: 8px; background: var(--band); overflow: hidden; }
 .level > i { display: block; height: 100%; width: 0; background: var(--ink); transition: width .06s linear; }
 .level.hot > i { background: var(--err); }
+.stereo-meter { display:grid; gap:7px; padding:9px; border:1px solid var(--line); border-radius:8px; background:#0b0b08; }
+.meter-row { display:grid; grid-template-columns:18px minmax(0,1fr) 76px; gap:8px; align-items:center; font:700 12px ui-monospace,Menlo,Consolas,monospace; }
+.meter-row .level { height:10px; border-radius:2px; }
+.meter-row output { text-align:right; color:var(--fg); font-variant-numeric:tabular-nums; }
 #recbar { border-color: var(--err); border-left-color: var(--err); }
 #recbar h2 { color: var(--err); }
 #count { font: 800 54px/1 ui-monospace, Menlo, Consolas, monospace; text-align: center; color: var(--err); }
@@ -186,6 +190,11 @@ td.good { color: var(--ok); }
     <div class="sliders" id="msliders"></div>
     <div class="row"><button id="doMaster" class="primary grow" type="button">Обработать</button></div>
     <p id="mstatus" class="small" aria-live="polite"></p>
+    <div class="stereo-meter" role="group" aria-label="Стереометр мастер-шины">
+      <div class="meter-row"><span>L</span><div class="level" id="masterMeterL"><i id="masterMeterLFill"></i></div><output id="masterMeterLValue">−∞ dBFS</output></div>
+      <div class="meter-row"><span>R</span><div class="level" id="masterMeterR"><i id="masterMeterRFill"></i></div><output id="masterMeterRValue">−∞ dBFS</output></div>
+      <p class="hint">Пиковый уровень левого и правого каналов; RMS доступен при наведении на показание</p>
+    </div>
     <div id="report" hidden>
       <table>
         <thead><tr><th></th><th>Микс</th><th>Мастер</th></tr></thead>

@@ -36,6 +36,7 @@
   };
   var ctx = null;
   var outGain = null;
+  var meterL = null, meterR = null, meterDataL = null, meterDataR = null;
   var workletReady = false;
 
   // Последние три состояния проекта. PCM-буферы не копируются: редактирование неразрушающее.
@@ -131,7 +132,21 @@
       var AC = window.AudioContext || window.webkitAudioContext;
       try { ctx = new AC({ sampleRate: RATE }); } catch (e) { ctx = new AC(); }
       outGain = ctx.createGain();
-      outGain.connect(ctx.destination);
+      // Разделяем стереосигнал на два анализатора и собираем его обратно без изменения аудио.
+      var splitter = ctx.createChannelSplitter(2);
+      var merger = ctx.createChannelMerger(2);
+      meterL = ctx.createAnalyser();
+      meterR = ctx.createAnalyser();
+      meterL.fftSize = meterR.fftSize = 1024;
+      meterL.smoothingTimeConstant = meterR.smoothingTimeConstant = 0;
+      meterDataL = new Float32Array(meterL.fftSize);
+      meterDataR = new Float32Array(meterR.fftSize);
+      outGain.connect(splitter);
+      splitter.connect(meterL, 0);
+      splitter.connect(meterR, 1);
+      meterL.connect(merger, 0, 0);
+      meterR.connect(merger, 0, 1);
+      merger.connect(ctx.destination);
       // задержка по умолчанию — оценка самого браузера, если он её сообщает; подстроить можно вручную
       if (!S.latencySet) {
         var est = Math.round(1000 * ((ctx.baseLatency || 0) + (ctx.outputLatency || 0)));
@@ -417,6 +432,27 @@
   function updatePlayUi() {
     $('play').textContent = S.playing ? '❚❚ Пауза' : '▶ Играть';
   }
+  function updateOutputMeter() {
+    if (!meterL || !meterR || !meterDataL || !meterDataR) return;
+    meterL.getFloatTimeDomainData(meterDataL);
+    meterR.getFloatTimeDomainData(meterDataR);
+    function paint(data, fillId, valueId) {
+      var peak = 0, sum = 0;
+      for (var i = 0; i < data.length; i++) {
+        var v = data[i], a = Math.abs(v);
+        if (a > peak) peak = a;
+        sum += v * v;
+      }
+      var rms = Math.sqrt(sum / data.length);
+      var fill = $(fillId), value = $(valueId);
+      fill.style.width = E.meterPercent(peak) + '%';
+      fill.classList.toggle('hot', peak >= 0.999);
+      value.textContent = (peak > 0 ? E.toDb(peak).toFixed(1) : '−∞') + ' dBFS';
+      value.title = 'RMS: ' + (rms > 0 ? E.toDb(rms).toFixed(1) : '−∞') + ' dBFS';
+    }
+    paint(meterDataL, 'masterMeterLFill', 'masterMeterLValue');
+    paint(meterDataR, 'masterMeterRFill', 'masterMeterRValue');
+  }
   function updateClock() {
     var dur = projDur();
     var pos = S.playing ? curPos() : S.pos;
@@ -430,6 +466,7 @@
       if (ph) ph.style.transform = 'translateX(' + (pos / dur) * lanes[i].clientWidth + 'px)';
     }
     if (S.rec) updateRecUi();
+    updateOutputMeter();
   }
 
   // ---------------------------------------------------------------------------------------------- предпрослушивание

@@ -338,6 +338,13 @@ export function applyTrackReverb(
 
 // ------------------------------------------------------------------------------------------------ измерения
 
+/** Преобразует линейный пик в ширину индикатора: 0…100% для диапазона −60…0 dBFS. */
+export function meterPercent(peak: number): number {
+  if (!Number.isFinite(peak) || peak <= 0) return 0;
+  const db = 20 * Math.log10(peak);
+  return Math.max(0, Math.min(100, ((db + 60) / 60) * 100));
+}
+
 export const toDb = (lin: number): number => (lin > 1e-12 ? 20 * Math.log10(lin) : -Infinity);
 export const fromDb = (db: number): number => Math.pow(10, db / 20);
 
