@@ -1,7 +1,7 @@
 // Проверка студии: громкость (LUFS), истинный пик, лимитер, мастеринг, микс, чистка голоса, WAV, звуки.
 // Сборка и запуск: npx esbuild scripts/studio-check.ts --bundle --platform=node --format=cjs --outfile=/tmp/studio-check.js && node /tmp/studio-check.js
 import {
-  RATE, loudness, truePeak, samplePeak, toDb, fromDb, limit, compress, master, MASTER_PRESETS, mixdown, guardPeaks, noiseGateStereo, applyTrackEq, applyTrackCompressor,
+  RATE, loudness, truePeak, samplePeak, toDb, fromDb, limit, compress, master, MASTER_PRESETS, mixdown, guardPeaks, noiseGateStereo, applyTrackEq, applyTrackCompressor, applyTrackDelay, applyTrackReverb,
   fitTo, cleanVoice, encodeWav16, peaksOf, measure,
 } from '../src/studio/dsp';
 import { GROOVES, SOUNDS, renderGroove, renderInstrument, renderSound, pieceInfo, INSTRUMENTS } from '../src/studio/gen';
@@ -174,6 +174,35 @@ async function main() {
     ok('Компрессор дорожки: стереоканалы сохраняют связанное усиление', near(loud[500], loudR[500], 1e-6));
     const bypass = sine(440, 0.2, 0.2), copy = Float32Array.from(bypass);
     ok('Компрессор дорожки: 0% отключает обработку', applyTrackCompressor(bypass, null, 0) === 0 && bypass.every((v, i) => v === copy[i]));
+  }
+
+  // 7c. Delay и Reverb отдельной дорожки, включая хвосты
+  {
+    const impulseL = new Float32Array(1000), impulseR = new Float32Array(1000);
+    impulseL[0] = 1;
+    const delayed = applyTrackDelay(impulseL, impulseR, 100, 100, 50);
+    ok('Delay: создаёт расширенный буфер с хвостом', delayed.L.length > impulseL.length && delayed.tailSamples > 0);
+    ok('Delay: первый стерео-эхосигнал слышен', delayed.L[4410] > 0.9);
+    ok('Delay: обратная связь переводит повтор в правый канал', delayed.R !== null && delayed.R[8820] > 0.4);
+    const dryDelay = applyTrackDelay(impulseL, null, 0);
+    ok('Delay: 0% — точный bypass без копирования', dryDelay.L === impulseL && dryDelay.tailSamples === 0);
+    const delayMix = mixdown([{ L: delayed.L, R: delayed.R, gain: 1, pan: 0, offset: 0, play: delayed.L.length }], delayed.L.length);
+    ok('Mixdown: сохраняет эхо за концом исходной записи', delayMix.L[4410] > 0.9 && delayMix.R[8820] > 0.4);
+
+    const roomL = new Float32Array(1000), roomR = new Float32Array(1000);
+    roomL[0] = 1; roomR[0] = 1;
+    const room = applyTrackReverb(roomL, roomR, 100);
+    let tailPeak = 0, tailEnergy = 0;
+    for (let i = roomL.length; i < room.L.length; i++) {
+      tailPeak = Math.max(tailPeak, Math.abs(room.L[i]));
+      tailEnergy += room.L[i] * room.L[i];
+    }
+    ok('Reverb: добавляет хвост до 2,5 секунды', room.L.length === roomL.length + Math.round(2.5 * RATE));
+    ok('Reverb: хвост содержит затухающую энергию', tailPeak > 0.01 && tailEnergy > 0);
+    ok('Reverb: stereo L/R не совпадают побайтно', room.R !== null && room.L.some((v, i) => Math.abs(v - room.R![i]) > 1e-7));
+    ok('Reverb: выход не содержит NaN/Infinity', room.L.every(Number.isFinite) && !!room.R && room.R.every(Number.isFinite));
+    const dryRoom = applyTrackReverb(roomL, null, 0);
+    ok('Reverb: 0% — точный bypass без копирования', dryRoom.L === roomL && dryRoom.tailSamples === 0);
   }
 
   // 8. Чистка голоса: шум в паузах падает, речь остаётся

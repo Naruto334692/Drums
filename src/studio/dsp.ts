@@ -141,6 +141,78 @@ export function applyTrackEq(
   }
 }
 
+
+/** Результат стерео-эффекта: PCM с физически отрендеренным хвостом. */
+export interface StereoEffectResult {
+  L: Float32Array;
+  R: Float32Array | null;
+  tailSamples: number;
+}
+
+/** Стерео ping-pong delay. mix 0..100 %, time 40..700 мс, feedback 0..80 %. */
+export function applyTrackDelay(
+  L: Float32Array, R: Float32Array | null, mix: number,
+  timeMs = 260, feedback = 30, fs = RATE, maxOutputSamples = Math.round(fs * 180),
+): StereoEffectResult {
+  const amount = Math.max(0, Math.min(100, mix)) / 100;
+  if (amount <= 0 || L.length === 0) return { L, R, tailSamples: 0 };
+  const stereo = !!R && R.length === L.length;
+  const delaySamples = Math.max(1, Math.round((Math.max(40, Math.min(700, timeMs)) * fs) / 1000));
+  const fb = Math.max(0, Math.min(80, feedback)) / 100;
+  const echoes = fb > 0.001 ? Math.min(12, Math.ceil(Math.log(0.001) / Math.log(fb))) : 1;
+  const tailSamples = Math.max(0, Math.min(Math.round(fs * 8), delaySamples * echoes, maxOutputSamples - L.length));
+  if (tailSamples <= 0) return { L, R, tailSamples: 0 };
+  const outLength = L.length + tailSamples;
+  const outL = new Float32Array(outLength), outR = stereo ? new Float32Array(outLength) : null;
+  const ringL = new Float32Array(delaySamples), ringR = stereo ? new Float32Array(delaySamples) : null;
+  for (let i = 0; i < outLength; i++) {
+    const inputL = i < L.length ? L[i] : 0;
+    const inputR = stereo && i < R!.length ? R![i] : 0;
+    const delayedL = ringL[i % delaySamples], delayedR = ringR ? ringR[i % delaySamples] : 0;
+    ringL[i % delaySamples] = inputL + (stereo ? delayedR : delayedL) * fb;
+    if (ringR) ringR[i % delaySamples] = inputR + delayedL * fb;
+    outL[i] = inputL + delayedL * amount;
+    if (outR) outR[i] = inputR + delayedR * amount;
+  }
+  return { L: outL, R: outR, tailSamples };
+}
+
+/** Schroeder-style reverb: четыре параллельные comb-линии и до 2,5 с затухающего хвоста. */
+export function applyTrackReverb(
+  L: Float32Array, R: Float32Array | null, amount: number,
+  fs = RATE, maxOutputSamples = Math.round(fs * 180),
+): StereoEffectResult {
+  const wet = Math.max(0, Math.min(100, amount)) / 100;
+  if (wet <= 0 || L.length === 0) return { L, R, tailSamples: 0 };
+  const stereo = !!R && R.length === L.length;
+  const tailSamples = Math.max(0, Math.min(Math.round(fs * 2.5), maxOutputSamples - L.length));
+  if (tailSamples <= 0) return { L, R, tailSamples: 0 };
+  const outLength = L.length + tailSamples;
+  const outL = new Float32Array(outLength), outR = stereo ? new Float32Array(outLength) : null;
+  const makeLines = (times: number[]) => times.map((ms, i) => ({
+    data: new Float32Array(Math.max(1, Math.round(ms * fs / 1000))),
+    pos: 0, feedback: [0.73, 0.70, 0.68, 0.66][i],
+  }));
+  const linesL = makeLines([29.7, 37.1, 41.1, 43.7]);
+  const linesR = stereo ? makeLines([31.1, 38.3, 42.7, 45.1]) : null;
+  const render = (input: Float32Array, output: Float32Array, lines: ReturnType<typeof makeLines>) => {
+    for (let i = 0; i < outLength; i++) {
+      const dry = i < input.length ? input[i] : 0;
+      let sum = 0;
+      for (const line of lines) {
+        const delayed = line.data[line.pos];
+        line.data[line.pos] = dry + delayed * line.feedback;
+        line.pos = (line.pos + 1) % line.data.length;
+        sum += delayed;
+      }
+      output[i] = dry + sum * 0.175 * wet;
+    }
+  };
+  render(L, outL, linesL);
+  if (outR && R && linesR) render(R, outR, linesR);
+  return { L: outL, R: outR, tailSamples };
+}
+
 // ------------------------------------------------------------------------------------------------ измерения
 
 export const toDb = (lin: number): number => (lin > 1e-12 ? 20 * Math.log10(lin) : -Infinity);

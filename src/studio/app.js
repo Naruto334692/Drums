@@ -67,7 +67,7 @@
     historyApplying=true;
     S.bpm=s.bpm;S.metro=s.metro;S.countIn=s.countIn;S.latency=s.latency;
     S.settings=Object.assign({},s.settings);S.preset=s.preset;S.nextId=s.nextId;
-    S.tracks=s.tracks.map(function(t){var c=Object.assign({},t);if(t.params)c.params=Object.assign({},t.params);if(c.L)pendingAudio[String(c.id)]=true;return c;});
+    S.tracks=s.tracks.map(function(t){var c=Object.assign({},t);if(t.params)c.params=Object.assign({},t.params);if(t.fx)c.fx=Object.assign({},t.fx);if(c.L)pendingAudio[String(c.id)]=true;return c;});
     $('bpm').value=S.bpm;$('lat').value=S.latency;
     $('metro').setAttribute('aria-pressed',String(S.metro));$('countin').setAttribute('aria-pressed',String(S.countIn));
     renderMasterControls();historyLast=historySnapshot();changed(true);historyApplying=false;
@@ -158,9 +158,19 @@
   // ---------------------------------------------------------------------------------------------- дорожки
   function genKind(t) { return t.kind === 'inst' || t.kind === 'drums' || t.kind === 'sound'; }
   function unitSec(t) { return t.unit ? t.unit.length / RATE : 0; }
+  function effectTailSec(t) {
+    var fx = t.fx || {}, tail = 0;
+    if (fx.delayMix > 0) {
+      var fb = clamp(fx.delayFeedback || 0, 0, 80) / 100;
+      var echoes = fb > 0.001 ? Math.min(12, Math.ceil(Math.log(0.001) / Math.log(fb))) : 1;
+      tail += Math.min(8, clamp(fx.delayTimeMs || 260, 40, 700) * echoes / 1000);
+    }
+    if (fx.reverb > 0) tail += 2.5;
+    return tail;
+  }
   function trackDur(t) {
-    if (genKind(t)) return Math.min(MAXSEC, unitSec(t) * t.repeats);
-    return t.L ? t.L.length / RATE : 0;
+    var base = genKind(t) ? Math.min(MAXSEC, unitSec(t) * t.repeats) : (t.L ? t.L.length / RATE : 0);
+    return Math.min(MAXSEC, base + effectTailSec(t));
   }
   function trackEnd(t) { return t.offset / 1000 + trackDur(t); }
   function projDur() {
@@ -201,7 +211,7 @@
   function addTrack(t) {
     t.id = S.nextId++;
     if (t.gainDb == null) t.gainDb = t.kind === 'voice' || t.kind === 'file' ? 0 : -3;
-    t.pan = t.pan || 0; t.mute = !!t.mute; t.solo = !!t.solo; t.offset = t.offset || 0; t.fx = Object.assign({ low:0, mid:0, high:0, comp:0 }, t.fx || {});
+    t.pan = t.pan || 0; t.mute = !!t.mute; t.solo = !!t.solo; t.offset = t.offset || 0; t.fx = Object.assign({ low:0, mid:0, high:0, comp:0, delayMix:0, delayTimeMs:260, delayFeedback:30, reverb:0 }, t.fx || {});
     S.tracks.push(t);
     return t;
   }
@@ -218,10 +228,27 @@
   // ---------------------------------------------------------------------------------------------- микс
   function srcOf(t) {
     var L, R = null, play;
-    if (genKind(t)) { L = Float32Array.from(t.unit); play = t.unit.length * t.repeats; }
-    else { L = t.clean ? E.cleanVoice(t.L) : Float32Array.from(t.L); R = t.R ? Float32Array.from(t.R) : null; play = t.L.length; }
-    if (t.fx && (t.fx.low || t.fx.mid || t.fx.high)) E.applyTrackEq(L, R, t.fx);
-    if (t.fx && t.fx.comp) E.applyTrackCompressor(L, R, t.fx.comp);
+    if (genKind(t)) {
+      var unit = t.unit || new Float32Array(0);
+      play = Math.min(MAXSEC * RATE, unit.length * t.repeats);
+      L = new Float32Array(play);
+      if (unit.length) for (var i = 0; i < play; i++) L[i] = unit[i % unit.length];
+    } else {
+      L = t.clean ? E.cleanVoice(t.L) : Float32Array.from(t.L);
+      R = t.R ? Float32Array.from(t.R) : null;
+      play = t.L.length;
+    }
+    var fx = t.fx || {};
+    if (fx.low || fx.mid || fx.high) E.applyTrackEq(L, R, fx);
+    if (fx.comp) E.applyTrackCompressor(L, R, fx.comp);
+    if (fx.delayMix > 0) {
+      var delayed = E.applyTrackDelay(L, R, fx.delayMix, fx.delayTimeMs, fx.delayFeedback, RATE, MAXSEC * RATE);
+      L = delayed.L; R = delayed.R; play = L.length;
+    }
+    if (fx.reverb > 0) {
+      var reverbed = E.applyTrackReverb(L, R, fx.reverb, RATE, MAXSEC * RATE);
+      L = reverbed.L; R = reverbed.R; play = L.length;
+    }
     return { L: L, R: R, play: play };
   }
   function rebuildMix() {
@@ -624,11 +651,15 @@
         slider('Панорама', -1, 1, 0.05, t.pan, function (v) { return Math.abs(v) < 0.03 ? 'центр' : (v < 0 ? 'Л ' : 'П ') + Math.round(Math.abs(v) * 100); }, function (v) { t.pan = v; changed(false); }),
         slider('Сдвиг', -2000, 8000, 10, t.offset, function (v) { return v + ' мс'; }, function (v) { t.offset = v; changed(false); drawLane(t, cv); }));
       var eq = h('details', { class: 'track-eq' },
-        h('summary', { text: 'Обработка дорожки · EQ и компрессор' }),
+        h('summary', { text: 'Обработка дорожки · EQ, компрессор, Delay и Reverb' }),
         slider('Низ', -12, 12, 0.5, t.fx.low, function (v) { return (v > 0 ? '+' : '') + v.toFixed(1) + ' дБ'; }, function (v) { t.fx.low = v; changed(false); }),
         slider('Середина', -12, 12, 0.5, t.fx.mid, function (v) { return (v > 0 ? '+' : '') + v.toFixed(1) + ' дБ'; }, function (v) { t.fx.mid = v; changed(false); }),
         slider('Верх', -12, 12, 0.5, t.fx.high, function (v) { return (v > 0 ? '+' : '') + v.toFixed(1) + ' дБ'; }, function (v) { t.fx.high = v; changed(false); }),
-        slider('Компрессор', 0, 100, 5, t.fx.comp, function (v) { return v === 0 ? 'выключен' : v + '%'; }, function (v) { t.fx.comp = v; changed(false); }));
+        slider('Компрессор', 0, 100, 5, t.fx.comp, function (v) { return v === 0 ? 'выключен' : v + '%'; }, function (v) { t.fx.comp = v; changed(false); }),
+        slider('Delay · уровень эха', 0, 100, 5, t.fx.delayMix, function (v) { return v + '%'; }, function (v) { t.fx.delayMix = v; changed(false); }),
+        slider('Delay · время', 40, 700, 10, t.fx.delayTimeMs, function (v) { return Math.round(v) + ' мс'; }, function (v) { t.fx.delayTimeMs = v; changed(false); }),
+        slider('Delay · обратная связь', 0, 80, 5, t.fx.delayFeedback, function (v) { return v + '%'; }, function (v) { t.fx.delayFeedback = v; changed(false); }),
+        slider('Reverb · пространство', 0, 100, 5, t.fx.reverb, function (v) { return v + '%'; }, function (v) { t.fx.reverb = v; changed(false); }));
       card.appendChild(eq);
       card.style.setProperty('--tc', k.color);
       if (genKind(t)) {
@@ -638,7 +669,7 @@
           clampRepeats(t);
           changed(true);
         });
-        card.appendChild(h('div', { class: 'row' }, h('label', { text: 'Повторов' }), rep, h('span', { class: 'muted small', text: unitSec(t).toFixed(1) + ' с каждый, всего ' + trackDur(t).toFixed(1) + ' с' })));
+        card.appendChild(h('div', { class: 'row' }, h('label', { text: 'Повторов' }), rep, h('span', { class: 'muted small', text: unitSec(t).toFixed(1) + ' с каждый, всего ' + (unitSec(t) * t.repeats).toFixed(1) + ' с' })));
       } else {
         var row = h('div', { class: 'row' });
         if (t.kind === 'voice') {
@@ -1017,7 +1048,7 @@
     await idbPut('meta', {
       v: 1, bpm: S.bpm, nextId: S.nextId, latency: S.latency, metro: S.metro, countIn: S.countIn, settings: S.settings, preset: S.preset,
       tracks: S.tracks.map(function (t) {
-        return { id: t.id, kind: t.kind, name: t.name, gainDb: t.gainDb, pan: t.pan, mute: t.mute, solo: t.solo, offset: t.offset, params: t.params || null, fx: t.fx || { low:0, mid:0, high:0 }, repeats: t.repeats || 0, clean: !!t.clean };
+        return { id: t.id, kind: t.kind, name: t.name, gainDb: t.gainDb, pan: t.pan, mute: t.mute, solo: t.solo, offset: t.offset, params: t.params || null, fx: t.fx || { low:0, mid:0, high:0, comp:0, delayMix:0, delayTimeMs:260, delayFeedback:30, reverb:0 }, repeats: t.repeats || 0, clean: !!t.clean };
       }),
     });
   }
@@ -1038,7 +1069,7 @@
     $('countin').setAttribute('aria-pressed', String(S.countIn));
     for (var i = 0; i < meta.tracks.length; i++) {
       var m = meta.tracks[i];
-      var t = { id: m.id, kind: m.kind, name: m.name, gainDb: m.gainDb, pan: m.pan, mute: m.mute, solo: m.solo, offset: m.offset, params: m.params, fx: Object.assign({ low:0, mid:0, high:0 }, m.fx || {}), repeats: m.repeats, clean: m.clean };
+      var t = { id: m.id, kind: m.kind, name: m.name, gainDb: m.gainDb, pan: m.pan, mute: m.mute, solo: m.solo, offset: m.offset, params: m.params, fx: Object.assign({ low:0, mid:0, high:0, comp:0, delayMix:0, delayTimeMs:260, delayFeedback:30, reverb:0 }, m.fx || {}), repeats: m.repeats, clean: m.clean };
       try {
         if (genKind(t)) { await tick(); renderUnit(t); t.repeats = m.repeats; clampRepeats(t); }
         else {
