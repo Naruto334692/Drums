@@ -133,15 +133,15 @@ int main() {
     const bool startedB = startPluckedString(voiceB, 110.0F, sampleRate, 0.7F, -1.0F, 42U);
     check("starts valid Karplus-Strong string", startedA && startedB);
     check("string pitch maps to sample delay", voiceA.delayLength == 436U);
+    const std::uint32_t previousDelayLength = voiceB.delayLength;
+    check("invalid retrigger preserves current voice",
+          !startPluckedString(voiceB, 5.0F, sampleRate, 0.5F, 0.0F, 1U) &&
+          voiceB.active && voiceB.delayLength == previousDelayLength);
     check("plucked string renders caller buffers", renderPluckedString(voiceA, leftA.size(), leftA.data(), rightA.data()));
     check("plucked string is isolated to selected stereo side", energy(rightA) == 0.0 && energy(leftA) > 0.01);
     check("string output remains finite", std::all_of(leftA.begin(), leftA.end(), [](float v) { return std::isfinite(v); }));
     renderPluckedString(voiceB, leftB.size(), leftB.data(), rightB.data());
     check("same seed produces repeatable pluck", leftA == leftB && rightA == rightB);
-    const std::uint32_t previousDelayLength = voiceB.delayLength;
-    check("invalid retrigger preserves current voice",
-          !startPluckedString(voiceB, 5.0F, sampleRate, 0.5F, 0.0F, 1U) &&
-          voiceB.active && voiceB.delayLength == previousDelayLength);
     check("rejects null plucked-string output", !renderPluckedString(voiceB, 16, nullptr, rightB.data()));
   }
 
