@@ -722,6 +722,40 @@ export async function master(
 
 // ------------------------------------------------------------------------------------------------ микс
 
+export interface AutomationPoint {
+  /** Абсолютное время точки на временной шкале проекта, секунды */
+  time: number;
+  /** Значение параметра: dB для gainAutomation, -1…1 для panAutomation */
+  value: number;
+}
+
+export function normalizeAutomationPoints(points: unknown, min: number, max: number): AutomationPoint[] {
+  if (!Array.isArray(points)) return [];
+  const valid = points.filter((p: any) => p && Number.isFinite(p.time) && Number.isFinite(p.value))
+    .map((p: any) => ({ time: Math.max(0, Math.min(180, p.time)), value: Math.max(min, Math.min(max, p.value)) }))
+    .sort((a: AutomationPoint, b: AutomationPoint) => a.time - b.time);
+  const out: AutomationPoint[] = [];
+  for (const p of valid) {
+    if (out.length && Math.abs(out[out.length - 1].time - p.time) < 0.001) out[out.length - 1] = p;
+    else if (out.length < 200) out.push(p);
+  }
+  return out;
+}
+
+/** Линейная интерполяция огибающей; за пределами точек удерживает крайнее значение. */
+export function evaluateAutomation(points: AutomationPoint[], time: number, fallback: number): number {
+  if (!points.length) return fallback;
+  if (time <= points[0].time) return points[0].value;
+  for (let i = 1; i < points.length; i++) {
+    if (time <= points[i].time) {
+      const a = points[i - 1], b = points[i];
+      const span = b.time - a.time;
+      return span <= 0 ? b.value : a.value + (b.value - a.value) * ((time - a.time) / span);
+    }
+  }
+  return points[points.length - 1].value;
+}
+
 export interface MixSrc {
   L: Float32Array;
   /** null — моно: канал раскладывается по панораме */
@@ -734,6 +768,20 @@ export interface MixSrc {
   offset: number;
   /** Сколько отсчётов играть; если больше длины записи, запись повторяется по кругу */
   play: number;
+  /** Точки абсолютной громкости в dBFS */
+  gainAutomation?: AutomationPoint[];
+  /** Точки панорамы от -1 (лево) до 1 (право) */
+  panAutomation?: AutomationPoint[];
+}
+
+function automationAt(points: AutomationPoint[] | undefined, time: number, fallback: number, cursor: { i: number }): number {
+  if (!points || points.length === 0) return fallback;
+  if (time <= points[0].time) { cursor.i = 0; return points[0].value; }
+  while (cursor.i + 1 < points.length && time > points[cursor.i + 1].time) cursor.i++;
+  if (cursor.i + 1 >= points.length) return points[points.length - 1].value;
+  const a = points[cursor.i], b = points[cursor.i + 1];
+  const span = b.time - a.time;
+  return span <= 0 ? b.value : a.value + (b.value - a.value) * ((time - a.time) / span);
 }
 
 export function mixdown(srcs: MixSrc[], total: number): { L: Float32Array; R: Float32Array } {
@@ -745,22 +793,22 @@ export function mixdown(srcs: MixSrc[], total: number): { L: Float32Array; R: Fl
     const start = Math.round(s.offset * RATE);
     const a = Math.max(0, -start);
     const b = Math.min(s.play, total - start);
-    if (s.R) {
-      const gl = s.gain * Math.min(1, 1 - s.pan);
-      const gr = s.gain * Math.min(1, 1 + s.pan);
-      for (let i = a; i < b; i++) {
-        const k = i < u ? i : i % u;
+    const gainCursor = { i: 0 }, panCursor = { i: 0 };
+    for (let i = a; i < b; i++) {
+      const at = (start + i) / RATE;
+      const gainDb = automationAt(s.gainAutomation, at, Number.NaN, gainCursor);
+      const gain = Number.isFinite(gainDb) ? Math.pow(10, gainDb / 20) : s.gain;
+      const pan = automationAt(s.panAutomation, at, s.pan, panCursor);
+      const k = i < u ? i : i % u;
+      if (s.R) {
+        const gl = gain * Math.min(1, 1 - pan);
+        const gr = gain * Math.min(1, 1 + pan);
         L[start + i] += s.L[k] * gl;
         R[start + i] += s.R[k] * gr;
-      }
-    } else {
-      const th = ((s.pan + 1) * Math.PI) / 4;
-      const gl = s.gain * Math.cos(th);
-      const gr = s.gain * Math.sin(th);
-      for (let i = a; i < b; i++) {
-        const v = s.L[i < u ? i : i % u];
-        L[start + i] += v * gl;
-        R[start + i] += v * gr;
+      } else {
+        const th = ((pan + 1) * Math.PI) / 4;
+        L[start + i] += s.L[k] * gain * Math.cos(th);
+        R[start + i] += s.L[k] * gain * Math.sin(th);
       }
     }
   }

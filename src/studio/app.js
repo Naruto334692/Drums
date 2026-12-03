@@ -43,11 +43,11 @@
   function historySnapshot() {
     return { bpm:S.bpm, metro:S.metro, countIn:S.countIn, latency:S.latency,
       settings:Object.assign({},S.settings), preset:S.preset, nextId:S.nextId,
-      tracks:S.tracks.map(function(t){ var c=Object.assign({},t); if(t.params)c.params=Object.assign({},t.params); if(t.fx)c.fx=Object.assign({},t.fx); return c; }) };
+      tracks:S.tracks.map(function(t){ var c=Object.assign({},t); if(t.params)c.params=Object.assign({},t.params); if(t.fx)c.fx=Object.assign({},t.fx); if(t.automation)c.automation={gain:E.normalizeAutomationPoints(t.automation.gain,-40,6),pan:E.normalizeAutomationPoints(t.automation.pan,-1,1)}; return c; }) };
   }
   function historyKey(s) {
     return JSON.stringify({bpm:s.bpm,metro:s.metro,countIn:s.countIn,latency:s.latency,settings:s.settings,preset:s.preset,
-      tracks:s.tracks.map(function(t){return {id:t.id,kind:t.kind,name:t.name,gainDb:t.gainDb,pan:t.pan,mute:t.mute,solo:t.solo,offset:t.offset,params:t.params,fx:t.fx,repeats:t.repeats,clean:t.clean};})});
+      tracks:s.tracks.map(function(t){return {id:t.id,kind:t.kind,name:t.name,gainDb:t.gainDb,pan:t.pan,mute:t.mute,solo:t.solo,offset:t.offset,params:t.params,fx:t.fx,automation:t.automation,repeats:t.repeats,clean:t.clean};})});
   }
   function historyButtons() {
     ['undo1','undo2','undo3'].forEach(function(id,i){$(id).disabled=undoStack.length<i+1;});
@@ -67,7 +67,7 @@
     historyApplying=true;
     S.bpm=s.bpm;S.metro=s.metro;S.countIn=s.countIn;S.latency=s.latency;
     S.settings=Object.assign({},s.settings);S.preset=s.preset;S.nextId=s.nextId;
-    S.tracks=s.tracks.map(function(t){var c=Object.assign({},t);if(t.params)c.params=Object.assign({},t.params);if(t.fx)c.fx=Object.assign({},t.fx);if(c.L)pendingAudio[String(c.id)]=true;return c;});
+    S.tracks=s.tracks.map(function(t){var c=Object.assign({},t);if(t.params)c.params=Object.assign({},t.params);if(t.fx)c.fx=Object.assign({},t.fx);c.automation={gain:E.normalizeAutomationPoints(t.automation&&t.automation.gain,-40,6),pan:E.normalizeAutomationPoints(t.automation&&t.automation.pan,-1,1)};if(c.L)pendingAudio[String(c.id)]=true;return c;});
     $('bpm').value=S.bpm;$('lat').value=S.latency;
     $('metro').setAttribute('aria-pressed',String(S.metro));$('countin').setAttribute('aria-pressed',String(S.countIn));
     renderMasterControls();historyLast=historySnapshot();changed(true);historyApplying=false;
@@ -212,6 +212,7 @@
     t.id = S.nextId++;
     if (t.gainDb == null) t.gainDb = t.kind === 'voice' || t.kind === 'file' ? 0 : -3;
     t.pan = t.pan || 0; t.mute = !!t.mute; t.solo = !!t.solo; t.offset = t.offset || 0; t.fx = E.normalizeTrackFx(t.fx);
+    t.automation = { gain: E.normalizeAutomationPoints(t.automation && t.automation.gain, -40, 6), pan: E.normalizeAutomationPoints(t.automation && t.automation.pan, -1, 1) };
     S.tracks.push(t);
     return t;
   }
@@ -264,7 +265,8 @@
     var anySolo = S.tracks.some(function (t) { return t.solo; });
     var srcs = S.tracks.filter(function (t) { return anySolo ? t.solo : !t.mute; }).map(function (t) {
       var s = srcOf(t);
-      return { L: s.L, R: s.R, gain: E.fromDb(t.gainDb), pan: t.pan, offset: t.offset / 1000, play: s.play };
+      return { L: s.L, R: s.R, gain: E.fromDb(t.gainDb), pan: t.pan, offset: t.offset / 1000, play: s.play,
+        gainAutomation: t.automation && t.automation.gain, panAutomation: t.automation && t.automation.pan };
     });
     var m = E.mixdown(srcs, total);
     var cut = E.guardPeaks(m.L, m.R);
@@ -682,6 +684,59 @@
       h('div', { class: 'row' }, select, apply, remove));
   }
 
+  function automationControls(t) {
+    var wrap = h('details', { class: 'track-eq' }, h('summary', { text: 'Автоматизация · громкость и панорама' }));
+    var addGain = h('button', { class: 'sm', type: 'button', text: 'Точка громкости здесь' });
+    var addPan = h('button', { class: 'sm', type: 'button', text: 'Точка панорамы здесь' });
+    var clear = h('button', { class: 'sm danger', type: 'button', text: 'Сбросить автоматизацию' });
+    function addPoint(lane, value) {
+      var time = Math.round(curPos() * 100) / 100;
+      var points = t.automation[lane];
+      if (points.length >= 200) { status('Лимит автоматизации — 200 точек на параметр.', true); return; }
+      points.push({ time: time, value: value });
+      t.automation[lane] = E.normalizeAutomationPoints(points, lane === 'gain' ? -40 : -1, lane === 'gain' ? 6 : 1);
+      changed(true);
+      status((lane === 'gain' ? 'Громкость' : 'Панорама') + ': точка добавлена на ' + time.toFixed(2) + ' с.');
+    }
+    addGain.addEventListener('click', function () { addPoint('gain', t.gainDb); });
+    addPan.addEventListener('click', function () { addPoint('pan', t.pan); });
+    clear.addEventListener('click', function () {
+      if (!t.automation.gain.length && !t.automation.pan.length) return;
+      if (!window.confirm('Удалить все точки автоматизации этой дорожки?')) return;
+      t.automation = { gain: [], pan: [] };
+      changed(true);
+    });
+    wrap.appendChild(h('p', { class: 'hint', text: 'Поставь курсор воспроизведения в нужное место и добавь точку. Между точками значения меняются плавно.' }));
+    wrap.appendChild(h('div', { class: 'row' }, addGain, addPan, clear));
+    [['gain', 'Громкость'], ['pan', 'Панорама']].forEach(function (lane) {
+      var points = t.automation[lane[0]];
+      if (!points.length) return;
+      wrap.appendChild(h('p', { class: 'small muted', text: lane[1] + ' · ' + points.length + ' точек' }));
+      points.forEach(function (point, index) {
+        var time = h('input', { type: 'number', min: 0, max: 180, step: 0.01, value: point.time.toFixed(2), style: 'width:82px', 'aria-label': lane[1] + ', время точки' });
+        var value = h('input', { type: 'number', min: lane[0] === 'gain' ? -40 : -1, max: lane[0] === 'gain' ? 6 : 1, step: lane[0] === 'gain' ? 0.5 : 0.05, value: point.value, style: 'width:76px', 'aria-label': lane[1] + ', значение точки' });
+        var remove = h('button', { class: 'sm danger', type: 'button', text: '✕', 'aria-label': 'Удалить точку ' + (index + 1) });
+        function update() {
+          point.time = clamp(parseFloat(time.value) || 0, 0, 180);
+          point.value = clamp(parseFloat(value.value) || 0, lane[0] === 'gain' ? -40 : -1, lane[0] === 'gain' ? 6 : 1);
+          t.automation[lane[0]] = E.normalizeAutomationPoints(points, lane[0] === 'gain' ? -40 : -1, lane[0] === 'gain' ? 6 : 1);
+          changed(true);
+        }
+        time.addEventListener('change', update);
+        value.addEventListener('change', update);
+        remove.addEventListener('click', function () {
+          t.automation[lane[0]] = points.filter(function (_, i) { return i !== index; });
+          changed(true);
+        });
+        wrap.appendChild(h('div', { class: 'row' },
+          h('span', { class: 'small', text: lane[1] + ' · ' + (index + 1) }),
+          h('label', { class: 'small', text: 'сек.' }), time,
+          h('label', { class: 'small', text: lane[0] === 'gain' ? 'дБ' : 'L/R' }), value, remove));
+      });
+    });
+    return wrap;
+  }
+
   function renderTracks() {
     var box = $('tracks');
     box.textContent = '';
@@ -718,6 +773,7 @@
         slider('Delay · обратная связь', 0, 80, 5, t.fx.delayFeedback, function (v) { return v + '%'; }, function (v) { t.fx.delayFeedback = v; changed(false); }),
         slider('Reverb · пространство', 0, 100, 5, t.fx.reverb, function (v) { return v + '%'; }, function (v) { t.fx.reverb = v; changed(false); }));
       card.appendChild(eq);
+      card.appendChild(automationControls(t));
       card.appendChild(fxPresetControls(t));
       card.style.setProperty('--tc', k.color);
       if (genKind(t)) {
@@ -1106,7 +1162,7 @@
     await idbPut('meta', {
       v: 1, bpm: S.bpm, nextId: S.nextId, latency: S.latency, metro: S.metro, countIn: S.countIn, settings: S.settings, preset: S.preset,
       tracks: S.tracks.map(function (t) {
-        return { id: t.id, kind: t.kind, name: t.name, gainDb: t.gainDb, pan: t.pan, mute: t.mute, solo: t.solo, offset: t.offset, params: t.params || null, fx: t.fx || { low:0, mid:0, high:0, comp:0, delayMix:0, delayTimeMs:260, delayFeedback:30, reverb:0 }, repeats: t.repeats || 0, clean: !!t.clean };
+        return { id: t.id, kind: t.kind, name: t.name, gainDb: t.gainDb, pan: t.pan, mute: t.mute, solo: t.solo, offset: t.offset, params: t.params || null, fx: t.fx || { low:0, mid:0, high:0, comp:0, delayMix:0, delayTimeMs:260, delayFeedback:30, reverb:0 }, automation: { gain: E.normalizeAutomationPoints(t.automation && t.automation.gain, -40, 6), pan: E.normalizeAutomationPoints(t.automation && t.automation.pan, -1, 1) }, repeats: t.repeats || 0, clean: !!t.clean };
       }),
     });
   }
@@ -1127,7 +1183,7 @@
     $('countin').setAttribute('aria-pressed', String(S.countIn));
     for (var i = 0; i < meta.tracks.length; i++) {
       var m = meta.tracks[i];
-      var t = { id: m.id, kind: m.kind, name: m.name, gainDb: m.gainDb, pan: m.pan, mute: m.mute, solo: m.solo, offset: m.offset, params: m.params, fx: E.normalizeTrackFx(m.fx), repeats: m.repeats, clean: m.clean };
+      var t = { id: m.id, kind: m.kind, name: m.name, gainDb: m.gainDb, pan: m.pan, mute: m.mute, solo: m.solo, offset: m.offset, params: m.params, fx: E.normalizeTrackFx(m.fx), automation: { gain: E.normalizeAutomationPoints(m.automation && m.automation.gain, -40, 6), pan: E.normalizeAutomationPoints(m.automation && m.automation.pan, -1, 1) }, repeats: m.repeats, clean: m.clean };
       try {
         if (genKind(t)) { await tick(); renderUnit(t); t.repeats = m.repeats; clampRepeats(t); }
         else {

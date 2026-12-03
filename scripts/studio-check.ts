@@ -1,7 +1,7 @@
 // Проверка студии: громкость (LUFS), истинный пик, лимитер, мастеринг, микс, чистка голоса, WAV, звуки.
 // Сборка и запуск: npx esbuild scripts/studio-check.ts --bundle --platform=node --format=cjs --outfile=/tmp/studio-check.js && node /tmp/studio-check.js
 import {
-  RATE, loudness, truePeak, samplePeak, toDb, fromDb, limit, compress, master, MASTER_PRESETS, mixdown, guardPeaks, noiseGateStereo, applyTrackEq, applyTrackCompressor, applyTrackDelay, applyTrackReverb, normalizeTrackFx, copyTrackFx, DEFAULT_TRACK_FX,
+  RATE, loudness, truePeak, samplePeak, toDb, fromDb, limit, compress, master, MASTER_PRESETS, mixdown, guardPeaks, noiseGateStereo, applyTrackEq, applyTrackCompressor, applyTrackDelay, applyTrackReverb, normalizeTrackFx, copyTrackFx, DEFAULT_TRACK_FX, normalizeAutomationPoints, evaluateAutomation,
   fitTo, cleanVoice, encodeWav16, peaksOf, measure,
 } from '../src/studio/dsp';
 import { GROOVES, SOUNDS, renderGroove, renderInstrument, renderSound, pieceInfo, INSTRUMENTS } from '../src/studio/gen';
@@ -163,6 +163,21 @@ async function main() {
     const hot = { L: new Float32Array(10).fill(2), R: new Float32Array(10).fill(1) };
     const red = guardPeaks(hot.L, hot.R);
     ok('Защита от перегруза опускает уровень', near(samplePeak([hot.L, hot.R]), 0.98, 1e-6) && near(red, 6.2, 0.1), red.toFixed(2));
+  }
+
+  // 7.1 Автоматизация громкости и панорамы
+  {
+    const points = normalizeAutomationPoints([{ time: 2, value: -6 }, { time: 0, value: 0 }, { time: 1, value: -12 }, { time: 1, value: -9 }, { time: -1, value: 99 }, { time: 3, value: Number.NaN }], -40, 6);
+    ok('Автоматизация: сортировка, ограничение и удаление некорректных точек', points.length === 3 && points[0].time === 0 && points[0].value === 6 && points[1].value === -9 && points[2].time === 2);
+    ok('Автоматизация: интерполяция между точками', near(evaluateAutomation(points, 1, 0), -9, 1e-6) && near(evaluateAutomation(points, 1.5, 0), -7.5, 1e-6));
+    ok('Автоматизация: удержание крайних значений', evaluateAutomation(points, 0, 5) === 6 && evaluateAutomation(points, 9, 5) === -6);
+    const tone = new Float32Array(10).fill(1);
+    const auto = mixdown([{ L: tone, R: null, gain: 1, pan: 0, offset: 0, play: 10,
+      gainAutomation: [{ time: 0, value: 0 }, { time: 9 / RATE, value: -20 }],
+      panAutomation: [{ time: 0, value: -1 }, { time: 9 / RATE, value: 1 }] }], 10);
+    ok('Mixdown: автоматизация плавно меняет громкость', auto.L[0] > auto.L[9] && auto.R[0] < auto.R[9]);
+    const oldProject = mixdown([{ L: tone, R: null, gain: 0.5, pan: 0, offset: 0, play: 10 }], 10);
+    ok('Mixdown: дорожки без автоматизации сохраняют прежнее поведение', near(oldProject.L[0], Math.SQRT1_2 * 0.5, 1e-6));
   }
 
   // 7a. Эквалайзер отдельной дорожки
