@@ -1,0 +1,172 @@
+#include "music_master/realtime_engine.hpp"
+
+#include <algorithm>
+#include <cmath>
+
+namespace music_master::audio {
+namespace {
+
+constexpr float kMinSampleRate = 8000.0F;
+constexpr float kMaxSampleRate = 192000.0F;
+constexpr float kMaxGain = 2.0F;
+
+bool validSampleRate(float sampleRate) noexcept {
+  return std::isfinite(sampleRate) &&
+      sampleRate >= kMinSampleRate &&
+      sampleRate <= kMaxSampleRate;
+}
+
+bool validPluck(
+    float frequencyHz,
+    float sampleRate,
+    float gain,
+    float pan) noexcept {
+  if (!std::isfinite(frequencyHz) || !std::isfinite(gain) || !std::isfinite(pan) ||
+      frequencyHz < 20.0F || frequencyHz > 2000.0F ||
+      frequencyHz >= sampleRate * 0.5F ||
+      gain < 0.0F || gain > kMaxGain ||
+      pan < -1.0F || pan > 1.0F) {
+    return false;
+  }
+
+  const auto delayLength = static_cast<std::uint32_t>(
+      std::lround(static_cast<double>(sampleRate) / frequencyHz));
+  return delayLength >= 2U &&
+      delayLength <= PluckedStringVoice::kMaxDelayFrames;
+}
+
+}  // namespace
+
+RealtimePluckedStringEngine::RealtimePluckedStringEngine(
+    float sampleRate,
+    std::uint64_t startFrame) noexcept
+    : valid_(validSampleRate(sampleRate)),
+      sampleRate_(sampleRate),
+      nextFrame_(startFrame),
+      publishedFrame_(startFrame) {}
+
+bool RealtimePluckedStringEngine::schedulePluck(
+    std::uint64_t startFrame,
+    float frequencyHz,
+    float gain,
+    float pan,
+    std::uint32_t seed) noexcept {
+  if (!valid_ || !validPluck(frequencyHz, sampleRate_, gain, pan)) {
+    return false;
+  }
+  if (hasScheduledFrame_ && startFrame < lastScheduledFrame_) {
+    return false;
+  }
+
+  const std::uint64_t write = writeIndex_.load(std::memory_order_relaxed);
+  const std::uint64_t read = readIndex_.load(std::memory_order_acquire);
+  if (write - read >= kCommandCapacity) {
+    return false;
+  }
+
+  commands_[write % kCommandCapacity] =
+      PluckCommand{startFrame, frequencyHz, gain, pan, seed};
+  lastScheduledFrame_ = startFrame;
+  hasScheduledFrame_ = true;
+  writeIndex_.store(write + 1U, std::memory_order_release);
+  return true;
+}
+
+bool RealtimePluckedStringEngine::renderBlock(
+    std::size_t frameCount,
+    float* outputLeft,
+    float* outputRight,
+    RealtimeEngineStats* stats) noexcept {
+  if (stats != nullptr) {
+    *stats = {};
+  }
+  if (!valid_ || outputLeft == nullptr || outputRight == nullptr) {
+    return false;
+  }
+  if (frameCount > 0 &&
+      frameCount > UINT64_MAX - nextFrame_) {
+    return false;
+  }
+
+  if (frameCount == 0) {
+    if (stats != nullptr) {
+      for (const PluckedStringVoice& voice : voices_.voices) {
+        if (voice.active) {
+          ++stats->activeVoices;
+        }
+      }
+    }
+    return true;
+  }
+
+  std::fill_n(outputLeft, frameCount, 0.0F);
+  std::fill_n(outputRight, frameCount, 0.0F);
+
+  const std::uint64_t blockStart = nextFrame_;
+  const std::uint64_t blockEnd = blockStart + frameCount;
+  const std::uint64_t availableWrite = writeIndex_.load(std::memory_order_acquire);
+  std::uint64_t read = readIndex_.load(std::memory_order_relaxed);
+  std::size_t renderedUntil = 0;
+
+  while (read < availableWrite) {
+    const PluckCommand command = commands_[read % kCommandCapacity];
+    // An event on the right edge belongs to the following block.
+    if (command.startFrame >= blockEnd) {
+      break;
+    }
+
+    const std::uint64_t effectiveFrame =
+        command.startFrame < blockStart ? blockStart : command.startFrame;
+    const std::size_t commandOffset =
+        static_cast<std::size_t>(effectiveFrame - blockStart);
+
+    if (commandOffset > renderedUntil) {
+      const std::size_t segmentFrames = commandOffset - renderedUntil;
+      if (!renderPluckedStringBank(
+              voices_, segmentFrames,
+              outputLeft + renderedUntil, outputRight + renderedUntil)) {
+        return false;
+      }
+      renderedUntil = commandOffset;
+    }
+
+    if (triggerPluckedString(
+            voices_, command.frequencyHz, sampleRate_,
+            command.gain, command.pan, command.seed)) {
+      if (stats != nullptr) {
+        ++stats->commandsStarted;
+      }
+    } else if (stats != nullptr) {
+      ++stats->commandsRejected;
+    }
+    ++read;
+  }
+
+  if (renderedUntil < frameCount) {
+    const std::size_t remainingFrames = frameCount - renderedUntil;
+    if (!renderPluckedStringBank(
+            voices_, remainingFrames,
+            outputLeft + renderedUntil, outputRight + renderedUntil)) {
+      return false;
+    }
+  }
+
+  readIndex_.store(read, std::memory_order_release);
+  nextFrame_ = blockEnd;
+  publishedFrame_.store(nextFrame_, std::memory_order_release);
+
+  if (stats != nullptr) {
+    for (const PluckedStringVoice& voice : voices_.voices) {
+      if (voice.active) {
+        ++stats->activeVoices;
+      }
+    }
+  }
+  return true;
+}
+
+std::uint64_t RealtimePluckedStringEngine::currentFrame() const noexcept {
+  return publishedFrame_.load(std::memory_order_acquire);
+}
+
+}  // namespace music_master::audio

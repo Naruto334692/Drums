@@ -13,10 +13,15 @@ A platform-independent C++17 audio-rendering core. It is built and tested separa
 - A deterministic Karplus–Strong plucked-string model with fixed delay-line storage.
 - A fixed-capacity 16-voice plucked-string bank with deterministic oldest-voice stealing.
 - Automatic voice retirement after the complete delay line remains below the silence threshold.
+- A sample-frame realtime engine with a bounded 64-command SPSC queue.
+- Exact block-boundary scheduling; commands submitted during a callback are deferred to the next callback.
+- Explicit single-producer/single-consumer threading contract and bounded queue overflow behavior.
+
+The realtime engine does not create an operating-system audio stream. It provides the allocation-free C++ block renderer that a future Oboe (Android) or AudioUnit (iOS) callback can call directly.
 
 The string model is foundational and is not yet a production guitar/bass preset. Pickup/body modelling, string coupling, velocity layers, per-string controls and native device output remain future work.
 
-**Playback integration status:** this library is not yet connected to app playback. The app still uses its existing TypeScript renderer and Expo audio path. The next integration stage is a React Native 0.88 Turbo Native Module plus Android/iOS low-latency audio backends. The existing renderer remains the fallback until device-level tests pass.
+**Playback integration status:** this library is not yet connected to app playback. The app still uses its existing TypeScript renderer and Expo audio path. The next integration stage is the React Native 0.88 Turbo Native Module plus Android/iOS low-latency audio backends. The existing renderer remains the fallback until device-level tests pass.
 
 ## Build and test
 
@@ -33,5 +38,8 @@ ctest --test-dir build/native-audio-core --output-on-failure
 - `renderPluckedString(...)` adds one voice to caller-owned stereo buffers.
 - `triggerPluckedString(...)` claims a free voice in the fixed bank, or steals the oldest voice when all 16 slots are active.
 - `renderPluckedStringBank(...)` adds every active voice to caller-owned stereo buffers and optionally reports voice counts.
+- `RealtimePluckedStringEngine::schedulePluck(...)` queues a sample-frame-timed command from the single control producer.
+- `RealtimePluckedStringEngine::renderBlock(...)` consumes queued commands and mixes the next stereo block on the audio thread.
+- `RealtimePluckedStringEngine::currentFrame()` exposes the last completed audio block boundary atomically.
 
-All plucked-string render functions are allocation-free. They add to existing buffers and do not clear them.
+The realtime render path uses fixed storage, an SPSC atomic command queue and caller-owned output buffers. It does not allocate memory, acquire mutexes, log, or call JavaScript from the audio thread.

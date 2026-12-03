@@ -1,0 +1,142 @@
+#include "music_master/realtime_engine.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <iostream>
+#include <string>
+#include <vector>
+
+using music_master::audio::RealtimeEngineStats;
+using music_master::audio::RealtimePluckedStringEngine;
+
+namespace {
+int failures = 0;
+
+void check(const std::string& name, bool condition) {
+  std::cout << (condition ? "OK   " : "FAIL ") << name << '\n';
+  if (!condition) {
+    ++failures;
+  }
+}
+
+double energy(const std::vector<float>& values, std::size_t begin, std::size_t end) {
+  double result = 0.0;
+  for (std::size_t i = begin; i < end; ++i) {
+    result += static_cast<double>(values[i]) * values[i];
+  }
+  return result;
+}
+
+bool allZero(const std::vector<float>& values, std::size_t begin, std::size_t end) {
+  return std::all_of(
+      values.begin() + static_cast<std::ptrdiff_t>(begin),
+      values.begin() + static_cast<std::ptrdiff_t>(end),
+      [](float value) { return value == 0.0F; });
+}
+}  // namespace
+
+int main() {
+  constexpr float sampleRate = 48000.0F;
+
+  // Commands are rendered at exact sample-frame positions with stereo pan.
+  {
+    RealtimePluckedStringEngine engine(sampleRate);
+    std::vector<float> left(256, 1.0F);
+    std::vector<float> right(256, 1.0F);
+    RealtimeEngineStats stats{};
+
+    check("accepts valid sample-frame pluck", engine.schedulePluck(64, 220.0F, 0.5F, -1.0F, 123U));
+    check("renders scheduled block", engine.renderBlock(left.size(), left.data(), right.data(), &stats));
+    check("silence is preserved before trigger frame", allZero(left, 0, 64) && allZero(right, 0, 64));
+    check("pluck begins at requested frame", energy(left, 64, left.size()) > 0.001);
+    check("hard-left pluck isolates right channel", energy(right, 0, right.size()) == 0.0);
+    check("reports started command and active voice", stats.commandsStarted == 1U && stats.activeVoices == 1U);
+    check("publishes completed block frame", engine.currentFrame() == 256U);
+  }
+
+  // Splitting the device callback into blocks must not alter generated samples.
+  {
+    RealtimePluckedStringEngine whole(sampleRate);
+    RealtimePluckedStringEngine split(sampleRate);
+    constexpr std::size_t totalFrames = 1024;
+    std::vector<float> wholeLeft(totalFrames), wholeRight(totalFrames);
+    std::vector<float> splitLeft(totalFrames), splitRight(totalFrames);
+
+    check("queues identical pluck for block comparison",
+          whole.schedulePluck(37, 329.63F, 0.35F, 0.2F, 77U) &&
+          split.schedulePluck(37, 329.63F, 0.35F, 0.2F, 77U));
+    check("renders one large block", whole.renderBlock(totalFrames, wholeLeft.data(), wholeRight.data()));
+
+    bool splitOk = true;
+    for (std::size_t offset = 0; offset < totalFrames; offset += 64U) {
+      const std::size_t count = std::min<std::size_t>(64U, totalFrames - offset);
+      splitOk = split.renderBlock(
+          count, splitLeft.data() + offset, splitRight.data() + offset) && splitOk;
+    }
+    check("renders 64-frame device callback blocks", splitOk);
+
+    double maxError = 0.0;
+    for (std::size_t i = 0; i < totalFrames; ++i) {
+      maxError = std::max(maxError,
+          std::abs(static_cast<double>(wholeLeft[i] - splitLeft[i])));
+      maxError = std::max(maxError,
+          std::abs(static_cast<double>(wholeRight[i] - splitRight[i])));
+    }
+    check("output is identical across callback block sizes", maxError < 1.0e-7);
+  }
+
+  // A command on a block boundary must not be pulled into the previous block.
+  {
+    RealtimePluckedStringEngine engine(sampleRate);
+    std::vector<float> firstLeft(128), firstRight(128);
+    std::vector<float> secondLeft(64), secondRight(64);
+    RealtimeEngineStats firstStats{};
+
+    check("queues command on next-block boundary", engine.schedulePluck(128, 440.0F, 0.4F, 0.0F, 5U));
+    check("renders block preceding boundary", engine.renderBlock(128, firstLeft.data(), firstRight.data(), &firstStats));
+    check("boundary command remains queued", firstStats.commandsStarted == 0U && allZero(firstLeft, 0, 128));
+    check("renders block beginning at event frame", engine.renderBlock(64, secondLeft.data(), secondRight.data()));
+    check("boundary event starts in following block", energy(secondLeft, 0, secondLeft.size()) > 0.001);
+  }
+
+  // The queue is bounded and enforces the single-producer ordering contract.
+  {
+    RealtimePluckedStringEngine engine(sampleRate);
+    check("rejects out-of-order scheduling setup", engine.schedulePluck(100, 220.0F));
+    check("rejects decreasing event frame", !engine.schedulePluck(99, 330.0F));
+    check("rejects invalid low frequency", !engine.schedulePluck(101, 5.0F));
+    check("rejects invalid pan", !engine.schedulePluck(101, 330.0F, 0.2F, 1.5F));
+
+    RealtimePluckedStringEngine full(sampleRate);
+    bool filled = true;
+    for (std::size_t i = 0; i < RealtimePluckedStringEngine::kCommandCapacity; ++i) {
+      filled = full.schedulePluck(0, 220.0F + static_cast<float>(i), 0.1F, 0.0F,
+                                  static_cast<std::uint32_t>(i + 1U)) && filled;
+    }
+    check("fills fixed 64-command queue", filled);
+    check("rejects overflow instead of allocating", !full.schedulePluck(0, 440.0F));
+    std::vector<float> left(128), right(128);
+    RealtimeEngineStats stats{};
+    check("consumes queued commands", full.renderBlock(left.size(), left.data(), right.data(), &stats));
+    check("starts queued commands and caps active voices",
+          stats.commandsStarted == RealtimePluckedStringEngine::kCommandCapacity &&
+          stats.activeVoices == 16U);
+    check("queue accepts new commands after consumption", full.schedulePluck(128, 660.0F));
+  }
+
+  // Invalid engine configuration and buffer arguments fail explicitly.
+  {
+    RealtimePluckedStringEngine invalid(100.0F);
+    std::vector<float> left(16), right(16);
+    check("rejects invalid sample-rate engine", !invalid.isValid());
+    check("invalid engine cannot queue commands", !invalid.schedulePluck(0, 440.0F));
+    check("invalid engine cannot render", !invalid.renderBlock(16, left.data(), right.data()));
+    RealtimePluckedStringEngine valid(sampleRate);
+    check("rejects null left buffer", !valid.renderBlock(16, nullptr, right.data()));
+  }
+
+  std::cout << (failures == 0 ? "All real-time engine checks passed.\n" :
+      "Real-time engine checks failed: " + std::to_string(failures) + "\n");
+  return failures == 0 ? 0 : 1;
+}
