@@ -1,7 +1,7 @@
 // Проверка студии: громкость (LUFS), истинный пик, лимитер, мастеринг, микс, чистка голоса, WAV, звуки.
 // Сборка и запуск: npx esbuild scripts/studio-check.ts --bundle --platform=node --format=cjs --outfile=/tmp/studio-check.js && node /tmp/studio-check.js
 import {
-  RATE, loudness, truePeak, samplePeak, toDb, fromDb, limit, compress, master, MASTER_PRESETS, mixdown, guardPeaks, noiseGateStereo, applyTrackEq,
+  RATE, loudness, truePeak, samplePeak, toDb, fromDb, limit, compress, master, MASTER_PRESETS, mixdown, guardPeaks, noiseGateStereo, applyTrackEq, applyTrackCompressor,
   fitTo, cleanVoice, encodeWav16, peaksOf, measure,
 } from '../src/studio/dsp';
 import { GROOVES, SOUNDS, renderGroove, renderInstrument, renderSound, pieceInfo, INSTRUMENTS } from '../src/studio/gen';
@@ -160,6 +160,20 @@ async function main() {
     const flat = sine(440, 0.2, 1), flatCopy = Float32Array.from(flat);
     applyTrackEq(flat, null, { low: 0, mid: 0, high: 0 });
     ok('EQ дорожки: нулевые настройки отключают обработку', flat.every((v, i) => v === flatCopy[i]));
+  }
+
+  // 7b. Компрессор отдельной дорожки
+  {
+    const loud = sine(440, 0.9, 1);
+    const loudR = Float32Array.from(loud);
+    const before = Math.max(...loud.slice(0, 1000).map(Math.abs));
+    const reduction = applyTrackCompressor(loud, loudR, 100);
+    const after = Math.max(...loud.slice(0, 1000).map(Math.abs));
+    ok('Компрессор дорожки: уменьшает пики громкого сигнала', after < before * 0.8);
+    ok('Компрессор дорожки: возвращает величину gain reduction', reduction < 0);
+    ok('Компрессор дорожки: стереоканалы сохраняют связанное усиление', near(loud[500], loudR[500], 1e-6));
+    const bypass = sine(440, 0.2, 0.2), copy = Float32Array.from(bypass);
+    ok('Компрессор дорожки: 0% отключает обработку', applyTrackCompressor(bypass, null, 0) === 0 && bypass.every((v, i) => v === copy[i]));
   }
 
   // 8. Чистка голоса: шум в паузах падает, речь остаётся
