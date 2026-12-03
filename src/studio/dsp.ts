@@ -366,6 +366,8 @@ export interface MasterSettings {
   comp: number;
   /** Ширина стерео, % (100 — как есть, 0 — моно) */
   width: number;
+  /** Мягкое адаптивное шумоподавление пауз, 0…100 %; 0 — выключено */
+  noiseGate: number;
 }
 
 export interface MasterPreset {
@@ -376,10 +378,10 @@ export interface MasterPreset {
 }
 
 export const MASTER_PRESETS: MasterPreset[] = [
-  { id: 'std', name: 'Стандарт', hint: 'Громкость как у стриминговых сервисов', s: { lufs: -14, ceiling: -1, hp: 30, low: 0, mid: 0, high: 0, comp: 30, width: 100 } },
-  { id: 'voice', name: 'Голос', hint: 'Подкаст и вокал: разборчиво и ровно', s: { lufs: -16, ceiling: -1, hp: 80, low: -1, mid: 2, high: 1.5, comp: 55, width: 100 } },
-  { id: 'warm', name: 'Тёплый', hint: 'Плотный низ, мягкий верх', s: { lufs: -14, ceiling: -1, hp: 30, low: 2, mid: -0.5, high: 1, comp: 35, width: 110 } },
-  { id: 'loud', name: 'Громко', hint: 'Максимум плотности, заметное сжатие', s: { lufs: -9, ceiling: -0.5, hp: 35, low: 1.5, mid: 1, high: 3, comp: 60, width: 120 } },
+  { id: 'std', name: 'Стандарт', hint: 'Громкость как у стриминговых сервисов', s: { lufs: -14, ceiling: -1, hp: 30, low: 0, mid: 0, high: 0, comp: 30, width: 100, noiseGate: 0 } },
+  { id: 'voice', name: 'Голос', hint: 'Подкаст и вокал: разборчиво и ровно', s: { lufs: -16, ceiling: -1, hp: 80, low: -1, mid: 2, high: 1.5, comp: 55, width: 100, noiseGate: 0 } },
+  { id: 'warm', name: 'Тёплый', hint: 'Плотный низ, мягкий верх', s: { lufs: -14, ceiling: -1, hp: 30, low: 2, mid: -0.5, high: 1, comp: 35, width: 110, noiseGate: 0 } },
+  { id: 'loud', name: 'Громко', hint: 'Максимум плотности, заметное сжатие', s: { lufs: -9, ceiling: -0.5, hp: 35, low: 1.5, mid: 1, high: 3, comp: 60, width: 120, noiseGate: 0 } },
   { id: 'soft', name: 'Мягко', hint: 'Акустика и спокойная музыка', s: { lufs: -16, ceiling: -1, hp: 30, low: 1, mid: 0, high: 0.5, comp: 15, width: 100 } },
 ];
 
@@ -407,6 +409,43 @@ export interface MasterResult {
 const tick = () => new Promise<void>((r) => setTimeout(r, 0));
 
 /**
+ * Мягкий адаптивный гейт для стереомикса. Считает общий уровень каналов в окнах 20 мс,
+ * оценивает нижний шумовой фон и плавно ослабляет только участки ниже порога.
+ * Это не спектральное удаление шума: для него потребуется FFT-профиль/спектральный процессор.
+ */
+export function noiseGateStereo(L: Float32Array, R: Float32Array, amount: number, fs = RATE): number {
+  const strength = Math.max(0, Math.min(100, amount)) / 100;
+  if (strength <= 0 || L.length === 0 || R.length !== L.length) return 0;
+  const frame = Math.max(1, Math.round(fs * 0.02));
+  const count = Math.ceil(L.length / frame);
+  const levels = new Float32Array(count);
+  for (let f = 0; f < count; f++) {
+    const end = Math.min(L.length, (f + 1) * frame);
+    let sum = 0;
+    for (let i = f * frame; i < end; i++) sum += (L[i] * L[i] + R[i] * R[i]) * 0.5;
+    levels[f] = Math.sqrt(sum / Math.max(1, end - f * frame));
+  }
+  const sorted = Float32Array.from(levels).sort();
+  const floor = sorted[Math.min(count - 1, Math.floor(count * 0.12))];
+  const threshold = Math.max(0.001, floor * (2 + strength * 2));
+  const minGain = 1 - strength * 0.88;
+  const attack = 1 - Math.exp(-1 / (fs * 0.012));
+  const release = 1 - Math.exp(-1 / (fs * 0.12));
+  let gain = 1;
+  let maxReduction = 0;
+  for (let i = 0; i < L.length; i++) {
+    const f = Math.min(count - 1, Math.floor(i / frame));
+    const level = Math.max(levels[f], levels[Math.max(0, f - 1)], levels[Math.min(count - 1, f + 1)]);
+    const target = level >= threshold ? 1 : minGain + (1 - minGain) * Math.pow(level / threshold, 2);
+    gain += (target - gain) * (target > gain ? attack : release);
+    L[i] *= gain;
+    R[i] *= gain;
+    maxReduction = Math.max(maxReduction, -toDb(gain));
+  }
+  return maxReduction;
+}
+
+/**
  * Мастеринг: срез низких → тембр → ширина → сжатие → подгонка громкости с лимитером → проверка истинного пика.
  * Входные массивы не меняются. Между этапами отдаёт управление странице (onStage вызывается перед каждым этапом).
  */
@@ -429,6 +468,11 @@ export async function master(
   if (!Number.isFinite(before.lufs)) {
     notes.push('Звук слишком тихий или пустой: громкость не изменена.');
     return { L, R, report: { before, after: before, gainDb: 0, limiterDb: 0, compDb: 0, reached: false, notes } };
+  }
+
+  if ((s.noiseGate || 0) > 0) {
+    await stage('Адаптивное шумоподавление пауз', 0.12);
+    noiseGateStereo(L, R, s.noiseGate, fs);
   }
 
   await stage('Фильтры и тембр', 0.2);
