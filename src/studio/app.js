@@ -1161,7 +1161,7 @@
     { k: 'noiseGate', label: 'Шумоподавление пауз', min: 0, max: 100, step: 5, f: function (v) { return Math.round(v) + ' %'; } },
   ];
   function renderMasterControls() {
-    if (!Number.isFinite(S.settings.noiseGate)) S.settings.noiseGate = 0;
+    S.settings = E.normalizeMasterSettings(S.settings);
     var pr = $('presets');
     pr.textContent = '';
     E.MASTER_PRESETS.forEach(function (p) {
@@ -1346,7 +1346,7 @@
     S.latencySet = true;
     S.metro = meta.metro !== false;
     S.countIn = meta.countIn !== false;
-    if (meta.settings) S.settings = Object.assign({}, S.settings, meta.settings);
+    if (meta.settings) S.settings = E.normalizeMasterSettings(Object.assign({}, S.settings, meta.settings));
     S.preset = meta.preset == null ? 'std' : meta.preset;
     $('bpm').value = S.bpm;
     $('lat').value = S.latency;

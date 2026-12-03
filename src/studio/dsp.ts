@@ -613,6 +613,38 @@ export interface MasterSettings {
   noiseGate: number;
 }
 
+export const DEFAULT_MASTER_SETTINGS: Readonly<MasterSettings> = Object.freeze({
+  lufs: -14,
+  ceiling: -1,
+  hp: 30,
+  low: 0,
+  mid: 0,
+  high: 0,
+  comp: 30,
+  width: 100,
+  noiseGate: 0,
+});
+
+/** Безопасная нормализация настроек мастеринга из интерфейса и сохранённых проектов. */
+export function normalizeMasterSettings(input?: Partial<MasterSettings> | null): MasterSettings {
+  const source = input && typeof input === 'object' ? input : {};
+  const bounded = (raw: unknown, fallback: number, min: number, max: number): number => {
+    const value = typeof raw === 'number' && Number.isFinite(raw) ? raw : fallback;
+    return Math.max(min, Math.min(max, value));
+  };
+  return {
+    lufs: bounded(source.lufs, DEFAULT_MASTER_SETTINGS.lufs, -23, -8),
+    ceiling: bounded(source.ceiling, DEFAULT_MASTER_SETTINGS.ceiling, -3, -0.1),
+    hp: bounded(source.hp, DEFAULT_MASTER_SETTINGS.hp, 0, 120),
+    low: bounded(source.low, DEFAULT_MASTER_SETTINGS.low, -6, 6),
+    mid: bounded(source.mid, DEFAULT_MASTER_SETTINGS.mid, -6, 6),
+    high: bounded(source.high, DEFAULT_MASTER_SETTINGS.high, -6, 6),
+    comp: bounded(source.comp, DEFAULT_MASTER_SETTINGS.comp, 0, 100),
+    width: bounded(source.width, DEFAULT_MASTER_SETTINGS.width, 0, 200),
+    noiseGate: bounded(source.noiseGate, DEFAULT_MASTER_SETTINGS.noiseGate, 0, 100),
+  };
+}
+
 export interface MasterPreset {
   id: string;
   name: string;
@@ -699,6 +731,7 @@ export async function master(
   onStage?: (name: string, k: number) => void,
   fs = RATE,
 ): Promise<MasterResult> {
+  const settings = normalizeMasterSettings(s);
   const stage = async (name: string, k: number) => {
     onStage?.(name, k);
     await tick();
@@ -713,25 +746,25 @@ export async function master(
     return { L, R, report: { before, after: before, gainDb: 0, limiterDb: 0, compDb: 0, reached: false, notes } };
   }
 
-  if ((s.noiseGate || 0) > 0) {
+  if ((settings.noiseGate || 0) > 0) {
     await stage('Адаптивное шумоподавление пауз', 0.12);
-    noiseGateStereo(L, R, s.noiseGate, fs);
+    noiseGateStereo(L, R, settings.noiseGate, fs);
   }
 
   await stage('Фильтры и тембр', 0.2);
   const chain: Bq[] = [];
-  if (s.hp > 0) chain.push(highpass(s.hp, Math.SQRT1_2, fs));
-  if (Math.abs(s.low) >= 0.05) chain.push(lowShelf(100, s.low, Math.SQRT1_2, fs));
-  if (Math.abs(s.mid) >= 0.05) chain.push(peaking(2500, s.mid, 0.8, fs));
-  if (Math.abs(s.high) >= 0.05) chain.push(highShelf(8000, s.high, Math.SQRT1_2, fs));
+  if (settings.hp > 0) chain.push(highpass(settings.hp, Math.SQRT1_2, fs));
+  if (Math.abs(settings.low) >= 0.05) chain.push(lowShelf(100, settings.low, Math.SQRT1_2, fs));
+  if (Math.abs(settings.mid) >= 0.05) chain.push(peaking(2500, settings.mid, 0.8, fs));
+  if (Math.abs(settings.high) >= 0.05) chain.push(highShelf(8000, settings.high, Math.SQRT1_2, fs));
   for (const c of chain) {
     filterInPlace(L, c);
     filterInPlace(R, c);
   }
 
-  if (Math.abs(s.width - 100) >= 1) {
+  if (Math.abs(settings.width - 100) >= 1) {
     await stage('Ширина стерео', 0.35);
-    const k = s.width / 100;
+    const k = settings.width / 100;
     for (let i = 0; i < L.length; i++) {
       const m = (L[i] + R[i]) / 2;
       const d = ((L[i] - R[i]) / 2) * k;
@@ -741,9 +774,9 @@ export async function master(
   }
 
   let compDb = 0;
-  if (s.comp >= 1) {
+  if (settings.comp >= 1) {
     await stage('Сжатие', 0.5);
-    const a = s.comp / 100;
+    const a = settings.comp / 100;
     // порог привязан к громкости самого звука: сжимаются только пики выше средней громкости
     const lk = loudness([L, R], fs);
     const thr = (Number.isFinite(lk) ? lk : -20) + 4 - 4 * a;
@@ -751,9 +784,9 @@ export async function master(
   }
 
   await stage('Подгоняю громкость', 0.65);
-  const ceilLin = fromDb(s.ceiling);
+  const ceilLin = fromDb(settings.ceiling);
   const pre = loudness([L, R], fs);
-  let gDb = Number.isFinite(pre) ? s.lufs - pre : 0;
+  let gDb = Number.isFinite(pre) ? settings.lufs - pre : 0;
   gDb = Math.max(-30, Math.min(30, gDb));
   let outL: Float32Array = L;
   let outR: Float32Array = R;
@@ -779,7 +812,7 @@ export async function master(
     outR = t.r;
     limDb = t.lim;
     const got = loudness([outL, outR], fs);
-    const err = s.lufs - got;
+    const err = settings.lufs - got;
     if (!Number.isFinite(got) || Math.abs(err) < 0.2) break;
     if (limDb > 9) break; // дальнейший подъём только искажает звук
     gDb += err;
@@ -798,9 +831,9 @@ export async function master(
     tp = truePeak([outL, outR]);
   }
   after = measure([outL, outR], fs);
-  const reached = Number.isFinite(after.lufs) && Math.abs(after.lufs - s.lufs) <= 0.5;
+  const reached = Number.isFinite(after.lufs) && Math.abs(after.lufs - settings.lufs) <= 0.5;
   if (!reached && Number.isFinite(after.lufs)) {
-    if (after.lufs < s.lufs) notes.push(`До ${s.lufs} LUFS не дотянуть без заметных искажений: получилось ${after.lufs.toFixed(1)}. Поставь цель потише или ослабь пики на дорожках.`);
+    if (after.lufs < settings.lufs) notes.push(`До ${settings.lufs} LUFS не дотянуть без заметных искажений: получилось ${after.lufs.toFixed(1)}. Поставь цель потише или ослабь пики на дорожках.`);
     else notes.push(`Громкость ${after.lufs.toFixed(1)} LUFS выше цели.`);
   }
   if (limDb > 6) notes.push(`Лимитер сжимает до ${limDb.toFixed(1)} дБ: звук станет плотным и может «пыхтеть».`);

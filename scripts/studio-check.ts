@@ -1,7 +1,7 @@
 // Проверка студии: громкость (LUFS), истинный пик, лимитер, мастеринг, микс, чистка голоса, WAV, звуки.
 // Сборка и запуск: npx esbuild scripts/studio-check.ts --bundle --platform=node --format=cjs --outfile=/tmp/studio-check.js && node /tmp/studio-check.js
 import {
-  RATE, loudness, truePeak, samplePeak, toDb, fromDb, meterPercent, limit, compress, master, MASTER_PRESETS, mixdown, guardPeaks, mixAutomationEffect, noiseGateStereo, applyTrackEq, applyTrackEqAutomation, applyTrackCompressor, applyTrackCompressorAutomation, applyTrackDelay, applyTrackReverb, normalizeTrackFx, copyTrackFx, DEFAULT_TRACK_FX, normalizeAutomationPoints, normalizeTrackAutomation, evaluateAutomation,
+  RATE, loudness, truePeak, samplePeak, toDb, fromDb, meterPercent, limit, compress, master, MASTER_PRESETS, normalizeMasterSettings, DEFAULT_MASTER_SETTINGS, mixdown, guardPeaks, mixAutomationEffect, noiseGateStereo, applyTrackEq, applyTrackEqAutomation, applyTrackCompressor, applyTrackCompressorAutomation, applyTrackDelay, applyTrackReverb, normalizeTrackFx, copyTrackFx, DEFAULT_TRACK_FX, normalizeAutomationPoints, normalizeTrackAutomation, evaluateAutomation,
   fitTo, cleanVoice, encodeWav16, peaksOf, measure,
 } from '../src/studio/dsp';
 import { GROOVES, SOUNDS, renderGroove, renderInstrument, renderSound, pieceInfo, INSTRUMENTS } from '../src/studio/gen';
@@ -132,6 +132,25 @@ async function main() {
     ok('Мастеринг не портит исходный массив', L[1234] === L[1234] && Math.abs(L[RATE]) > 0);
     const silent = await master(new Float32Array(RATE), new Float32Array(RATE), MASTER_PRESETS[0].s);
     ok('Мастеринг тишины не усиливает шум', silent.report.gainDb === 0 && silent.report.notes.length > 0);
+
+    const defaults = normalizeMasterSettings(null);
+    ok('Настройки мастеринга: null заменяется безопасными значениями', Object.keys(DEFAULT_MASTER_SETTINGS).every((k) => defaults[k as keyof typeof defaults] === DEFAULT_MASTER_SETTINGS[k as keyof typeof DEFAULT_MASTER_SETTINGS]));
+    const partial = normalizeMasterSettings({ low: 3 });
+    ok('Настройки мастеринга: частичный проект дополняется настройками по умолчанию', partial.low === 3 && partial.lufs === -14 && partial.ceiling === -1);
+    const malformed = normalizeMasterSettings({
+      lufs: Number.NaN, ceiling: -99, hp: Number.POSITIVE_INFINITY,
+      low: 99, mid: -99, high: Number.NaN, comp: 150, width: -50, noiseGate: 500,
+    });
+    ok('Настройки мастеринга: NaN, Infinity и диапазоны исправляются', malformed.lufs === -14 && malformed.ceiling === -3 && malformed.hp === 30 && malformed.low === 6 && malformed.mid === -6 && malformed.high === 0 && malformed.comp === 100 && malformed.width === 0 && malformed.noiseGate === 100);
+
+    const sourceL = sine(440, 0.25, 1.2);
+    const sourceR = sine(440, 0.22, 1.2, 0.2);
+    const safeMaster = await master(sourceL, sourceR, malformed);
+    const sanitizedMaster = await master(sourceL, sourceR, {
+      lufs: Number.NaN, ceiling: -99, hp: Number.POSITIVE_INFINITY,
+      low: 99, mid: -99, high: Number.NaN, comp: 150, width: -50, noiseGate: 500,
+    } as never);
+    ok('Мастеринг: повреждённые настройки дают тот же безопасный результат', safeMaster.L[1000] === sanitizedMaster.L[1000] && safeMaster.R[1000] === sanitizedMaster.R[1000] && safeMaster.report.after.peak === sanitizedMaster.report.after.peak);
   }
 
   // 6. Скорость на трёх минутах
