@@ -75,13 +75,15 @@
   }
   function undoSteps(count) {
     clearTimeout(historyTimer);historyTimer=0;if(undoStack.length<count)return;
-    var target=null;for(var i=0;i<count;i++){redoStack.push(historySnapshot());target=undoStack.pop();}
-    if(redoStack.length>3)redoStack.shift();applyHistoryState(target);
+    var current=historySnapshot(),target=null;
+    for(var i=0;i<count;i++){target=undoStack.pop();redoStack.push(current);current=target;}
+    if(redoStack.length>3)redoStack=redoStack.slice(-3);applyHistoryState(target);
   }
   function redoSteps(count) {
     clearTimeout(historyTimer);historyTimer=0;if(redoStack.length<count)return;
-    var target=null;for(var i=0;i<count;i++){undoStack.push(historySnapshot());target=redoStack.pop();}
-    if(undoStack.length>3)undoStack.shift();applyHistoryState(target);
+    var current=historySnapshot(),target=null;
+    for(var i=0;i<count;i++){target=redoStack.pop();undoStack.push(current);current=target;}
+    if(undoStack.length>3)undoStack=undoStack.slice(-3);applyHistoryState(target);
   }
 
   // ---------------------------------------------------------------------------------------------- мелочи
