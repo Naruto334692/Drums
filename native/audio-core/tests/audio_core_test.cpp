@@ -8,12 +8,16 @@
 #include <vector>
 
 using music_master::audio::NoteEvent;
+using music_master::audio::PluckedStringBank;
+using music_master::audio::PluckedStringBankStats;
+using music_master::audio::PluckedStringVoice;
 using music_master::audio::RenderStats;
 using music_master::audio::Waveform;
-using music_master::audio::renderStereo;
-using music_master::audio::PluckedStringVoice;
-using music_master::audio::startPluckedString;
 using music_master::audio::renderPluckedString;
+using music_master::audio::renderPluckedStringBank;
+using music_master::audio::renderStereo;
+using music_master::audio::startPluckedString;
+using music_master::audio::triggerPluckedString;
 
 namespace {
 int failures = 0;
@@ -120,8 +124,7 @@ int main() {
     check("zero-length blocks are accepted", renderStereo(nullptr, 0, 0, 0, sampleRate, left.data(), right.data()));
   }
 
-
-  // Karplus-Strong string voice: deterministic excitation, stereo placement and decay.
+  // Karplus-Strong string voice: deterministic excitation, stereo placement and safe validation.
   {
     PluckedStringVoice voiceA{}, voiceB{};
     std::vector<float> leftA(8192, 0.0F), rightA(8192, 0.0F);
@@ -133,9 +136,54 @@ int main() {
     check("plucked string renders caller buffers", renderPluckedString(voiceA, leftA.size(), leftA.data(), rightA.data()));
     check("plucked string is isolated to selected stereo side", energy(rightA) == 0.0 && energy(leftA) > 0.01);
     check("string output remains finite", std::all_of(leftA.begin(), leftA.end(), [](float v) { return std::isfinite(v); }));
-    renderPluckedString(voiceB, leftB.size(), leftB.data(), rightB.data());
+    renderPluckedString(voiceB, leftB.size(), rightB.data(), rightB.data());
     check("same seed produces repeatable pluck", leftA == leftB && rightA == rightB);
-    check("rejects out-of-range string pitch", !startPluckedString(voiceB, 5.0F, sampleRate, 0.5F, 0.0F, 1U));
+    const std::uint32_t previousDelayLength = voiceB.delayLength;
+    check("invalid retrigger preserves current voice",
+          !startPluckedString(voiceB, 5.0F, sampleRate, 0.5F, 0.0F, 1U) &&
+          voiceB.active && voiceB.delayLength == previousDelayLength);
+    check("rejects null plucked-string output", !renderPluckedString(voiceB, 16, nullptr, rightB.data()));
+  }
+
+  // A fully quiet delay line is retired so the bank can reuse its slot.
+  {
+    PluckedStringVoice voice{};
+    std::vector<float> left(16384, 0.0F), right(16384, 0.0F);
+    check("starts voice for decay check", startPluckedString(voice, 110.0F, sampleRate, 0.5F, 0.0F, 7U));
+    check("renders long decay block", renderPluckedString(voice, left.size(), left.data(), right.data()));
+    check("retires voice after its delay line becomes quiet", !voice.active);
+  }
+
+  // Fixed-capacity polyphony, deterministic oldest-voice stealing and slot reuse.
+  {
+    PluckedStringBank bank{};
+    bool startedAll = true;
+    for (std::size_t i = 0; i < PluckedStringBank::kVoiceCount; ++i) {
+      startedAll = triggerPluckedString(
+          bank, 196.0F + static_cast<float>(i) * 12.0F, sampleRate,
+          0.15F, -1.0F + static_cast<float>(i) * (2.0F / 15.0F),
+          static_cast<std::uint32_t>(i + 1U)) && startedAll;
+    }
+    check("starts all 16 polyphonic string voices", startedAll);
+    check("records deterministic voice age", bank.ages[0] == 1U && bank.ages[15] == 16U);
+    check("steals oldest voice when bank is full",
+          triggerPluckedString(bank, 440.0F, sampleRate, 0.2F, 0.0F, 99U) &&
+          bank.ages[0] == 17U && bank.ages[1] == 2U);
+
+    std::vector<float> left(512, 0.0F), right(512, 0.0F);
+    PluckedStringBankStats stats{};
+    check("renders full stereo polyphonic bank",
+          renderPluckedStringBank(bank, left.size(), left.data(), right.data(), &stats));
+    check("reports all 16 active voices", stats.renderedVoices == 16U && stats.activeVoices == 16U);
+    check("bank output is finite",
+          std::all_of(left.begin(), left.end(), [](float v) { return std::isfinite(v); }) &&
+          std::all_of(right.begin(), right.end(), [](float v) { return std::isfinite(v); }));
+    check("rejects null bank output", !renderPluckedStringBank(bank, 16, nullptr, right.data()));
+
+    std::vector<float> decayLeft(16384, 0.0F), decayRight(16384, 0.0F);
+    check("renders bank decay", renderPluckedStringBank(bank, decayLeft.size(), decayLeft.data(), decayRight.data(), &stats));
+    check("reports voices retired after decay", stats.activeVoices == 0U);
+    check("reuses a retired bank slot", triggerPluckedString(bank, 330.0F, sampleRate, 0.2F, 0.0F, 100U) && bank.ages[0] == 18U);
   }
 
   std::cout << (failures == 0 ? "All native audio core checks passed.\n" : "Native audio core checks failed: " + std::to_string(failures) + "\n");

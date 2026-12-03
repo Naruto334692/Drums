@@ -1,20 +1,24 @@
 # MUSIC MASTER AI — Native Audio Core
 
-A small, platform-independent C++17 audio-rendering core. It is intentionally built and tested separately from React Native so that the DSP and sample-timing contract can be verified before wiring it into the Android/iOS audio callbacks.
+A platform-independent C++17 audio-rendering core. It is built and tested separately from React Native so that DSP and sample-timing contracts can be verified before wiring them into Android/iOS audio callbacks.
 
 ## Current scope
 
 - Sample-frame-based note scheduling (no millisecond timers).
 - Polyphonic stereo block rendering into caller-owned buffers.
 - Equal-power pan from hard-left to hard-right.
-- Attack and release envelopes to reduce clicks at note boundaries.
+- Attack and release envelopes for scheduled oscillator events.
 - Deterministic output for adjacent blocks, with phase derived from absolute event time.
-- No allocation and no clipping in the render function; the final mixer/limiter owns headroom management.
-- Invalid events are skipped and counted; invalid block arguments fail explicitly.\n- A deterministic Karplus–Strong plucked-string voice with fixed caller-owned delay-line storage, stereo pan, and no render-time allocation.
+- No allocation in render functions; the final mixer/limiter owns headroom management.
+- A deterministic Karplus–Strong plucked-string model with fixed delay-line storage.
+- A fixed-capacity 16-voice plucked-string bank with deterministic oldest-voice stealing.
+- Automatic voice retirement after the complete delay line remains below the silence threshold.
 
-This library is **not yet connected to app playback**. The app still uses its existing TypeScript renderer and Expo audio path. The next integration stage is a React Native 0.88 Turbo Native Module and platform audio backends (Android and iOS), with the existing renderer kept as a fallback until device tests pass.
+The string model is foundational and is not yet a production guitar/bass preset. Pickup/body modelling, string coupling, velocity layers, per-string controls and native device output remain future work.
 
-## Plucked-string voice\n\n`startPluckedString(...)` initializes a deterministic, fixed-storage Karplus–Strong voice for guitar/bass-like plucks. `renderPluckedString(...)` adds the next samples to caller-owned stereo buffers without clearing them or allocating memory. It is a foundational model, not yet a production instrument preset; pickup/body convolution, string coupling, velocity layers and native device output remain future work.\n\n## Build and test
+**Playback integration status:** this library is not yet connected to app playback. The app still uses its existing TypeScript renderer and Expo audio path. The next integration stage is a React Native 0.88 Turbo Native Module plus Android/iOS low-latency audio backends. The existing renderer remains the fallback until device-level tests pass.
+
+## Build and test
 
 ```sh
 cmake -S native/audio-core -B build/native-audio-core -DCMAKE_BUILD_TYPE=Release
@@ -24,4 +28,10 @@ ctest --test-dir build/native-audio-core --output-on-failure
 
 ## API
 
-`music_master::audio::renderStereo(...)` renders a single block using absolute sample-frame positions. Pass the same event list and an increasing `blockStartFrame` for successive audio callback blocks.
+- `renderStereo(...)` renders sample-frame-timed oscillator events into a cleared stereo block.
+- `startPluckedString(...)` initializes one deterministic Karplus–Strong voice.
+- `renderPluckedString(...)` adds one voice to caller-owned stereo buffers.
+- `triggerPluckedString(...)` claims a free voice in the fixed bank, or steals the oldest voice when all 16 slots are active.
+- `renderPluckedStringBank(...)` adds every active voice to caller-owned stereo buffers and optionally reports voice counts.
+
+All plucked-string render functions are allocation-free. They add to existing buffers and do not clear them.

@@ -1,8 +1,8 @@
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
-#include <array>
 
 namespace music_master::audio {
 
@@ -31,12 +31,34 @@ struct PluckedStringVoice {
   std::array<float, kMaxDelayFrames> delay{};
   std::uint32_t delayLength{0};
   std::uint32_t writeIndex{0};
+  std::uint32_t quietFrames{0};
   float gain{0.25F};
   float pan{0.0F};
   float damping{0.996F};
   bool active{false};
 };
 
+/**
+ * Fixed-capacity polyphonic bank. Storage is owned by the caller and all
+ * trigger/render operations avoid heap allocation. When all slots are busy,
+ * the oldest voice is replaced.
+ */
+struct PluckedStringBank {
+  static constexpr std::size_t kVoiceCount = 16;
+  std::array<PluckedStringVoice, kVoiceCount> voices{};
+  std::array<std::uint64_t, kVoiceCount> ages{};
+  std::uint64_t nextAge{1};
+};
+
+struct PluckedStringBankStats {
+  std::uint32_t renderedVoices{0};
+  std::uint32_t activeVoices{0};
+};
+
+/**
+ * Initialize a plucked-string voice. Invalid arguments leave an existing
+ * voice unchanged. Frequency range: 20..2000 Hz.
+ */
 bool startPluckedString(
     PluckedStringVoice& voice,
     float frequencyHz,
@@ -45,12 +67,29 @@ bool startPluckedString(
     float pan = 0.0F,
     std::uint32_t seed = 1) noexcept;
 
-/** Add a voice to existing stereo buffers; does not clear or allocate. */
+/** Add one voice to existing stereo buffers; does not clear or allocate. */
 bool renderPluckedString(
     PluckedStringVoice& voice,
     std::size_t frameCount,
     float* outputLeft,
     float* outputRight) noexcept;
+
+/** Trigger a voice in the fixed 16-slot bank, stealing the oldest if needed. */
+bool triggerPluckedString(
+    PluckedStringBank& bank,
+    float frequencyHz,
+    float sampleRate,
+    float gain = 0.25F,
+    float pan = 0.0F,
+    std::uint32_t seed = 1) noexcept;
+
+/** Mix all active voices into existing buffers without clearing or allocating. */
+bool renderPluckedStringBank(
+    PluckedStringBank& bank,
+    std::size_t frameCount,
+    float* outputLeft,
+    float* outputRight,
+    PluckedStringBankStats* stats = nullptr) noexcept;
 
 struct RenderStats {
   std::uint32_t renderedEvents{0};

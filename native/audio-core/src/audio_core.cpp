@@ -12,6 +12,31 @@ constexpr double kTwoPi = 2.0 * kPi;
 constexpr float kMinSampleRate = 8000.0F;
 constexpr float kMaxSampleRate = 192000.0F;
 constexpr float kMaxGain = 2.0F;
+constexpr float kVoiceSilenceThreshold = 1.0e-5F;
+
+bool validPluckedStringParameters(
+    float frequencyHz,
+    float sampleRate,
+    float gain,
+    float pan,
+    std::uint32_t& delayLength) noexcept {
+  if (!std::isfinite(frequencyHz) || !std::isfinite(sampleRate) ||
+      !std::isfinite(gain) || !std::isfinite(pan) ||
+      sampleRate < kMinSampleRate || sampleRate > kMaxSampleRate ||
+      frequencyHz < 20.0F || frequencyHz > 2000.0F ||
+      frequencyHz >= sampleRate * 0.5F || gain < 0.0F || gain > kMaxGain ||
+      pan < -1.0F || pan > 1.0F) {
+    return false;
+  }
+
+  const auto requestedDelay = static_cast<std::uint32_t>(
+      std::lround(static_cast<double>(sampleRate) / frequencyHz));
+  if (requestedDelay < 2 || requestedDelay > PluckedStringVoice::kMaxDelayFrames) {
+    return false;
+  }
+  delayLength = requestedDelay;
+  return true;
+}
 
 bool validEvent(const NoteEvent& event, float sampleRate) noexcept {
   if (event.durationFrames == 0 ||
@@ -136,7 +161,6 @@ bool renderStereo(
   return true;
 }
 
-
 bool startPluckedString(
     PluckedStringVoice& voice,
     float frequencyHz,
@@ -144,24 +168,15 @@ bool startPluckedString(
     float gain,
     float pan,
     std::uint32_t seed) noexcept {
+  std::uint32_t requestedDelay = 0;
+  if (!validPluckedStringParameters(frequencyHz, sampleRate, gain, pan, requestedDelay)) {
+    return false;
+  }
+
   voice.active = false;
-  if (!std::isfinite(frequencyHz) || !std::isfinite(sampleRate) ||
-      !std::isfinite(gain) || !std::isfinite(pan) ||
-      sampleRate < kMinSampleRate || sampleRate > kMaxSampleRate ||
-      frequencyHz < 20.0F || frequencyHz > 2000.0F ||
-      frequencyHz >= sampleRate * 0.5F || gain < 0.0F || gain > kMaxGain ||
-      pan < -1.0F || pan > 1.0F) {
-    return false;
-  }
-
-  const auto requestedDelay = static_cast<std::uint32_t>(
-      std::lround(static_cast<double>(sampleRate) / frequencyHz));
-  if (requestedDelay < 2 || requestedDelay > PluckedStringVoice::kMaxDelayFrames) {
-    return false;
-  }
-
   voice.delayLength = requestedDelay;
   voice.writeIndex = 0;
+  voice.quietFrames = 0;
   voice.gain = gain;
   voice.pan = pan;
   voice.damping = 0.996F;
@@ -200,6 +215,86 @@ bool renderPluckedString(
     voice.writeIndex = next;
     outputLeft[frame] += sample * voice.gain * leftPan;
     outputRight[frame] += sample * voice.gain * rightPan;
+
+    if (std::abs(voice.delay[current]) < kVoiceSilenceThreshold) {
+      if (voice.quietFrames < voice.delayLength) {
+        ++voice.quietFrames;
+      }
+    } else {
+      voice.quietFrames = 0;
+    }
+    if (voice.quietFrames >= voice.delayLength) {
+      voice.active = false;
+      break;
+    }
+  }
+  return true;
+}
+
+bool triggerPluckedString(
+    PluckedStringBank& bank,
+    float frequencyHz,
+    float sampleRate,
+    float gain,
+    float pan,
+    std::uint32_t seed) noexcept {
+  std::size_t selected = PluckedStringBank::kVoiceCount;
+  std::uint64_t oldestAge = std::numeric_limits<std::uint64_t>::max();
+
+  for (std::size_t i = 0; i < PluckedStringBank::kVoiceCount; ++i) {
+    if (!bank.voices[i].active) {
+      selected = i;
+      break;
+    }
+    if (bank.ages[i] < oldestAge) {
+      oldestAge = bank.ages[i];
+      selected = i;
+    }
+  }
+
+  if (selected >= PluckedStringBank::kVoiceCount ||
+      !startPluckedString(bank.voices[selected], frequencyHz, sampleRate, gain, pan, seed)) {
+    return false;
+  }
+
+  bank.ages[selected] = bank.nextAge;
+  if (bank.nextAge < std::numeric_limits<std::uint64_t>::max()) {
+    ++bank.nextAge;
+  }
+  return true;
+}
+
+bool renderPluckedStringBank(
+    PluckedStringBank& bank,
+    std::size_t frameCount,
+    float* outputLeft,
+    float* outputRight,
+    PluckedStringBankStats* stats) noexcept {
+  if (stats != nullptr) {
+    *stats = {};
+  }
+  if (outputLeft == nullptr || outputRight == nullptr) {
+    return false;
+  }
+
+  PluckedStringBankStats result{};
+  for (PluckedStringVoice& voice : bank.voices) {
+    if (!voice.active) {
+      continue;
+    }
+    if (!renderPluckedString(voice, frameCount, outputLeft, outputRight)) {
+      return false;
+    }
+    ++result.renderedVoices;
+  }
+
+  for (const PluckedStringVoice& voice : bank.voices) {
+    if (voice.active) {
+      ++result.activeVoices;
+    }
+  }
+  if (stats != nullptr) {
+    *stats = result;
   }
   return true;
 }
