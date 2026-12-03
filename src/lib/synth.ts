@@ -199,6 +199,24 @@ export function renderLoop(p: Pattern, bpm: number, metronome: boolean): Rendere
   return { wav: encodeWav(pcm), barSec: barSamples / SR, bars };
 }
 
+/** Одноэлементный кэш готовой петли барабанов для повторного старта без повторного синтеза. */
+let lastLoopRender: {
+  pattern: Pattern;
+  bpm: number;
+  metronome: boolean;
+  rendered: Rendered;
+} | null = null;
+
+export function renderLoopCached(p: Pattern, bpm: number, metronome: boolean): Rendered {
+  const cached = lastLoopRender;
+  if (cached && cached.pattern === p && cached.bpm === bpm && cached.metronome === metronome) {
+    return cached.rendered;
+  }
+  const rendered = renderLoop(p, bpm, metronome);
+  lastLoopRender = { pattern: p, bpm, metronome, rendered };
+  return rendered;
+}
+
 function encodeWav(pcm: Int16Array): Uint8Array {
   const dataBytes = pcm.length * 2;
   const out = new Uint8Array(44 + dataBytes);

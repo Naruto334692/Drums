@@ -3,7 +3,7 @@ import { File, Paths } from 'expo-file-system';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, Platform } from 'react-native';
 import type { Pattern } from '../data/types';
-import { renderLoop } from './synth';
+import { renderLoopCached } from './synth';
 
 let audioModeSet = false;
 
@@ -57,6 +57,7 @@ export interface PatternPlayer {
 export function usePatternPlayer(pattern: Pattern, bpm: number, metronome: boolean): PatternPlayer {
   const [playing, setPlaying] = useState(false);
   const [step, setStep] = useState<number | null>(null);
+  const stepRef = useRef<number | null>(null);
 
   const playerRef = useRef<AudioPlayer | null>(null);
   const storedRef = useRef<Stored | null>(null);
@@ -95,6 +96,7 @@ export function usePatternPlayer(pattern: Pattern, bpm: number, metronome: boole
     playingRef.current = false;
     teardown();
     setPlaying(false);
+    stepRef.current = null;
     setStep(null);
   }, [teardown]);
 
@@ -110,7 +112,7 @@ export function usePatternPlayer(pattern: Pattern, bpm: number, metronome: boole
 
     const cur = latest.current;
     try {
-      const rendered = renderLoop(cur.pattern, cur.bpm, cur.metronome);
+      const rendered = renderLoopCached(cur.pattern, cur.bpm, cur.metronome);
       const stored = persist(rendered.wav);
       if (my !== tokenRef.current) {
         stored.dispose();
@@ -125,7 +127,11 @@ export function usePatternPlayer(pattern: Pattern, bpm: number, metronome: boole
       const n = cur.pattern.n;
       timerRef.current = setInterval(() => {
         const pos = (player.currentTime % rendered.barSec) / rendered.barSec;
-        setStep(Math.min(n - 1, Math.floor(pos * n)));
+        const nextStep = Math.min(n - 1, Math.floor(pos * n));
+        if (stepRef.current !== nextStep) {
+          stepRef.current = nextStep;
+          setStep(nextStep);
+        }
       }, 40);
     } catch {
       if (my === tokenRef.current) stop();

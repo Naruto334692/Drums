@@ -5,7 +5,7 @@
 import { createAudioPlayer, type AudioPlayer } from 'expo-audio';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
-import { onsetIndexAt, renderPiece, type Rendered, type Timbre } from '../music/audio';
+import { onsetIndexAt, renderPieceCached, type Rendered, type Timbre } from '../music/audio';
 import type { Score } from '../music/core';
 import { clampLessonSpeed, clampLessonVolume, getLessonLoopRange } from '../music/playback';
 import { ensureAudioMode, persist, type Stored } from './player';
@@ -24,6 +24,7 @@ export function usePiecePlayer(id: string, score: Score, bpm: number, metronome:
   const [playing, setPlaying] = useState(false);
   const [preparing, setPreparing] = useState(false);
   const [active, setActive] = useState<number | null>(null);
+  const activeRef = useRef<number | null>(null);
 
   const playerRef = useRef<AudioPlayer | null>(null);
   const storedRef = useRef<Stored | null>(null);
@@ -67,6 +68,7 @@ export function usePiecePlayer(id: string, score: Score, bpm: number, metronome:
     teardown();
     setPlaying(false);
     setPreparing(false);
+    activeRef.current = null;
     setActive(null);
   }, [teardown]);
 
@@ -83,7 +85,7 @@ export function usePiecePlayer(id: string, score: Score, bpm: number, metronome:
 
     const cur = latest.current;
     try {
-      const rendered: Rendered = renderPiece(cur.score, cur.bpm, cur.metronome, cur.timbre);
+      const rendered: Rendered = renderPieceCached(cur.score, cur.bpm, cur.metronome, cur.timbre);
       const stored = persist(rendered.wav);
       if (my !== tokenRef.current) {
         stored.dispose();
@@ -135,12 +137,19 @@ export function usePiecePlayer(id: string, score: Score, bpm: number, metronome:
           void player.seekTo(range.startSec).catch(() => undefined).finally(() => {
             seekingRef.current = false;
             if (playerRef.current === player && playingRef.current) {
-              setActive(range.startIndex);
+              if (activeRef.current !== range.startIndex) {
+                activeRef.current = range.startIndex;
+                setActive(range.startIndex);
+              }
             }
           });
           return;
         }
-        setActive(onsetIndexAt(rendered.onsets, pos));
+        const nextActive = onsetIndexAt(rendered.onsets, pos);
+        if (activeRef.current !== nextActive) {
+          activeRef.current = nextActive;
+          setActive(nextActive);
+        }
       }, 40);
     } catch {
       if (my === tokenRef.current) stop();

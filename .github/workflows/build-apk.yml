@@ -46,6 +46,9 @@ jobs:
       - name: Проверить настройки проигрывателя уроков
         run: npx esbuild scripts/lesson-player-check.ts --bundle --platform=node --format=cjs --outfile=/tmp/lesson-player-check.js && node /tmp/lesson-player-check.js
 
+      - name: Проверить кэш аудиорендера
+        run: npx esbuild scripts/audio-performance-check.ts --bundle --platform=node --format=cjs --outfile=/tmp/audio-performance-check.js && node /tmp/audio-performance-check.js
+
       - name: Принять лицензии Android SDK
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
 

@@ -393,6 +393,39 @@ export function renderPiece(score: Score, bpm: number, metronome: boolean, timbr
   return { wav: encodeWav(pcm, 2), loopSec, onsets: ons };
 }
 
+/**
+ * Кэш последнего готового урока. Повторный запуск тех же нот с тем же BPM и тембром
+ * использует уже рассчитанный WAV вместо повторного синтеза и сведения на JS-потоке.
+ * Хранится только один результат, чтобы память не росла при переборе упражнений.
+ */
+let lastPieceRender: {
+  score: Score;
+  bpm: number;
+  metronome: boolean;
+  timbre: Timbre;
+  rendered: Rendered;
+} | null = null;
+
+export function renderPieceCached(
+  score: Score,
+  bpm: number,
+  metronome: boolean,
+  timbre: Timbre = 'piano',
+): Rendered {
+  const cached = lastPieceRender;
+  if (
+    cached &&
+    cached.score === score &&
+    cached.bpm === bpm &&
+    cached.metronome === metronome &&
+    cached.timbre === timbre
+  ) return cached.rendered;
+
+  const rendered = renderPiece(score, bpm, metronome, timbre);
+  lastPieceRender = { score, bpm, metronome, timbre, rendered };
+  return rendered;
+}
+
 
 /**
  * Один проход упражнения без метронома для студии: звуковые данные в частоте SR (32 кГц), пик 0,8.
