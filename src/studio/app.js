@@ -38,6 +38,52 @@
   var outGain = null;
   var workletReady = false;
 
+  // Последние три состояния проекта. PCM-буферы не копируются: редактирование неразрушающее.
+  var undoStack = [], redoStack = [], historyLast = null, historyTimer = 0, historyApplying = false;
+  function historySnapshot() {
+    return { bpm:S.bpm, metro:S.metro, countIn:S.countIn, latency:S.latency,
+      settings:Object.assign({},S.settings), preset:S.preset, nextId:S.nextId,
+      tracks:S.tracks.map(function(t){ var c=Object.assign({},t); if(t.params)c.params=Object.assign({},t.params); return c; }) };
+  }
+  function historyKey(s) {
+    return JSON.stringify({bpm:s.bpm,metro:s.metro,countIn:s.countIn,latency:s.latency,settings:s.settings,preset:s.preset,
+      tracks:s.tracks.map(function(t){return {id:t.id,kind:t.kind,name:t.name,gainDb:t.gainDb,pan:t.pan,mute:t.mute,solo:t.solo,offset:t.offset,params:t.params,repeats:t.repeats,clean:t.clean};})});
+  }
+  function historyButtons() {
+    ['undo1','undo2','undo3'].forEach(function(id,i){$(id).disabled=undoStack.length<i+1;});
+    ['redo1','redo2','redo3'].forEach(function(id,i){$(id).disabled=redoStack.length<i+1;});
+  }
+  function recordHistory() {
+    if(historyApplying)return;
+    var now=historySnapshot();
+    if(!historyLast){historyLast=now;historyButtons();return;}
+    if(historyKey(now)!==historyKey(historyLast)){
+      if(!historyTimer){undoStack.push(historyLast);if(undoStack.length>3)undoStack.shift();redoStack=[];}
+      historyLast=now;clearTimeout(historyTimer);historyTimer=setTimeout(function(){historyTimer=0;},450);
+    }
+    historyButtons();
+  }
+  function applyHistoryState(s) {
+    historyApplying=true;
+    S.bpm=s.bpm;S.metro=s.metro;S.countIn=s.countIn;S.latency=s.latency;
+    S.settings=Object.assign({},s.settings);S.preset=s.preset;S.nextId=s.nextId;
+    S.tracks=s.tracks.map(function(t){var c=Object.assign({},t);if(t.params)c.params=Object.assign({},t.params);if(c.L)pendingAudio[String(c.id)]=true;return c;});
+    $('bpm').value=S.bpm;$('lat').value=S.latency;
+    $('metro').setAttribute('aria-pressed',String(S.metro));$('countin').setAttribute('aria-pressed',String(S.countIn));
+    renderMasterControls();historyLast=historySnapshot();changed(true);historyApplying=false;
+    historyLast=historySnapshot();historyButtons();status('История проекта восстановлена.');
+  }
+  function undoSteps(count) {
+    clearTimeout(historyTimer);historyTimer=0;if(undoStack.length<count)return;
+    var target=null;for(var i=0;i<count;i++){redoStack.push(historySnapshot());target=undoStack.pop();}
+    if(redoStack.length>3)redoStack.shift();applyHistoryState(target);
+  }
+  function redoSteps(count) {
+    clearTimeout(historyTimer);historyTimer=0;if(redoStack.length<count)return;
+    var target=null;for(var i=0;i<count;i++){undoStack.push(historySnapshot());target=redoStack.pop();}
+    if(undoStack.length>3)undoStack.shift();applyHistoryState(target);
+  }
+
   // ---------------------------------------------------------------------------------------------- мелочи
   function h(tag, props) {
     var el = document.createElement(tag);
@@ -158,6 +204,7 @@
     return t;
   }
   function changed(rerender, audioId) {
+    recordHistory();
     S.ver++;
     if (rerender) renderTracks();
     scheduleMix();
@@ -993,16 +1040,25 @@
     S.busy = false;
     renderMasterControls();
     changed(true);
+    undoStack = []; redoStack = []; historyLast = historySnapshot(); historyButtons();
     status('Проект восстановлен: ' + S.tracks.length + ' дорожек.');
   }
 
   // ---------------------------------------------------------------------------------------------- запуск
   function init() {
     renderMasterControls();
+    historyLast = historySnapshot();
+    historyButtons();
     refreshMasterUi();
     updateClock();
     $('play').addEventListener('click', togglePlay);
     $('toStart').addEventListener('click', function () { seekTo(0); });
+    $('undo1').addEventListener('click', function () { undoSteps(1); });
+    $('undo2').addEventListener('click', function () { undoSteps(2); });
+    $('undo3').addEventListener('click', function () { undoSteps(3); });
+    $('redo1').addEventListener('click', function () { redoSteps(1); });
+    $('redo2').addEventListener('click', function () { redoSteps(2); });
+    $('redo3').addEventListener('click', function () { redoSteps(3); });
     $('rec').addEventListener('click', function () { if (S.rec) stopRec(); else startRec(); });
     $('seek').addEventListener('input', function () { seekTo((parseInt($('seek').value, 10) / 1000) * projDur()); });
     $('bpm').addEventListener('change', function () { setBpm(parseFloat($('bpm').value)); });
