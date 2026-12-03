@@ -165,6 +165,47 @@ export function applyTrackCompressor(
   }, fs);
 }
 
+/** Компрессор с автоматизацией силы сжатия. Огибающая атаки/восстановления непрерывна. */
+export function applyTrackCompressorAutomation(
+  L: Float32Array, R: Float32Array | null, points: AutomationPoint[],
+  fallbackAmount: number, offsetSec = 0, fs = RATE,
+): number {
+  const n = L.length;
+  if (n === 0) return 0;
+  const right = R && R.length === n ? R : Float32Array.from(L);
+  const hop = 16, nh = Math.ceil(n / hop);
+  const gain = new Float32Array(nh + 1);
+  const attack = Math.exp(-hop / ((fs * 12) / 1000));
+  const release = Math.exp(-hop / ((fs * 120) / 1000));
+  let current = 0, maxReduction = 0;
+  for (let h = 0; h < nh; h++) {
+    const start = h * hop, end = Math.min(n, start + hop);
+    const at = offsetSec + ((start + end) * 0.5) / fs;
+    const amount = Math.max(0, Math.min(100, evaluateAutomation(points, at, fallbackAmount))) / 100;
+    const threshold = -30 + amount * 18, ratio = 1 + amount * 5, slope = 1 / ratio - 1;
+    let peak = 0;
+    for (let i = start; i < end; i++) peak = Math.max(peak, Math.abs(L[i]), Math.abs(right[i]));
+    const over = (peak > 1e-9 ? 20 * Math.log10(peak) : -180) - threshold;
+    let reduction = 0;
+    if (2 * over < -6) reduction = 0;
+    else if (2 * Math.abs(over) <= 6) reduction = (slope * Math.pow(over + 3, 2)) / 12;
+    else reduction = slope * over;
+    current = reduction < current
+      ? attack * current + (1 - attack) * reduction
+      : release * current + (1 - release) * reduction;
+    if (current < maxReduction) maxReduction = current;
+    gain[h] = Math.pow(10, current / 20);
+  }
+  gain[nh] = gain[nh - 1] ?? 1;
+  for (let i = 0; i < n; i++) {
+    const position = i / hop, h = Math.floor(position), fraction = position - h;
+    const factor = gain[h] * (1 - fraction) + gain[h + 1] * fraction;
+    L[i] *= factor;
+    if (R && R.length === n) R[i] *= factor;
+  }
+  return maxReduction;
+}
+
 export function applyTrackEq(
   L: Float32Array,
   R: Float32Array | null,

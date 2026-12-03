@@ -1,7 +1,7 @@
 // Проверка студии: громкость (LUFS), истинный пик, лимитер, мастеринг, микс, чистка голоса, WAV, звуки.
 // Сборка и запуск: npx esbuild scripts/studio-check.ts --bundle --platform=node --format=cjs --outfile=/tmp/studio-check.js && node /tmp/studio-check.js
 import {
-  RATE, loudness, truePeak, samplePeak, toDb, fromDb, limit, compress, master, MASTER_PRESETS, mixdown, guardPeaks, mixAutomationEffect, noiseGateStereo, applyTrackEq, applyTrackEqAutomation, applyTrackCompressor, applyTrackDelay, applyTrackReverb, normalizeTrackFx, copyTrackFx, DEFAULT_TRACK_FX, normalizeAutomationPoints, evaluateAutomation,
+  RATE, loudness, truePeak, samplePeak, toDb, fromDb, limit, compress, master, MASTER_PRESETS, mixdown, guardPeaks, mixAutomationEffect, noiseGateStereo, applyTrackEq, applyTrackEqAutomation, applyTrackCompressor, applyTrackCompressorAutomation, applyTrackDelay, applyTrackReverb, normalizeTrackFx, copyTrackFx, DEFAULT_TRACK_FX, normalizeAutomationPoints, evaluateAutomation,
   fitTo, cleanVoice, encodeWav16, peaksOf, measure,
 } from '../src/studio/dsp';
 import { GROOVES, SOUNDS, renderGroove, renderInstrument, renderSound, pieceInfo, INSTRUMENTS } from '../src/studio/gen';
@@ -237,7 +237,27 @@ async function main() {
     ok('EQ automation: выход не содержит NaN/Infinity', automated.every(Number.isFinite));
   }
 
-  // 7c. Delay и Reverb отдельной дорожки, включая хвосты
+  // 7c. Автоматизация силы компрессии с сохранением огибающей
+  {
+    const source = sine(1000, 0.8, 1);
+    const automated = Float32Array.from(source);
+    const points = [{ time: 0, value: 0 }, { time: 0.35, value: 100 }];
+    applyTrackCompressorAutomation(automated, null, points, 0, 0, RATE);
+    const rms = (x: Float32Array, from: number, to: number) => {
+      let sum = 0;
+      const start = Math.floor(from * RATE), end = Math.floor(to * RATE);
+      for (let i = start; i < end; i++) sum += x[i] * x[i];
+      return Math.sqrt(sum / (end - start));
+    };
+    const early = rms(automated, 0.08, 0.25), late = rms(automated, 0.72, 0.92);
+    ok('Компрессор automation: сила сжатия изменяется во времени', early > late * 1.15, `ранний RMS ${early.toFixed(3)}, поздний ${late.toFixed(3)}`);
+    ok('Компрессор automation: результат конечный', automated.every(Number.isFinite));
+    const offsetCopy = Float32Array.from(source);
+    applyTrackCompressorAutomation(offsetCopy, null, [{ time: 1, value: 100 }], 0, 1, RATE);
+    ok('Компрессор automation: учитывает смещение дорожки', offsetCopy.every(Number.isFinite) && samplePeak([offsetCopy]) < samplePeak([source]));
+  }
+
+  // 7d. Delay и Reverb отдельной дорожки, включая хвосты
   {
     const impulseL = new Float32Array(1000), impulseR = new Float32Array(1000);
     impulseL[0] = 1;
