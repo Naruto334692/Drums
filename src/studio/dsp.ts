@@ -627,7 +627,7 @@ export const DEFAULT_MASTER_SETTINGS: Readonly<MasterSettings> = Object.freeze({
 
 /** Безопасная нормализация настроек мастеринга из интерфейса и сохранённых проектов. */
 export function normalizeMasterSettings(input?: Partial<MasterSettings> | null): MasterSettings {
-  const source = input && typeof input === 'object' ? input : {};
+  const source: Partial<MasterSettings> = input && typeof input === 'object' ? input : {};
   const bounded = (raw: unknown, fallback: number, min: number, max: number): number => {
     const value = typeof raw === 'number' && Number.isFinite(raw) ? raw : fallback;
     return Math.max(min, Math.min(max, value));
