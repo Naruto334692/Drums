@@ -125,6 +125,42 @@ int main() {
     check("queue accepts new commands after consumption", full.schedulePluck(128, 660.0F));
   }
 
+  // 64-bit sample-frame publication remains coherent across the 32-bit boundary.
+  {
+    constexpr std::uint64_t startFrame = 0xFFFFFFF0ULL;
+    RealtimePluckedStringEngine engine(sampleRate, startFrame);
+    std::vector<float> silenceLeft(32), silenceRight(32);
+    check("renders block across low-word wrap",
+          engine.renderBlock(32, silenceLeft.data(), silenceRight.data()));
+    check("publishes full 64-bit frame position",
+          engine.currentFrame() == 0x100000010ULL);
+
+    const std::uint64_t eventFrame = engine.currentFrame() + 8U;
+    std::vector<float> left(64), right(64);
+    check("schedules note beyond 32-bit frame boundary",
+          engine.schedulePluck(eventFrame, 440.0F, 0.3F, 0.0F, 18U));
+    check("renders note beyond 32-bit frame boundary",
+          engine.renderBlock(64, left.data(), right.data()));
+    check("high-word timeline keeps exact note offset",
+          allZero(left, 0, 8) && energy(left, 8, left.size()) > 0.001);
+    check("64-bit timeline advances correctly",
+          engine.currentFrame() == 0x100000050ULL);
+  }
+
+  // Repeated consume/refill cycles reuse ring slots without growing storage.
+  {
+    RealtimePluckedStringEngine engine(sampleRate);
+    std::vector<float> left(64), right(64);
+    bool cyclesOk = true;
+    for (std::uint64_t cycle = 0; cycle < 12U; ++cycle) {
+      cyclesOk = engine.schedulePluck(cycle * 64U, 330.0F, 0.15F, 0.0F,
+                                      static_cast<std::uint32_t>(cycle + 1U)) && cyclesOk;
+      cyclesOk = engine.renderBlock(64, left.data(), right.data()) && cyclesOk;
+    }
+    check("reuses SPSC ring slots across multiple cycles", cyclesOk);
+    check("ring reuse keeps frame cursor monotonic", engine.currentFrame() == 768U);
+  }
+
   // Invalid engine configuration and buffer arguments fail explicitly.
   {
     RealtimePluckedStringEngine invalid(100.0F);

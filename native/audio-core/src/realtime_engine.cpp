@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace music_master::audio {
 
@@ -89,7 +90,7 @@ bool RealtimePluckedStringEngine::renderBlock(
     return false;
   }
   if (frameCount > 0 &&
-      frameCount > UINT64_MAX - nextFrame_) {
+      frameCount > std::numeric_limits<std::uint64_t>::max() - nextFrame_) {
     return false;
   }
 
