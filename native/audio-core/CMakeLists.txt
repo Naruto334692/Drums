@@ -1,0 +1,23 @@
+cmake_minimum_required(VERSION 3.16)
+project(music_master_audio_core LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+add_library(music_master_audio_core STATIC
+  src/audio_core.cpp
+)
+target_include_directories(music_master_audio_core PUBLIC include)
+
+if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
+  target_compile_options(music_master_audio_core PRIVATE -Wall -Wextra -Wpedantic -Werror)
+endif()
+
+enable_testing()
+add_executable(music_master_audio_core_tests tests/audio_core_test.cpp)
+target_link_libraries(music_master_audio_core_tests PRIVATE music_master_audio_core)
+if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
+  target_compile_options(music_master_audio_core_tests PRIVATE -Wall -Wextra -Wpdantic -Werror)
+endif()
+add_test(NAME music_master_audio_core_tests COMMAND music_master_audio_core_tests)

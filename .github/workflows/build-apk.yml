@@ -31,6 +31,12 @@ jobs:
       - name: Установить пакеты
         run: npm ci
 
+      - name: Проверить нативное C++-ядро аудио
+        run: |
+          cmake -S native/audio-core -B /tmp/music-master-native-audio-core -DCMAKE_BUILD_TYPE=Release
+          cmake --build /tmp/music-master-native-audio-core --parallel 2
+          ctest --test-dir /tmp/music-master-native-audio-core --output-on-failure
+
       - name: Собрать встроенную страницу студии
         run: node scripts/build-studio.js
 
