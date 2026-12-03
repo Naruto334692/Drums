@@ -1,7 +1,7 @@
 // Проверка студии: громкость (LUFS), истинный пик, лимитер, мастеринг, микс, чистка голоса, WAV, звуки.
 // Сборка и запуск: npx esbuild scripts/studio-check.ts --bundle --platform=node --format=cjs --outfile=/tmp/studio-check.js && node /tmp/studio-check.js
 import {
-  RATE, loudness, truePeak, samplePeak, toDb, fromDb, limit, compress, master, MASTER_PRESETS, mixdown, guardPeaks, noiseGateStereo,
+  RATE, loudness, truePeak, samplePeak, toDb, fromDb, limit, compress, master, MASTER_PRESETS, mixdown, guardPeaks, noiseGateStereo, applyTrackEq,
   fitTo, cleanVoice, encodeWav16, peaksOf, measure,
 } from '../src/studio/dsp';
 import { GROOVES, SOUNDS, renderGroove, renderInstrument, renderSound, pieceInfo, INSTRUMENTS } from '../src/studio/gen';
@@ -143,6 +143,23 @@ async function main() {
     const hot = { L: new Float32Array(10).fill(2), R: new Float32Array(10).fill(1) };
     const red = guardPeaks(hot.L, hot.R);
     ok('Защита от перегруза опускает уровень', near(samplePeak([hot.L, hot.R]), 0.98, 1e-6) && near(red, 6.2, 0.1), red.toFixed(2));
+  }
+
+  // 7a. Эквалайзер отдельной дорожки
+  {
+    const low = sine(100, 0.2, 2), high = sine(4000, 0.2, 2);
+    const lowR = Float32Array.from(low), highR = Float32Array.from(high);
+    const beforeLow = Math.sqrt(low.reduce((a, v) => a + v * v, 0) / low.length);
+    const beforeHigh = Math.sqrt(high.reduce((a, v) => a + v * v, 0) / high.length);
+    applyTrackEq(low, lowR, { low: 6, mid: 0, high: 0 });
+    const afterLow = Math.sqrt(low.reduce((a, v) => a + v * v, 0) / low.length);
+    const afterHigh = Math.sqrt(high.reduce((a, v) => a + v * v, 0) / high.length);
+    ok('EQ дорожки: низ усиливается при подъёме НЧ', toDb(afterLow / beforeLow) > 4);
+    ok('EQ дорожки: необработанная дорожка не меняется', near(afterHigh, beforeHigh, 1e-6));
+    ok('EQ дорожки: стереоканалы обрабатываются одинаково', near(low[ RATE ], lowR[ RATE ], 1e-6));
+    const flat = sine(440, 0.2, 1), flatCopy = Float32Array.from(flat);
+    applyTrackEq(flat, null, { low: 0, mid: 0, high: 0 });
+    ok('EQ дорожки: нулевые настройки отключают обработку', flat.every((v, i) => v === flatCopy[i]));
   }
 
   // 8. Чистка голоса: шум в паузах падает, речь остаётся
