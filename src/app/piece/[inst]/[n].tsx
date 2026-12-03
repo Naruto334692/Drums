@@ -1,9 +1,10 @@
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { View } from 'react-native';
 import { Icon } from '../../../components/Icon';
 import { ChordBoxes, ScoreView } from '../../../components/ScoreView';
 import { Btn, Card, Chip, Screen, Stepper, T, Toggle } from '../../../components/ui';
+import { loadLessonSettings, saveLessonSettings } from '../../../lib/lessonSettings';
 import { usePiecePlayer } from '../../../lib/piecePlayer';
 import { clampTempo, useStore } from '../../../lib/store';
 import { useTheme } from '../../../lib/theme';
@@ -39,6 +40,26 @@ function PieceView({ inst, piece }: { inst: InstId; piece: Piece }) {
   const [timbre, setTimbre] = useState<Timbre>('piano');
   const [volume, setVolume] = useState(0.8);
   const [speed, setSpeed] = useState(1);
+  const [settingsReady, setSettingsReady] = useState(false);
+
+  useEffect(() => {
+    let mounted = true;
+    void loadLessonSettings().then((settings) => {
+      if (!mounted) return;
+      setVolume(settings.volume);
+      setSpeed(settings.speed);
+      setSettingsReady(true);
+    });
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!settingsReady) return;
+    void saveLessonSettings({ volume, speed });
+  }, [settingsReady, volume, speed]);
+
   const player = usePiecePlayer(`${inst}${n}`, piece.score, bpm, metronome, timbre, volume, speed);
   const lid = learnId(inst, n);
   const done = learned.has(lid);
@@ -81,18 +102,18 @@ function PieceView({ inst, piece }: { inst: InstId; piece: Piece }) {
         <View style={{ gap: 7 }}>
           <T v="eyebrow">Скорость воспроизведения</T>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-            {LESSON_SPEEDS.map((rate) => (
+            {settingsReady ? LESSON_SPEEDS.map((rate) => (
               <Chip key={rate} label={`${rate}×`} on={speed === rate} onPress={() => setSpeed(rate)} />
-            ))}
+            )) : <T v="small" muted>Загрузка сохранённых настроек…</T>}
           </View>
           <T v="small" muted>Тембр нот корректируется при изменении скорости. Для точного изменения темпа упражнения используй BPM выше.</T>
         </View>
         <View style={{ gap: 7 }}>
           <T v="eyebrow">Громкость урока</T>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-            {LESSON_VOLUMES.map((level) => (
+            {settingsReady ? LESSON_VOLUMES.map((level) => (
               <Chip key={level} label={`${Math.round(level * 100)}%`} on={volume === level} onPress={() => setVolume(level)} />
-            ))}
+            )) : <T v="small" muted>Загрузка сохранённых настроек…</T>}
           </View>
         </View>
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>

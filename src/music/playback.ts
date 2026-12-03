@@ -9,3 +9,41 @@ export function clampLessonVolume(value: number): number {
 export function clampLessonSpeed(value: number): number {
   return Number.isFinite(value) ? Math.min(1.5, Math.max(0.5, value)) : 1;
 }
+
+
+export interface LessonSettings {
+  volume: number;
+  speed: number;
+}
+
+/** Настройки по умолчанию для нового устройства или повреждённой записи. */
+export const DEFAULT_LESSON_SETTINGS: Readonly<LessonSettings> = {
+  volume: 0.8,
+  speed: 1,
+};
+
+/** Нормализует данные из локального хранилища, не доверяя их формату. */
+export function normalizeLessonSettings(value: unknown): LessonSettings {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    return { ...DEFAULT_LESSON_SETTINGS };
+  }
+  const input = value as Record<string, unknown>;
+  return {
+    volume: typeof input.volume === 'number'
+      ? clampLessonVolume(input.volume)
+      : DEFAULT_LESSON_SETTINGS.volume,
+    speed: typeof input.speed === 'number'
+      ? clampLessonSpeed(input.speed)
+      : DEFAULT_LESSON_SETTINGS.speed,
+  };
+}
+
+/** Безопасно читает JSON настроек; при ошибке возвращает значения по умолчанию. */
+export function parseLessonSettings(raw: string | null): LessonSettings {
+  if (!raw) return { ...DEFAULT_LESSON_SETTINGS };
+  try {
+    return normalizeLessonSettings(JSON.parse(raw) as unknown);
+  } catch {
+    return { ...DEFAULT_LESSON_SETTINGS };
+  }
+}

@@ -1,4 +1,12 @@
-import { clampLessonSpeed, clampLessonVolume, LESSON_SPEEDS, LESSON_VOLUMES } from '../src/music/playback';
+import {
+  clampLessonSpeed,
+  clampLessonVolume,
+  DEFAULT_LESSON_SETTINGS,
+  LESSON_SPEEDS,
+  LESSON_VOLUMES,
+  normalizeLessonSettings,
+  parseLessonSettings,
+} from '../src/music/playback';
 
 for (const value of [-1, 0, 0.25, 0.5, 1, 1.5, 2]) {
   const actual = clampLessonVolume(value);
@@ -10,4 +18,18 @@ if (clampLessonSpeed(0.1) !== 0.5 || clampLessonSpeed(2) !== 1.5) throw new Erro
 if (clampLessonSpeed(Number.NaN) !== 1) throw new Error('NaN speed fallback is not normal speed');
 if (LESSON_SPEEDS.some((x) => x < 0.5 || x > 1.5) || !LESSON_SPEEDS.includes(1)) throw new Error('Invalid speed presets');
 if (LESSON_VOLUMES.some((x) => x < 0 || x > 1) || !LESSON_VOLUMES.includes(1)) throw new Error('Invalid volume presets');
-console.log('OK lesson playback controls: volume bounds, speed bounds and presets');
+
+const defaultSettings = parseLessonSettings(null);
+if (defaultSettings.volume !== 0.8 || defaultSettings.speed !== 1) throw new Error('Default lesson settings changed');
+const restored = parseLessonSettings(JSON.stringify({ volume: 0.5, speed: 1.25 }));
+if (restored.volume !== 0.5 || restored.speed !== 1.25) throw new Error('Saved lesson settings were not restored');
+const clamped = parseLessonSettings(JSON.stringify({ volume: 3, speed: 0.1 }));
+if (clamped.volume !== 1 || clamped.speed !== 0.5) throw new Error('Persisted values were not clamped');
+const partial = normalizeLessonSettings({ volume: 0.25 });
+if (partial.volume !== 0.25 || partial.speed !== DEFAULT_LESSON_SETTINGS.speed) throw new Error('Partial settings fallback failed');
+const corrupted = parseLessonSettings('{broken-json');
+if (corrupted.volume !== 0.8 || corrupted.speed !== 1) throw new Error('Corrupt settings must fall back safely');
+const wrongShape = parseLessonSettings(JSON.stringify([1, 2]));
+if (wrongShape.volume !== 0.8 || wrongShape.speed !== 1) throw new Error('Invalid settings shape must fall back safely');
+
+console.log('OK lesson playback controls and persistence: bounds, presets, restore and corrupt-data fallback');
