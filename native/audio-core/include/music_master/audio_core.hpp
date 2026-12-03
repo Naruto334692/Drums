@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <array>
 
 namespace music_master::audio {
 
@@ -20,6 +21,36 @@ struct NoteEvent {
   std::uint32_t releaseFrames{128};
   Waveform waveform{Waveform::Sine};
 };
+
+/**
+ * Caller-owned Karplus-Strong plucked-string voice. Fixed storage keeps the
+ * render callback allocation-free. Reinitialize before reusing a voice.
+ */
+struct PluckedStringVoice {
+  static constexpr std::size_t kMaxDelayFrames = 8192;
+  std::array<float, kMaxDelayFrames> delay{};
+  std::uint32_t delayLength{0};
+  std::uint32_t writeIndex{0};
+  float gain{0.25F};
+  float pan{0.0F};
+  float damping{0.996F};
+  bool active{false};
+};
+
+bool startPluckedString(
+    PluckedStringVoice& voice,
+    float frequencyHz,
+    float sampleRate,
+    float gain = 0.25F,
+    float pan = 0.0F,
+    std::uint32_t seed = 1) noexcept;
+
+/** Add a voice to existing stereo buffers; does not clear or allocate. */
+bool renderPluckedString(
+    PluckedStringVoice& voice,
+    std::size_t frameCount,
+    float* outputLeft,
+    float* outputRight) noexcept;
 
 struct RenderStats {
   std::uint32_t renderedEvents{0};

@@ -11,6 +11,9 @@ using music_master::audio::NoteEvent;
 using music_master::audio::RenderStats;
 using music_master::audio::Waveform;
 using music_master::audio::renderStereo;
+using music_master::audio::PluckedStringVoice;
+using music_master::audio::startPluckedString;
+using music_master::audio::renderPluckedString;
 
 namespace {
 int failures = 0;
@@ -115,6 +118,24 @@ int main() {
     std::vector<float> left(16, 1.0F), right(16, 1.0F);
     check("zero-event blocks clear output", renderStereo(nullptr, 0, 0, 16, sampleRate, left.data(), right.data()) && allZero(left, 0, 16) && allZero(right, 0, 16));
     check("zero-length blocks are accepted", renderStereo(nullptr, 0, 0, 0, sampleRate, left.data(), right.data()));
+  }
+
+
+  // Karplus-Strong string voice: deterministic excitation, stereo placement and decay.
+  {
+    PluckedStringVoice voiceA{}, voiceB{};
+    std::vector<float> leftA(8192, 0.0F), rightA(8192, 0.0F);
+    std::vector<float> leftB(8192, 0.0F), rightB(8192, 0.0F);
+    const bool startedA = startPluckedString(voiceA, 110.0F, sampleRate, 0.7F, -1.0F, 42U);
+    const bool startedB = startPluckedString(voiceB, 110.0F, sampleRate, 0.7F, -1.0F, 42U);
+    check("starts valid Karplus-Strong string", startedA && startedB);
+    check("string pitch maps to sample delay", voiceA.delayLength == 436U);
+    check("plucked string renders caller buffers", renderPluckedString(voiceA, leftA.size(), leftA.data(), rightA.data()));
+    check("plucked string is isolated to selected stereo side", energy(rightA) == 0.0 && energy(leftA) > 0.01);
+    check("string output remains finite", std::all_of(leftA.begin(), leftA.end(), [](float v) { return std::isfinite(v); }));
+    renderPluckedString(voiceB, leftB.size(), leftB.data(), rightB.data());
+    check("same seed produces repeatable pluck", leftA == leftB && rightA == rightB);
+    check("rejects out-of-range string pitch", !startPluckedString(voiceB, 5.0F, sampleRate, 0.5F, 0.0F, 1U));
   }
 
   std::cout << (failures == 0 ? "All native audio core checks passed.\n" : "Native audio core checks failed: " + std::to_string(failures) + "\n");

@@ -136,4 +136,72 @@ bool renderStereo(
   return true;
 }
 
+
+bool startPluckedString(
+    PluckedStringVoice& voice,
+    float frequencyHz,
+    float sampleRate,
+    float gain,
+    float pan,
+    std::uint32_t seed) noexcept {
+  voice.active = false;
+  if (!std::isfinite(frequencyHz) || !std::isfinite(sampleRate) ||
+      !std::isfinite(gain) || !std::isfinite(pan) ||
+      sampleRate < kMinSampleRate || sampleRate > kMaxSampleRate ||
+      frequencyHz < 20.0F || frequencyHz > 2000.0F ||
+      frequencyHz >= sampleRate * 0.5F || gain < 0.0F || gain > kMaxGain ||
+      pan < -1.0F || pan > 1.0F) {
+    return false;
+  }
+
+  const auto requestedDelay = static_cast<std::uint32_t>(
+      std::lround(static_cast<double>(sampleRate) / frequencyHz));
+  if (requestedDelay < 2 || requestedDelay > PluckedStringVoice::kMaxDelayFrames) {
+    return false;
+  }
+
+  voice.delayLength = requestedDelay;
+  voice.writeIndex = 0;
+  voice.gain = gain;
+  voice.pan = pan;
+  voice.damping = 0.996F;
+  std::uint32_t randomState = seed == 0 ? 1U : seed;
+  for (std::uint32_t i = 0; i < voice.delayLength; ++i) {
+    randomState = randomState * 1664525U + 1013904223U;
+    const float noise = static_cast<float>((randomState >> 8U) & 0xFFFFU) / 32767.5F - 1.0F;
+    // A soft triangular excitation avoids an excessively bright initial click.
+    const float position = static_cast<float>(i) / static_cast<float>(voice.delayLength);
+    const float shape = 0.65F + 0.35F * (1.0F - std::abs(2.0F * position - 1.0F));
+    voice.delay[i] = noise * shape * 0.5F;
+  }
+  voice.active = true;
+  return true;
+}
+
+bool renderPluckedString(
+    PluckedStringVoice& voice,
+    std::size_t frameCount,
+    float* outputLeft,
+    float* outputRight) noexcept {
+  if (outputLeft == nullptr || outputRight == nullptr) return false;
+  if (!voice.active || voice.delayLength < 2 ||
+      voice.delayLength > PluckedStringVoice::kMaxDelayFrames ||
+      voice.writeIndex >= voice.delayLength) return false;
+
+  const double panAngle = (static_cast<double>(voice.pan) + 1.0) * kPi * 0.25;
+  const float leftPan = static_cast<float>(std::cos(panAngle));
+  const float rightPan = static_cast<float>(std::sin(panAngle));
+  for (std::size_t frame = 0; frame < frameCount; ++frame) {
+    const std::uint32_t current = voice.writeIndex;
+    const std::uint32_t next = (current + 1U) % voice.delayLength;
+    const float sample = voice.delay[current];
+    const float averaged = 0.5F * (sample + voice.delay[next]);
+    voice.delay[current] = averaged * voice.damping;
+    voice.writeIndex = next;
+    outputLeft[frame] += sample * voice.gain * leftPan;
+    outputRight[frame] += sample * voice.gain * rightPan;
+  }
+  return true;
+}
+
 }  // namespace music_master::audio
