@@ -382,7 +382,7 @@ export const MASTER_PRESETS: MasterPreset[] = [
   { id: 'voice', name: 'Голос', hint: 'Подкаст и вокал: разборчиво и ровно', s: { lufs: -16, ceiling: -1, hp: 80, low: -1, mid: 2, high: 1.5, comp: 55, width: 100, noiseGate: 0 } },
   { id: 'warm', name: 'Тёплый', hint: 'Плотный низ, мягкий верх', s: { lufs: -14, ceiling: -1, hp: 30, low: 2, mid: -0.5, high: 1, comp: 35, width: 110, noiseGate: 0 } },
   { id: 'loud', name: 'Громко', hint: 'Максимум плотности, заметное сжатие', s: { lufs: -9, ceiling: -0.5, hp: 35, low: 1.5, mid: 1, high: 3, comp: 60, width: 120, noiseGate: 0 } },
-  { id: 'soft', name: 'Мягко', hint: 'Акустика и спокойная музыка', s: { lufs: -16, ceiling: -1, hp: 30, low: 1, mid: 0, high: 0.5, comp: 15, width: 100 } },
+  { id: 'soft', name: 'Мягко', hint: 'Акустика и спокойная музыка', s: { lufs: -16, ceiling: -1, hp: 30, low: 1, mid: 0, high: 0.5, comp: 15, width: 100, noiseGate: 0 } },
 ];
 
 export interface MasterReport {
