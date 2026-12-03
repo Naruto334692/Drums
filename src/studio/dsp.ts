@@ -8,6 +8,48 @@
 
 export const RATE = 44100;
 
+
+/** Параметры обработки отдельной дорожки. Диапазоны совпадают с контролами интерфейса. */
+export interface TrackFxSettings {
+  low: number;
+  mid: number;
+  high: number;
+  comp: number;
+  delayMix: number;
+  delayTimeMs: number;
+  delayFeedback: number;
+  reverb: number;
+}
+
+export const DEFAULT_TRACK_FX: Readonly<TrackFxSettings> = Object.freeze({
+  low: 0, mid: 0, high: 0, comp: 0,
+  delayMix: 0, delayTimeMs: 260, delayFeedback: 30, reverb: 0,
+});
+
+/** Нормализует пользовательские/загруженные настройки, не пропуская NaN и значения вне диапазона. */
+export function normalizeTrackFx(input?: Partial<TrackFxSettings> | null): TrackFxSettings {
+  const value = (key: keyof TrackFxSettings, min: number, max: number): number => {
+    const raw = input?.[key];
+    const n = typeof raw === 'number' && Number.isFinite(raw) ? raw : DEFAULT_TRACK_FX[key];
+    return Math.max(min, Math.min(max, n));
+  };
+  return {
+    low: value('low', -12, 12),
+    mid: value('mid', -12, 12),
+    high: value('high', -12, 12),
+    comp: value('comp', 0, 100),
+    delayMix: value('delayMix', 0, 100),
+    delayTimeMs: value('delayTimeMs', 40, 700),
+    delayFeedback: value('delayFeedback', 0, 80),
+    reverb: value('reverb', 0, 100),
+  };
+}
+
+/** Независимая копия цепочки эффектов — безопасна для пресетов и истории. */
+export function copyTrackFx(input?: Partial<TrackFxSettings> | null): TrackFxSettings {
+  return normalizeTrackFx(input);
+}
+
 // ------------------------------------------------------------------------------------------------ фильтры
 
 export interface Bq {

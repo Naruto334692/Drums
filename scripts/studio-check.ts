@@ -1,7 +1,7 @@
 // Проверка студии: громкость (LUFS), истинный пик, лимитер, мастеринг, микс, чистка голоса, WAV, звуки.
 // Сборка и запуск: npx esbuild scripts/studio-check.ts --bundle --platform=node --format=cjs --outfile=/tmp/studio-check.js && node /tmp/studio-check.js
 import {
-  RATE, loudness, truePeak, samplePeak, toDb, fromDb, limit, compress, master, MASTER_PRESETS, mixdown, guardPeaks, noiseGateStereo, applyTrackEq, applyTrackCompressor, applyTrackDelay, applyTrackReverb,
+  RATE, loudness, truePeak, samplePeak, toDb, fromDb, limit, compress, master, MASTER_PRESETS, mixdown, guardPeaks, noiseGateStereo, applyTrackEq, applyTrackCompressor, applyTrackDelay, applyTrackReverb, normalizeTrackFx, copyTrackFx, DEFAULT_TRACK_FX,
   fitTo, cleanVoice, encodeWav16, peaksOf, measure,
 } from '../src/studio/dsp';
 import { GROOVES, SOUNDS, renderGroove, renderInstrument, renderSound, pieceInfo, INSTRUMENTS } from '../src/studio/gen';
@@ -23,6 +23,26 @@ let sd = 12345;
 const rnd = () => ((sd = (sd * 1664525 + 1013904223) >>> 0) / 4294967296) * 2 - 1;
 
 async function main() {
+  // 0. Нормализация и копирование цепочек эффектов
+  {
+    const defaults = normalizeTrackFx();
+    ok('FX preset: пустые настройки получают безопасные значения по умолчанию', defaults.delayTimeMs === DEFAULT_TRACK_FX.delayTimeMs && defaults.comp === 0);
+    const normalized = normalizeTrackFx({
+      low: 99, mid: -99, high: Number.NaN, comp: 140,
+      delayMix: -10, delayTimeMs: 900, delayFeedback: 95, reverb: 50,
+    });
+    ok('FX preset: EQ ограничивается диапазоном ±12 дБ', normalized.low === 12 && normalized.mid === -12 && normalized.high === 0);
+    ok('FX preset: динамика и эффекты ограничиваются допустимыми значениями',
+      normalized.comp === 100 && normalized.delayMix === 0 && normalized.delayTimeMs === 700 &&
+      normalized.delayFeedback === 80 && normalized.reverb === 50);
+    const original = normalizeTrackFx({ low: 3, delayMix: 45, reverb: 20 });
+    const copied = copyTrackFx(original);
+    copied.low = -5;
+    ok('FX preset: копия не меняет исходную цепочку', original.low === 3 && copied.low === -5);
+    ok('FX preset: неизвестные и отсутствующие поля не протекают в результат',
+      Object.keys(copied).length === Object.keys(DEFAULT_TRACK_FX).length);
+  }
+
   // 1. Громкость: по EBU TECH 3341 стерео-синус 1 кГц с пиком −23 dBFS в обоих каналах даёт −23,0 LUFS
   {
     const a = fromDb(-23);

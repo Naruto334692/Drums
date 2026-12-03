@@ -28,7 +28,7 @@
 
   var S = {
     bpm: 100, metro: true, countIn: true, latency: 0,
-    tracks: [], nextId: 1, ver: 1,
+    tracks: [], nextId: 1, ver: 1, fxPresets: [],
     pos: 0, playing: false, t0: 0, src: null, metroSrc: null,
     mix: null, master: null, listen: 'mix',
     settings: Object.assign({}, E.MASTER_PRESETS[0].s), preset: 'std',
@@ -211,7 +211,7 @@
   function addTrack(t) {
     t.id = S.nextId++;
     if (t.gainDb == null) t.gainDb = t.kind === 'voice' || t.kind === 'file' ? 0 : -3;
-    t.pan = t.pan || 0; t.mute = !!t.mute; t.solo = !!t.solo; t.offset = t.offset || 0; t.fx = Object.assign({ low:0, mid:0, high:0, comp:0, delayMix:0, delayTimeMs:260, delayFeedback:30, reverb:0 }, t.fx || {});
+    t.pan = t.pan || 0; t.mute = !!t.mute; t.solo = !!t.solo; t.offset = t.offset || 0; t.fx = E.normalizeTrackFx(t.fx);
     S.tracks.push(t);
     return t;
   }
@@ -631,6 +631,57 @@
     inp.addEventListener('input', function () { var v = parseFloat(inp.value); out.textContent = fmtFn(v); onInput(v); });
     return h('div', { class: 'ctl' }, h('span', { text: label }), inp, out);
   }
+  function persistFxPresets() {
+    idbPut('fx-presets', S.fxPresets);
+  }
+  function fxPresetControls(t) {
+    var select = h('select', { 'aria-label': 'Сохранённая цепочка эффектов' });
+    if (!S.fxPresets.length) select.appendChild(h('option', { value: '', text: 'Нет сохранённых цепочек' }));
+    S.fxPresets.forEach(function (p) {
+      select.appendChild(h('option', { value: p.id, text: p.name }));
+    });
+    var name = h('input', { type: 'text', maxlength: 40, placeholder: 'Название цепочки', value: t.name + ' FX', 'aria-label': 'Название цепочки эффектов' });
+    var save = h('button', { class: 'sm', type: 'button', text: 'Сохранить цепочку' });
+    var apply = h('button', { class: 'sm', type: 'button', text: 'Применить', disabled: !S.fxPresets.length });
+    var remove = h('button', { class: 'sm danger', type: 'button', text: 'Удалить', disabled: !S.fxPresets.length });
+    function selectedPreset() {
+      return S.fxPresets.filter(function (p) { return p.id === select.value; })[0] || null;
+    }
+    save.addEventListener('click', function () {
+      var label = name.value.trim().slice(0, 40);
+      if (!label) { status('Укажи название цепочки эффектов.', true); name.focus(); return; }
+      var existing = S.fxPresets.filter(function (p) { return p.name.toLocaleLowerCase() === label.toLocaleLowerCase(); })[0];
+      var preset = { id: existing ? existing.id : 'fx-' + Date.now().toString(36), name: label, fx: E.copyTrackFx(t.fx) };
+      if (existing) S.fxPresets = S.fxPresets.map(function (p) { return p.id === existing.id ? preset : p; });
+      else {
+        if (S.fxPresets.length >= 30) { status('Достигнут лимит: 30 цепочек. Удали ненужную.', true); return; }
+        S.fxPresets.push(preset);
+      }
+      persistFxPresets();
+      renderTracks();
+      status(existing ? 'Цепочка «' + label + '» обновлена.' : 'Цепочка «' + label + '» сохранена.');
+    });
+    apply.addEventListener('click', function () {
+      var preset = selectedPreset();
+      if (!preset) { status('Сначала выбери сохранённую цепочку.', true); return; }
+      t.fx = E.copyTrackFx(preset.fx);
+      changed(true);
+      status('Цепочка «' + preset.name + '» применена к дорожке «' + t.name + '».');
+    });
+    remove.addEventListener('click', function () {
+      var preset = selectedPreset();
+      if (!preset) { status('Выбери цепочку для удаления.', true); return; }
+      if (!window.confirm('Удалить сохранённую цепочку «' + preset.name + '»?')) return;
+      S.fxPresets = S.fxPresets.filter(function (p) { return p.id !== preset.id; });
+      persistFxPresets();
+      renderTracks();
+      status('Цепочка «' + preset.name + '» удалена.');
+    });
+    return h('div', { class: 'fx-presets' },
+      h('div', { class: 'row' }, name, save),
+      h('div', { class: 'row' }, select, apply, remove));
+  }
+
   function renderTracks() {
     var box = $('tracks');
     box.textContent = '';
@@ -667,6 +718,7 @@
         slider('Delay · обратная связь', 0, 80, 5, t.fx.delayFeedback, function (v) { return v + '%'; }, function (v) { t.fx.delayFeedback = v; changed(false); }),
         slider('Reverb · пространство', 0, 100, 5, t.fx.reverb, function (v) { return v + '%'; }, function (v) { t.fx.reverb = v; changed(false); }));
       card.appendChild(eq);
+      card.appendChild(fxPresetControls(t));
       card.style.setProperty('--tc', k.color);
       if (genKind(t)) {
         var rep = h('input', { type: 'number', min: 1, max: Math.max(1, Math.floor(MAXSEC / unitSec(t))), value: t.repeats, inputmode: 'numeric', style: 'width:72px', 'aria-label': 'Сколько раз повторить' });
@@ -1075,7 +1127,7 @@
     $('countin').setAttribute('aria-pressed', String(S.countIn));
     for (var i = 0; i < meta.tracks.length; i++) {
       var m = meta.tracks[i];
-      var t = { id: m.id, kind: m.kind, name: m.name, gainDb: m.gainDb, pan: m.pan, mute: m.mute, solo: m.solo, offset: m.offset, params: m.params, fx: Object.assign({ low:0, mid:0, high:0, comp:0, delayMix:0, delayTimeMs:260, delayFeedback:30, reverb:0 }, m.fx || {}), repeats: m.repeats, clean: m.clean };
+      var t = { id: m.id, kind: m.kind, name: m.name, gainDb: m.gainDb, pan: m.pan, mute: m.mute, solo: m.solo, offset: m.offset, params: m.params, fx: E.normalizeTrackFx(m.fx), repeats: m.repeats, clean: m.clean };
       try {
         if (genKind(t)) { await tick(); renderUnit(t); t.repeats = m.repeats; clampRepeats(t); }
         else {
@@ -1140,6 +1192,14 @@
     $('expMix').addEventListener('click', function () { exportWav('mix'); });
     $('expMaster').addEventListener('click', function () { if (masterFresh()) exportWav('master'); });
     window.addEventListener('resize', function () { S.tracks.forEach(function () { /* перерисуем ниже */ }); renderTracks(); });
+    idbGet('fx-presets').then(function (presets) {
+      if (Array.isArray(presets)) {
+        S.fxPresets = presets.slice(0, 30).filter(function (p) {
+          return p && typeof p.id === 'string' && typeof p.name === 'string' && p.name.trim();
+        }).map(function (p) { return { id: p.id, name: p.name.slice(0, 40), fx: E.copyTrackFx(p.fx) }; });
+        renderTracks();
+      }
+    });
     idbGet('meta').then(function (meta) {
       if (meta && meta.tracks && meta.tracks.length && !S.tracks.length) {
         $('restore').hidden = false;
