@@ -67,11 +67,14 @@ class RealtimePluckedStringEngine final {
   bool valid_{false};
   float sampleRate_{48000.0F};
   std::uint64_t nextFrame_{0};
-  std::atomic<std::uint64_t> publishedFrame_{0};
+  // Use 32-bit atomics for lock-free operation on 32-bit Android ABIs too.
+  std::atomic<std::uint32_t> publishedFrameSequence_{0};
+  std::atomic<std::uint32_t> publishedFrameLow_{0};
+  std::atomic<std::uint32_t> publishedFrameHigh_{0};
 
   std::array<PluckCommand, kCommandCapacity> commands_{};
-  std::atomic<std::uint64_t> writeIndex_{0};
-  std::atomic<std::uint64_t> readIndex_{0};
+  std::atomic<std::uint32_t> writeIndex_{0};
+  std::atomic<std::uint32_t> readIndex_{0};
 
   // Producer-thread-only state (see SPSC threading contract).
   bool hasScheduledFrame_{false};

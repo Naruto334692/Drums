@@ -4,6 +4,10 @@
 #include <cmath>
 
 namespace music_master::audio {
+
+static_assert(std::atomic<std::uint32_t>::is_always_lock_free,
+              "Realtime engine requires lock-free 32-bit atomics");
+
 namespace {
 
 constexpr float kMinSampleRate = 8000.0F;
@@ -43,7 +47,8 @@ RealtimePluckedStringEngine::RealtimePluckedStringEngine(
     : valid_(validSampleRate(sampleRate)),
       sampleRate_(sampleRate),
       nextFrame_(startFrame),
-      publishedFrame_(startFrame) {}
+      publishedFrameLow_(static_cast<std::uint32_t>(startFrame)),
+      publishedFrameHigh_(static_cast<std::uint32_t>(startFrame >> 32U)) {}
 
 bool RealtimePluckedStringEngine::schedulePluck(
     std::uint64_t startFrame,
@@ -58,8 +63,8 @@ bool RealtimePluckedStringEngine::schedulePluck(
     return false;
   }
 
-  const std::uint64_t write = writeIndex_.load(std::memory_order_relaxed);
-  const std::uint64_t read = readIndex_.load(std::memory_order_acquire);
+  const std::uint32_t write = writeIndex_.load(std::memory_order_relaxed);
+  const std::uint32_t read = readIndex_.load(std::memory_order_acquire);
   if (write - read >= kCommandCapacity) {
     return false;
   }
@@ -104,11 +109,11 @@ bool RealtimePluckedStringEngine::renderBlock(
 
   const std::uint64_t blockStart = nextFrame_;
   const std::uint64_t blockEnd = blockStart + frameCount;
-  const std::uint64_t availableWrite = writeIndex_.load(std::memory_order_acquire);
-  std::uint64_t read = readIndex_.load(std::memory_order_relaxed);
+  const std::uint32_t availableWrite = writeIndex_.load(std::memory_order_acquire);
+  std::uint32_t read = readIndex_.load(std::memory_order_relaxed);
   std::size_t renderedUntil = 0;
 
-  while (read < availableWrite) {
+  while (read != availableWrite) {
     const PluckCommand command = commands_[read % kCommandCapacity];
     // An event on the right edge belongs to the following block.
     if (command.startFrame >= blockEnd) {
@@ -153,7 +158,11 @@ bool RealtimePluckedStringEngine::renderBlock(
 
   readIndex_.store(read, std::memory_order_release);
   nextFrame_ = blockEnd;
-  publishedFrame_.store(nextFrame_, std::memory_order_release);
+  // Publish a coherent 64-bit frame counter using only lock-free 32-bit atomics.
+  publishedFrameSequence_.fetch_add(1U, std::memory_order_acq_rel);
+  publishedFrameLow_.store(static_cast<std::uint32_t>(nextFrame_), std::memory_order_relaxed);
+  publishedFrameHigh_.store(static_cast<std::uint32_t>(nextFrame_ >> 32U), std::memory_order_relaxed);
+  publishedFrameSequence_.fetch_add(1U, std::memory_order_release);
 
   if (stats != nullptr) {
     for (const PluckedStringVoice& voice : voices_.voices) {
@@ -166,7 +175,21 @@ bool RealtimePluckedStringEngine::renderBlock(
 }
 
 std::uint64_t RealtimePluckedStringEngine::currentFrame() const noexcept {
-  return publishedFrame_.load(std::memory_order_acquire);
+  std::uint32_t sequenceBefore = 0;
+  std::uint32_t sequenceAfter = 0;
+  std::uint32_t low = 0;
+  std::uint32_t high = 0;
+  do {
+    sequenceBefore = publishedFrameSequence_.load(std::memory_order_acquire);
+    if ((sequenceBefore & 1U) != 0U) {
+      continue;
+    }
+    low = publishedFrameLow_.load(std::memory_order_relaxed);
+    high = publishedFrameHigh_.load(std::memory_order_relaxed);
+    sequenceAfter = publishedFrameSequence_.load(std::memory_order_acquire);
+  } while (sequenceBefore != sequenceAfter || (sequenceAfter & 1U) != 0U);
+
+  return (static_cast<std::uint64_t>(high) << 32U) | low;
 }
 
 }  // namespace music_master::audio

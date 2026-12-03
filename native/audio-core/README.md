@@ -42,4 +42,4 @@ ctest --test-dir build/native-audio-core --output-on-failure
 - `RealtimePluckedStringEngine::renderBlock(...)` consumes queued commands and mixes the next stereo block on the audio thread.
 - `RealtimePluckedStringEngine::currentFrame()` exposes the last completed audio block boundary atomically.
 
-The realtime render path uses fixed storage, an SPSC atomic command queue and caller-owned output buffers. It does not allocate memory, acquire mutexes, log, or call JavaScript from the audio thread.
+The realtime render path uses fixed storage, an SPSC command queue built from lock-free 32-bit atomics (including on 32-bit Android targets), and caller-owned output buffers. It does not allocate memory, acquire mutexes, log, or call JavaScript from the audio thread.
