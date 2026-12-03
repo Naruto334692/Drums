@@ -1,7 +1,7 @@
 // Проверка студии: громкость (LUFS), истинный пик, лимитер, мастеринг, микс, чистка голоса, WAV, звуки.
 // Сборка и запуск: npx esbuild scripts/studio-check.ts --bundle --platform=node --format=cjs --outfile=/tmp/studio-check.js && node /tmp/studio-check.js
 import {
-  RATE, loudness, truePeak, samplePeak, toDb, fromDb, limit, compress, master, MASTER_PRESETS, mixdown, guardPeaks,
+  RATE, loudness, truePeak, samplePeak, toDb, fromDb, limit, compress, master, MASTER_PRESETS, mixdown, guardPeaks, noiseGateStereo,
   fitTo, cleanVoice, encodeWav16, peaksOf, measure,
 } from '../src/studio/dsp';
 import { GROOVES, SOUNDS, renderGroove, renderInstrument, renderSound, pieceInfo, INSTRUMENTS } from '../src/studio/gen';
@@ -164,6 +164,32 @@ async function main() {
     const speechDrop = toDb(rms(x, 1.2, 1.8)) - toDb(rms(y, 1.2, 1.8));
     ok('Чистка голоса: пауза тише минимум на 12 дБ', pauseDrop > 12, pauseDrop.toFixed(1) + ' дБ');
     ok('Чистка голоса: речь почти не тронута', Math.abs(speechDrop) < 1.2, speechDrop.toFixed(2) + ' дБ');
+  }
+
+  // 8a. Адаптивное шумоподавление: шум в паузах ниже, полезный сигнал остаётся
+  {
+    const n = RATE * 5;
+    const L = new Float32Array(n), R = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      const t = i / RATE;
+      const voice = t > 1 && t < 2 || t > 3 && t < 4 ? 0.25 * Math.sin(2 * Math.PI * 220 * t) : 0;
+      const noise = 0.008 * rnd();
+      L[i] = voice + noise; R[i] = voice * 0.95 + noise;
+    }
+    const rms = (x: Float32Array, a: number, b: number) => {
+      let sum = 0;
+      for (let i = Math.floor(a * RATE); i < Math.floor(b * RATE); i++) sum += x[i] * x[i];
+      return Math.sqrt(sum / ((b - a) * RATE));
+    };
+    const beforePause = rms(L, 2.2, 2.8), beforeVoice = rms(L, 1.2, 1.8);
+    const reduction = noiseGateStereo(L, R, 75);
+    const pauseDrop = toDb(beforePause / rms(L, 2.2, 2.8));
+    const voiceDrop = toDb(beforeVoice / rms(L, 1.2, 1.8));
+    ok('Шумоподавление уменьшает фон в паузах', pauseDrop > 4, pauseDrop.toFixed(1) + ' дБ');
+    ok('Шумоподавление сохраняет громкую часть сигнала', Math.abs(voiceDrop) < 1.5, voiceDrop.toFixed(2) + ' дБ');
+    ok('Шумоподавление возвращает оценку подавления', reduction > 0);
+    const zeroL = new Float32Array(100), zeroR = new Float32Array(100);
+    ok('Шумоподавление выключено при нулевой силе', noiseGateStereo(zeroL, zeroR, 0) === 0);
   }
 
   // 9. Растяжение и огибающая
