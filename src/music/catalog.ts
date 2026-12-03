@@ -83,6 +83,20 @@ export function metaOf(inst: InstId, n: number): PieceMeta {
   return { inst, n, section: sec, level, j: local - ls[level - 1] };
 }
 
+/** Облегчённые данные строки каталога: не создают партитуру и не запускают генератор нот. */
+export interface PiecePreview {
+  sectionLabel: string;
+  level: number;
+}
+
+export function previewOf(inst: InstId, n: number): PiecePreview | undefined {
+  if (!Number.isInteger(n) || n < 1 || n > totalOf(inst)) return undefined;
+  const meta = metaOf(inst, n);
+  const section = SECTIONS[inst][meta.section];
+  if (!section) return undefined;
+  return { sectionLabel: section.label, level: meta.level };
+}
+
 /** Номера (с 1) в разделе sec и уровне lv (0 = любой) */
 export function rangeOf(inst: InstId, sec: number, lv: number): [number, number] {
   const cnt = SECTIONS[inst][sec].count;

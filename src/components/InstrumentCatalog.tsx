@@ -4,7 +4,7 @@ import { FlatList, Pressable, Text, TextInput, View } from 'react-native';
 import { useStore } from '../lib/store';
 import { MONO, useTheme } from '../lib/theme';
 import type { InstId } from '../music/core';
-import { getPiece, instById, learnedCount, learnId, metaOf, rangeOf, SECTIONS, totalOf } from '../music/catalog';
+import { instById, learnedCount, learnId, previewOf, rangeOf, SECTIONS, totalOf } from '../music/catalog';
 import { Icon } from './Icon';
 import { Btn, Chip, T } from './ui';
 
@@ -14,14 +14,14 @@ const fmt = (n: number) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
 
 const Row = memo(function Row({ inst, n, done, onOpen }: { inst: InstId; n: number; done: boolean; onOpen: (n: number) => void }) {
   const c = useTheme();
-  const meta = metaOf(inst, n);
-  const sec = SECTIONS[inst][meta.section];
-  const p = getPiece(inst, n);
+  const preview = previewOf(inst, n);
+  const sectionLabel = preview?.sectionLabel ?? 'Упражнение';
+  const level = preview?.level ?? 1;
   return (
     <Pressable
       onPress={() => onOpen(n)}
       accessibilityRole="button"
-      accessibilityLabel={`Упражнение ${n}. ${sec.label}. Уровень ${meta.level}${done ? '. Выучено' : ''}`}
+      accessibilityLabel={`Упражнение ${n}. ${sectionLabel}. Уровень ${level}${done ? '. Выучено' : ''}`}
       style={({ pressed }) => ({
         height: ROW_H - 8,
         marginBottom: 8,
@@ -39,10 +39,10 @@ const Row = memo(function Row({ inst, n, done, onOpen }: { inst: InstId; n: numb
       <Text style={{ width: 52, color: c.muted, fontFamily: MONO, fontSize: 15, fontWeight: '700', fontVariant: ['tabular-nums'] }}>{`№${n}`}</Text>
       <View style={{ flex: 1, gap: 4 }}>
         <Text numberOfLines={1} style={{ color: c.fg, fontSize: 15, fontWeight: '700' }}>
-          {sec.label}
+          {sectionLabel}
         </Text>
         <Text numberOfLines={1} style={{ color: c.muted, fontSize: 12.5 }}>
-          {`Уровень ${meta.level}${p ? ` · ${p.sub}` : ''}`}
+          {`Уровень ${level} · нотное упражнение`}
         </Text>
       </View>
       {done ? <Icon name="check" color={c.fg} size={20} /> : <Icon name="chevron" color={c.muted} size={22} />}
