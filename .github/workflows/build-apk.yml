@@ -31,6 +31,9 @@ jobs:
       - name: Установить пакеты
         run: npm ci
 
+      - name: Собрать встроенную страницу студии
+        run: node scripts/build-studio.js
+
       - name: Проверить типы
         run: npm run typecheck
 
