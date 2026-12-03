@@ -12,7 +12,7 @@ enum class Waveform : std::uint8_t {
 /** A note event whose timing is expressed in absolute sample frames. */
 struct NoteEvent {
   std::uint64_t startFrame{0};
-  std::uint64_t durationFrames;0};
+  std::uint64_t durationFrames{0};
   float frequencyHz{440.0F};
   float gain{0.25F};
   float pan{0.0F};
@@ -22,11 +22,11 @@ struct NoteEvent {
 };
 
 struct RenderStats {
-  std::uint32_t renderedEvents{;
+  std::uint32_t renderedEvents{0};
   std::uint32_t skippedEvents{0};
 };
 
-//**
+/**
  * Render one stereo block into caller-owned buffers.
  *
  * - Event positions are absolute frames, not wall-clock milliseconds.
