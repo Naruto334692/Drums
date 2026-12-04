@@ -1,5 +1,5 @@
 import { createAudioPlayer, setAudioModeAsync, type AudioPlayer } from 'expo-audio';
-import { File, Paths } from 'expo-file-system';
+import { Directory, File, Paths } from 'expo-file-system';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, Platform } from 'react-native';
 import type { Pattern } from '../data/types';
@@ -31,7 +31,9 @@ export function persist(wav: Uint8Array): Stored {
     const url = URL.createObjectURL(new Blob([wav as BlobPart], { type: 'audio/wav' }));
     return { uri: url, dispose: () => URL.revokeObjectURL(url) };
   }
-  const file = new File(Paths.cache, `mm-loop-${++seq}.wav`);
+  const cacheDirectory = new Directory(Paths.cache, 'MusicMasterAI', 'render-cache');
+  cacheDirectory.create({ idempotent: true, intermediates: true });
+  const file = new File(cacheDirectory, `mm-loop-${++seq}.wav`);
   file.create({ overwrite: true });
   file.write(wav);
   return {

@@ -2,6 +2,7 @@ import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { AppHeader, TeacherProvider } from '../components/Teacher';
 import { StoreProvider } from '../lib/store';
+import { CacheCleanupProvider } from '../lib/cacheCleanup';
 import { useTheme } from '../lib/theme';
 
 function Shell() {
@@ -36,7 +37,9 @@ export default function RootLayout() {
   return (
     <StoreProvider>
       <TeacherProvider>
-        <Shell />
+        <CacheCleanupProvider>
+          <Shell />
+        </CacheCleanupProvider>
       </TeacherProvider>
     </StoreProvider>
   );

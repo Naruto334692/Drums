@@ -43,6 +43,9 @@ jobs:
       - name: Проверить типы
         run: npm run typecheck
 
+      - name: Проверить безопасную политику очистки кэша
+        run: npx esbuild scripts/cache-safety-check.ts --bundle --platform=node --format=cjs --outfile=/tmp/cache-safety-check.js && node /tmp/cache-safety-check.js
+
       - name: Проверить навигацию и поиск разделов
         run: npx esbuild scripts/navigation-check.ts --bundle --platform=node --format=cjs --outfile=/tmp/navigation-check.js && node /tmp/navigation-check.js
 

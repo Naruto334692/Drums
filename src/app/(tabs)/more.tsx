@@ -5,12 +5,14 @@ import { Legend } from '../../components/Diagrams';
 import { Btn, Card, Screen, Stepper, T, Toggle } from '../../components/ui';
 import { useStore } from '../../lib/store';
 import { useTheme } from '../../lib/theme';
+import { useCacheCleanup } from '../../lib/cacheCleanup';
 
 export default function MoreScreen() {
   const c = useTheme();
   const router = useRouter();
   const { tempo, setTempo, metronome, setMetronome, learned, resetProgress, teacher, setTeacher } = useStore();
   const [confirming, setConfirming] = useState(false);
+  const { enabled: cacheReviewEnabled, setEnabled: setCacheReviewEnabled, openReview: openCacheReview } = useCacheCleanup();
 
   return (
     <Screen>
@@ -104,6 +106,21 @@ export default function MoreScreen() {
           Звук синтезируется на телефоне. Он нужен для счёта, темпа и проверки себя, а не заменяет живое звучание инструментов. Упражнения создаются программой по номеру: они разные, но не написаны вручную преподавателем. Проверяй трудные места со своим педагогом. Видеоуроки принадлежат
           их авторам и открываются в браузере. Часть материалов платная, это указано в пометке под названием.
         </T>
+      </Card>
+
+      <T v="eyebrow">Кэш и временные файлы</T>
+      <Card style={{ gap: 12 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+          <View style={{ flex: 1, gap: 4 }}>
+            <T v="h3">Проверять кэш при выходе</T>
+            <T v="small" muted>
+              После сворачивания и следующего открытия будет показан список временных файлов. Автоматического удаления без твоего подтверждения нет.
+            </T>
+          </View>
+          <Toggle value={cacheReviewEnabled} onValueChange={setCacheReviewEnabled} accessibilityLabel="Проверять временный кэш при выходе" />
+        </View>
+        <Btn label="Просмотреть кэш сейчас" onPress={openCacheReview} />
+        <T v="small" muted>Сохранённые проекты, WAV-записи в Documents и прогресс обучения не удаляются.</T>
       </Card>
 
       <T v="eyebrow">Прогресс</T>

@@ -13,7 +13,7 @@
       "bundleIdentifier": "app.barabany.course",
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
-        "NSMicrophoneUsageDescription": "Микрофон нужен тюнеру, чтобы слышать ноту струны. Звук обрабатывается на устройстве и никуда не отправляется."
+        "NSMicrophoneUsageDescription": "Микрофон нужен тюнеру и студии для настройки инструмента и записи голоса. Запись обрабатывается локально, пока ты сам не экспортируешь файл."
       }
     },
     "android": {
@@ -58,7 +58,14 @@
           "imageWidth": 200
         }
       ],
-      "./plugins/withNativeAudio"
+      "./plugins/withNativeAudio",
+      [
+        "expo-file-system",
+        {
+          "supportsOpeningDocumentsInPlace": true,
+          "enableFileSharing": true
+        }
+      ]
     ]
   }
 }
