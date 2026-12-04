@@ -1033,6 +1033,43 @@ export function fitTo(x: Float32Array, len: number, wrap = true): Float32Array {
   return out;
 }
 
+/**
+ * Подготавливает канал декодированного файла для студии с минимальными лишними аллокациями.
+ * Совместимый по частоте и длительности PCM использует исходный буфер без копии.
+ * Для длинной записи копируется только сохраняемый фрагмент, чтобы не удерживать весь исходник.
+ */
+export function prepareImportedAudioChannel(
+  source: Float32Array,
+  sourceRate: number,
+  targetRate: number,
+  maxSeconds: number,
+): { samples: Float32Array; cut: boolean } {
+  if (!(source instanceof Float32Array)) {
+    throw new TypeError('Audio channel must be a Float32Array.');
+  }
+  if (
+    !Number.isFinite(sourceRate) || sourceRate <= 0 ||
+    !Number.isFinite(targetRate) || targetRate <= 0 ||
+    !Number.isFinite(maxSeconds) || maxSeconds <= 0
+  ) {
+    throw new RangeError('Audio import rates and duration must be positive finite numbers.');
+  }
+
+  const maxSamples = Math.floor(maxSeconds * sourceRate);
+  if (!Number.isSafeInteger(maxSamples) || maxSamples < 1) {
+    throw new RangeError('Audio import sample limit is invalid.');
+  }
+
+  const cut = source.length > maxSamples;
+  const limited = cut ? source.subarray(0, maxSamples) : source;
+  if (sourceRate === targetRate) {
+    return { samples: cut ? Float32Array.from(limited) : limited, cut };
+  }
+
+  const targetSamples = Math.round((limited.length * targetRate) / sourceRate);
+  return { samples: fitTo(limited, targetSamples, false), cut };
+}
+
 /** Сжатие огибающей для рисования: наибольший модуль в каждой доле секунды (perSec значений на секунду) */
 export function peaksOf(x: Float32Array, perSec = 40, fs = RATE): Float32Array {
   const per = Math.max(1, Math.round(fs / perSec));

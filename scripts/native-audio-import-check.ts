@@ -22,6 +22,18 @@ for (const length of [0, 1, 2, 3, 4, 5, 7, 48 * 1024]) {
 check('audio chunk size is 48 KiB', NATIVE_AUDIO_CHUNK_BYTES === 48 * 1024);
 check('audio file limit is 150 MiB', NATIVE_AUDIO_MAX_BYTES === 150 * 1024 * 1024);
 check('progress updates are throttled to 512 KiB', NATIVE_AUDIO_PROGRESS_BYTES === 512 * 1024);
+const studioImportSource = fs.readFileSync('src/studio/app.js', 'utf8');
+check('Studio import uses memory-aware PCM preparation instead of unconditional channel copies',
+  studioImportSource.includes('E.prepareImportedAudioChannel') &&
+  !studioImportSource.includes('x = Float32Array.from(x);'));
+check('Studio import releases compressed and decoded buffers before storing the track',
+  studioImportSource.includes('file = null;') &&
+  studioImportSource.includes('ab = null;') &&
+  studioImportSource.includes('buf = null;'));
+const trackImportSource = fs.readFileSync('src/track/app.js', 'utf8');
+check('Track analysis releases the source File after reading compressed bytes',
+  trackImportSource.includes("var fileName = file.name || 'Трек';") &&
+  trackImportSource.includes('file = null;'));
 const nativeImportSource = fs.readFileSync('src/lib/nativeAudioImport.ts', 'utf8');
 check('native picker emits measured progress and final byte total',
   nativeImportSource.includes("t: 'aud-progress'") &&

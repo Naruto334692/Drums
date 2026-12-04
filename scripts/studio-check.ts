@@ -2,7 +2,7 @@
 // Сборка и запуск: npx esbuild scripts/studio-check.ts --bundle --platform=node --format=cjs --outfile=/tmp/studio-check.js && node /tmp/studio-check.js
 import {
   RATE, loudness, truePeak, samplePeak, toDb, fromDb, meterPercent, limit, compress, master, MASTER_PRESETS, normalizeMasterSettings, DEFAULT_MASTER_SETTINGS, mixdown, guardPeaks, mixAutomationEffect, noiseGateStereo, applyTrackEq, applyTrackEqAutomation, applyTrackCompressor, applyTrackCompressorAutomation, applyTrackDelay, applyTrackReverb, normalizeTrackFx, copyTrackFx, DEFAULT_TRACK_FX, normalizeAutomationPoints, normalizeTrackAutomation, evaluateAutomation,
-  fitTo, cleanVoice, encodeWav16, peaksOf, measure,
+  fitTo, prepareImportedAudioChannel, cleanVoice, encodeWav16, peaksOf, measure,
 } from '../src/studio/dsp';
 import { GROOVES, SOUNDS, renderGroove, renderInstrument, renderSound, pieceInfo, INSTRUMENTS } from '../src/studio/gen';
 
@@ -23,6 +23,35 @@ let sd = 12345;
 const rnd = () => ((sd = (sd * 1664525 + 1013904223) >>> 0) / 4294967296) * 2 - 1;
 
 async function main() {
+  // 0.0 Подготовка импортируемого PCM с ограничением памяти
+  {
+    const source = Float32Array.from([0.1, 0.2, 0.3, 0.4]);
+    const direct = prepareImportedAudioChannel(source, RATE, RATE, 1);
+    ok('Audio import: matching sample rate reuses the PCM buffer without a full copy',
+      direct.samples === source && direct.cut === false);
+
+    const long = new Float32Array(RATE * 4);
+    long[0] = 0.25;
+    long[RATE * 2] = -0.5;
+    const trimmed = prepareImportedAudioChannel(long, RATE, RATE, 2);
+    ok('Audio import: long source is copied only to the 2-second retained segment',
+      trimmed.cut && trimmed.samples.length === RATE * 2 &&
+      trimmed.samples.buffer !== long.buffer &&
+      near(trimmed.samples[0], 0.25, 1e-7) &&
+      near(trimmed.samples[RATE], -0.5, 1e-7));
+
+    const resampleSource = new Float32Array(48000);
+    resampleSource[100] = 1;
+    const resampled = prepareImportedAudioChannel(resampleSource, 48000, RATE, 2);
+    ok('Audio import: a different sample rate is resampled into one target buffer',
+      !resampled.cut && resampled.samples.length === RATE &&
+      resampled.samples.buffer !== resampleSource.buffer);
+
+    let invalidRateRejected = false;
+    try { prepareImportedAudioChannel(source, 0, RATE, 1); } catch { invalidRateRejected = true; }
+    ok('Audio import: invalid sample rates are rejected', invalidRateRejected);
+  }
+
   // 0.1 Индикатор уровня мастер-шины
   {
     ok('Meter: тишина не поднимает шкалу', meterPercent(0) === 0);

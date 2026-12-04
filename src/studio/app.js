@@ -1204,27 +1204,41 @@
   async function loadFile(file) {
     if (!file) return;
     status('Читаю файл…');
+    var name = (file.name || 'Файл').replace(/\.[^.]+$/, '').slice(0, 32);
+    var ab = null;
+    var buf = null;
     try {
       ensureCtx();
-      var ab = await file.arrayBuffer();
-      var buf = await ctx.decodeAudioData(ab);
+      ab = await file.arrayBuffer();
+      file = null;
+      buf = await ctx.decodeAudioData(ab);
+      // Сжатые байты не нужны после декодирования; освобождаем ссылку до обработки PCM.
+      ab = null;
       var sr = buf.sampleRate;
       var cut = false;
       var take = function (ch) {
-        var x = buf.getChannelData(Math.min(ch, buf.numberOfChannels - 1));
-        if (x.length > MAXSEC * sr) { x = x.subarray(0, MAXSEC * sr); cut = true; }
-        x = Float32Array.from(x);
-        return sr === RATE ? x : E.fitTo(x, Math.round((x.length * RATE) / sr), false);
+        var prepared = E.prepareImportedAudioChannel(
+          buf.getChannelData(Math.min(ch, buf.numberOfChannels - 1)),
+          sr,
+          RATE,
+          MAXSEC
+        );
+        cut = cut || prepared.cut;
+        return prepared.samples;
       };
       var L = take(0);
       var R = buf.numberOfChannels > 1 ? take(1) : null;
-      var name = (file.name || 'Файл').replace(/\.[^.]+$/, '').slice(0, 32);
+      // После получения самостоятельных PCM-каналов больше не удерживаем AudioBuffer.
+      buf = null;
       var t = addTrack({ kind: 'file', name: name, L: L, R: R, offset: 0 });
       computePeaks(t);
       changed(true, t.id);
       closePanel();
       status('Файл «' + name + '» добавлен' + (cut ? ' (взяты первые 3 минуты)' : '') + '.');
     } catch (e) {
+      // Не оставляем большие временные буферы достижимыми после ошибки.
+      ab = null;
+      buf = null;
       status('Не получилось открыть этот файл. Подойдут WAV, MP3, M4A, OGG.', true);
     }
   }

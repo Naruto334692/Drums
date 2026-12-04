@@ -436,9 +436,11 @@
     pause();
     $('pick').disabled = true;
     try {
+      var fileName = file.name || 'Трек';
       setStatus('Читаю файл…');
       setProgress(0.02);
       var ab = await file.arrayBuffer();
+      file = null;
       setStatus('Декодирую звук…');
       setProgress(0.05);
       var buf;
@@ -466,7 +468,7 @@
       S.perc = pb;
       S.env = res.env;
       S.duration = buf.duration;
-      S.name = file.name || 'Трек';
+      S.name = fileName;
       S.pausedPos = 0;
       S.loopOn = false;
       S.loopA = S.loopB = null;
