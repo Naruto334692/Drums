@@ -234,6 +234,9 @@
       flux[tt] = fluxSum;
     }
 
+    // Reuse FFT scratch buffers for every frame pair; each index is overwritten below.
+    var zr = new Float64Array(N);
+    var zi = new Float64Array(N);
     for (var t2 = 0; t2 < F; t2 += 2) {
       maskFor(t2, maskA);
       var hasB = t2 + 1 < F;
@@ -241,8 +244,6 @@
       loadPair(t2);
       fft.forward(re, im);
       // раздельные спектры двух кадров, умножаем на маски и собираем Z = A + iB
-      var zr = new Float64Array(N);
-      var zi = new Float64Array(N);
       for (var kk = 0; kk < K; kk++) {
         var nk2 = (N - kk) & (N - 1);
         var ar2 = 0.5 * (re[kk] + re[nk2]);

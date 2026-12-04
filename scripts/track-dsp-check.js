@@ -36,6 +36,17 @@ check('stereo downmix still averages channels correctly',
   stereoMono[1] === 0.5 &&
   stereoMono[2] === 0);
 
+const dspSource = fs.readFileSync('src/track/dsp.js', 'utf8');
+const hpssStart = dspSource.indexOf('function hpss(x, opts)');
+const hpssEnd = dspSource.indexOf('function hpssChunked', hpssStart);
+const hpssBody = dspSource.slice(hpssStart, hpssEnd > hpssStart ? hpssEnd : undefined);
+const framePairLoop = hpssBody.indexOf('for (var t2 = 0; t2 < F; t2 += 2)');
+check('HPSS FFT scratch arrays are allocated once outside the frame loop',
+  framePairLoop > 0 &&
+  hpssBody.indexOf('var zr = new Float64Array(N);') >= 0 &&
+  hpssBody.indexOf('var zi = new Float64Array(N);') >= 0 &&
+  hpssBody.indexOf('var zr = new Float64Array(N);') < framePairLoop &&
+  hpssBody.indexOf('var zi = new Float64Array(N);') < framePairLoop);
 check('HPSS uses bounded one-minute cores with sufficient overlap',
   DSP.HPSS_CHUNK_SECONDS === 60 &&
   DSP.HPSS_GUARD_FRAMES === 64 &&
