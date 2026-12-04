@@ -28,6 +28,15 @@ class NativeMusicMasterAudio final
       double gain,
       double pan,
       double seed);
+  bool scheduleTone(
+      jsi::Runtime& runtime,
+      double startFrame,
+      double voiceId,
+      double frequencyHz,
+      double gain,
+      double pan,
+      double waveform);
+  bool releaseTone(jsi::Runtime& runtime, double startFrame, double voiceId);
   void stop(jsi::Runtime& runtime);
 
  private:

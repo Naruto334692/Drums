@@ -10,6 +10,7 @@ find_package(oboe REQUIRED CONFIG)
 target_sources(${CMAKE_PROJECT_NAME} PRIVATE
   ../../../../../native/audio-core/src/audio_core.cpp
   ../../../../../native/audio-core/src/realtime_engine.cpp
+  ../../../../../native/audio-core/src/realtime_synth.cpp
   ../../../../../native/android-audio/OboeAudioOutput.cpp
   ../../../../../native/turbo/NativeMusicMasterAudio.cpp
 )
