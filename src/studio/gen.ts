@@ -150,6 +150,28 @@ function sawVoice(f: number, dur: number, detuneCents: number[]): Float32Array {
   return o;
 }
 
+/** Karplus-Strong: модель щипка струны — физическая модель резонирующей струны. */
+function karplusStrong(freq: number, durSec: number, decay = 0.998): Float32Array {
+  const n = sec(durSec);
+  const period = Math.max(2, Math.round(RATE / freq));
+  let s = 0x1337abc;
+  const buf = new Float32Array(period);
+  for (let i = 0; i < period; i++) {
+    s ^= s << 13; s ^= s >>> 17; s ^= s << 5;
+    buf[i] = ((s >>> 0) / 2147483648) - 1;
+  }
+  const out = new Float32Array(n);
+  let idx = 0;
+  for (let i = 0; i < n; i++) {
+    const v = buf[idx];
+    out[i] = v;
+    const next = idx + 1 >= period ? 0 : idx + 1;
+    buf[idx] = (v + buf[next]) * 0.5 * decay;
+    idx = next;
+  }
+  return out;
+}
+
 function envAD(x: Float32Array, attack: number, decay: number, hold = 0): Float32Array {
   const a = Math.max(1, sec(attack));
   for (let i = 0; i < x.length; i++) {
@@ -188,10 +210,17 @@ export const SOUNDS: SoundDef[] = [
     tonal: false,
     steps: 'x---x---x---x---',
     make: () =>
-      memo('kick', () => {
-        const b = sweep(170, 48, 0.4, 0.13);
-        addInto(b, noiseBuf(3, 0.01, 0.002), 0.25);
-        return b;
+      memo('kick2', () => {
+        // улучшенный удар: питч-свип + tanh-насыщение + шумовой переход
+        const n = sec(0.5);
+        const o = new Float32Array(n);
+        for (let i = 0; i < n; i++) {
+          const t = i / RATE;
+          const f = 46 + 130 * Math.exp(-t / 0.022) + 55 * Math.exp(-t / 0.004);
+          o[i] = Math.tanh(Math.sin(2 * Math.PI * f * t) * 2.5) * Math.exp(-t / 0.17);
+        }
+        addInto(o, noiseBuf(3, 0.008, 0.002), 0.4);
+        return o;
       }),
   },
   {
@@ -200,13 +229,17 @@ export const SOUNDS: SoundDef[] = [
     tonal: false,
     steps: '----x-------x---',
     make: () =>
-      memo('snare', () => {
-        const n = noiseBuf(5, 0.22, 0.06);
-        filterInPlace(n, highpass(1500, 0.7));
-        const t = sweep(240, 170, 0.15, 0.04, 'tri');
-        const o = new Float32Array(Math.max(n.length, t.length));
-        addInto(o, n, 0.7);
-        addInto(o, t, 0.5);
+      memo('snare2', () => {
+        // улучшенный малый: тело + треск + пружина
+        const body = sweep(240, 160, 0.15, 0.04, 'tri');
+        const crack = noiseBuf(5, 0.025, 0.01);
+        filterInPlace(crack, highpass(2200, 0.7));
+        const wire = noiseBuf(5, 0.22, 0.07);
+        filterInPlace(wire, highpass(1400, 0.6));
+        const o = new Float32Array(Math.max(body.length, wire.length));
+        addInto(o, body, 0.55);
+        addInto(o, crack, 0.9);
+        addInto(o, wire, 0.65);
         return o;
       }),
   },
@@ -340,20 +373,16 @@ export const SOUNDS: SoundDef[] = [
   },
   {
     id: 'pluck',
-    name: 'Щипок (мелодия)',
+    name: 'Щипок KS (мелодия)',
     tonal: true,
     steps: 'x-x-x--x-x-x----',
     make: (m) =>
-      memo('pluck' + m, () => {
+      memo('kspluck' + m, () => {
         const f = hz(m);
-        const n = sec(0.45);
-        const o = new Float32Array(n);
-        for (let i = 0; i < n; i++) {
-          const t = i / RATE;
-          const a = Math.sin(2 * Math.PI * f * t) + 0.4 * Math.sin(4 * Math.PI * f * t) + 0.2 * Math.sin(6 * Math.PI * f * t);
-          o[i] = a * 0.4 * Math.exp(-t / 0.13) * Math.min(1, i / 40);
-        }
-        return o;
+        // Физическая модель Karplus-Strong — реалистичный щипок струны
+        const ks = karplusStrong(f, 0.65, 0.997 - f * 0.000003);
+        for (let i = 0; i < ks.length; i++) ks[i] *= 0.7;
+        return ks;
       }),
   },
 ];

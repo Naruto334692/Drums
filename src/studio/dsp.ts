@@ -1123,3 +1123,59 @@ export function encodeWav16(L: Float32Array, R: Float32Array, fs = RATE): Uint8A
   }
   return out;
 }
+
+// ───────── 5-полосный параметрический EQ ─────────────────────────────────────
+
+export interface Eq5Bands {
+  b1: number; // 80 Гц, low shelf
+  b2: number; // 250 Гц, пиковый
+  b3: number; // 1000 Гц, пиковый
+  b4: number; // 4000 Гц, пиковый
+  b5: number; // 12000 Гц, high shelf
+}
+
+/** Применяет 5-полосный параметрический EQ к стерео-буферу in-place. */
+export function applyEq5(L: Float32Array, R: Float32Array, eq: Eq5Bands, fs = RATE): void {
+  const chain: Bq[] = [];
+  if (Math.abs(eq.b1) >= 0.1) chain.push(lowShelf(80, eq.b1, 0.7, fs));
+  if (Math.abs(eq.b2) >= 0.1) chain.push(peaking(250, eq.b2, 0.9, fs));
+  if (Math.abs(eq.b3) >= 0.1) chain.push(peaking(1000, eq.b3, 0.9, fs));
+  if (Math.abs(eq.b4) >= 0.1) chain.push(peaking(4000, eq.b4, 0.9, fs));
+  if (Math.abs(eq.b5) >= 0.1) chain.push(highShelf(12000, eq.b5, 0.7, fs));
+  for (const c of chain) {
+    filterInPlace(L, c);
+    if (R.buffer !== L.buffer) filterInPlace(R, c);
+  }
+}
+
+// ───────── Шумовой гейт ──────────────────────────────────────────────────────
+
+export interface GateParams {
+  threshold: number; // дБ, например −40
+}
+
+/** Шумовой гейт: 20 мс окна, RMS, сглаживание атаки 3 мс / спада 120 мс. */
+export function applyGate(L: Float32Array, R: Float32Array | null, p: GateParams, fs = RATE): void {
+  const fl = Math.round(fs * 0.02);
+  const nf = Math.ceil(L.length / fl);
+  const thr = Math.pow(10, p.threshold / 20);
+  const target = new Float32Array(nf);
+  for (let f = 0; f < nf; f++) {
+    let sum = 0, cnt = 0;
+    for (let i = f * fl; i < Math.min(L.length, (f + 1) * fl); i++) {
+      const v = R ? (L[i] + R[i]) * 0.5 : L[i];
+      sum += v * v; cnt++;
+    }
+    const rms = Math.sqrt(sum / Math.max(1, cnt));
+    target[f] = rms >= thr ? 1 : Math.pow(rms / Math.max(1e-9, thr), 2);
+  }
+  const ka = 1 - Math.exp(-1 / (fs * 0.003));
+  const kr = 1 - Math.exp(-1 / (fs * 0.12));
+  let g = 1;
+  for (let i = 0; i < L.length; i++) {
+    const t = target[Math.min(nf - 1, Math.floor(i / fl))];
+    g += (t - g) * (t > g ? ka : kr);
+    L[i] *= g;
+    if (R) R[i] *= g;
+  }
+}
