@@ -371,6 +371,14 @@
       var settled = false;
       var gotAny = false;
       var watchdog = null;
+      var workerUrl = null;
+      function releaseWorkerUrl() {
+        if (!workerUrl) return;
+        try {
+          URL.revokeObjectURL(workerUrl);
+        } catch (e) {}
+        workerUrl = null;
+      }
       function finish(fn, v) {
         if (settled) return;
         settled = true;
@@ -379,7 +387,9 @@
           try {
             worker.terminate();
           } catch (e) {}
+          worker = null;
         }
+        releaseWorkerUrl();
         fn(v);
       }
       function fallback() {
@@ -391,6 +401,7 @@
           worker = null;
         }
         if (watchdog) clearTimeout(watchdog);
+        releaseWorkerUrl();
         // запасной путь: считаем в основном потоке (страница на время замрёт)
         setTimeout(function () {
           try {
@@ -406,8 +417,8 @@
           'self.postMessage({type:"done",perc:r.perc,env:{total:r.env.total,drums:r.env.drums,fps:r.env.fps},tempo:r.tempo,duration:r.duration,fs:r.fs},[r.perc.buffer,r.env.total.buffer,r.env.drums.buffer]);}' +
           'catch(err){self.postMessage({type:"err",msg:String(err&&err.message||err)});}};';
         var src = $('dsp-src').textContent + '\n' + glue;
-        var url = URL.createObjectURL(new Blob([src], { type: 'text/javascript' }));
-        worker = new Worker(url);
+        workerUrl = URL.createObjectURL(new Blob([src], { type: 'text/javascript' }));
+        worker = new Worker(workerUrl);
         worker.onmessage = function (e) {
           var m = e.data;
           gotAny = true;
@@ -456,7 +467,8 @@
       for (var c = 0; c < buf.numberOfChannels; c++) chans.push(buf.getChannelData(c).subarray(0, limit));
       setStatus('Ищу барабаны и темп…');
       var res = await runAnalysis(function () {
-        return DSP.toMono(chans);
+        // Worker transfers this buffer; never detach the AudioBuffer channel used for playback.
+        return chans.length === 1 ? Float32Array.from(chans[0]) : DSP.toMono(chans);
       }, buf.sampleRate, function (p) {
         setProgress(0.08 + 0.9 * p);
         setStatus('Ищу барабаны и темп: ' + Math.round(p * 100) + '%');

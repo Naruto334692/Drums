@@ -1,5 +1,7 @@
 'use strict';
+const fs = require('node:fs');
 const DSP = require('../src/track/dsp.js');
+const trackAppSource = fs.readFileSync('src/track/app.js', 'utf8');
 let failures = 0;
 function check(name, condition, detail) {
   console.log((condition ? 'OK   ' : 'FAIL ') + name + (detail ? ' — ' + detail : ''));
@@ -17,6 +19,11 @@ function maxDifference(a, b) {
 
 const mono = new Float32Array(4096);
 mono[128] = 0.75;
+check('Worker transfer uses a standalone copy for mono so playback AudioBuffer stays attached',
+  trackAppSource.includes('chans.length === 1 ? Float32Array.from(chans[0]) : DSP.toMono(chans)'));
+check('analysis Worker object URLs are revoked on success and fallback',
+  trackAppSource.includes('URL.revokeObjectURL(workerUrl)') &&
+  trackAppSource.includes('releaseWorkerUrl();'));
 check('single-channel Float32 input is reused without a second full-size copy',
   DSP.toMono([mono]) === mono);
 
