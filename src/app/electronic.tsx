@@ -1,6 +1,6 @@
 import {useEffect, useRef, useState} from 'react';
 import {AppState, Platform, Pressable, View} from 'react-native';
-import {Chip, Screen, T} from '../components/ui';
+import {Btn, Chip, Screen, T} from '../components/ui';
 import {midiFreq} from '../music/core';
 import {
   getNativeAudioStatus, prepareNativeAudio, releaseNativeTone,
@@ -31,6 +31,17 @@ export default function ElectronicScreen() {
   const [message,setMessage] = useState('');
   const activeIds = useRef(new Map<number,number>());
   const nextVoiceId = useRef(1);
+
+  const retryAudio = () => {
+    const prepared = prepareNativeAudio({sampleRateHz:48000,bufferFrames:128});
+    const current = getNativeAudioStatus();
+    setStatus(current);
+    setMessage(!current.available
+      ? 'Нативный аудиомодуль недоступен в этой сборке.'
+      : !prepared || !current.running
+        ? 'Не удалось открыть аудиопоток. Проверь вывод звука и повтори попытку.'
+        : 'Аудиопоток снова подключён. Можно играть.');
+  };
 
   useEffect(() => {
     let alive = true;
@@ -81,7 +92,15 @@ export default function ElectronicScreen() {
     }
     const previousId = activeIds.current.get(midi);
     const startFrame = current.currentFrame + 64;
-    if (previousId !== undefined) releaseNativeTone({startFrame,voiceId:previousId});
+    if (previousId !== undefined &&
+        !releaseNativeTone({startFrame,voiceId:previousId})) {
+      stopNativeAudio();
+      activeIds.current.clear();
+      setActiveNotes(new Set());
+      setStatus(getNativeAudioStatus());
+      setMessage('Не удалось отпустить предыдущую ноту. Поток остановлен для защиты от зависшего звука.');
+      return;
+    }
     const voiceId = nextVoiceId.current;
     nextVoiceId.current = voiceId >= 0xffffffff ? 1 : voiceId + 1;
     const accepted = scheduleNativeTone({
@@ -144,6 +163,10 @@ export default function ElectronicScreen() {
         </T>
         {status.running ? <T v="small" muted>Длительность блока не равна измеренной задержке до динамика.</T> : null}
       </View>
+      {status.available && !status.running ? (
+        <Btn kind="ink" small label="Повторить подключение аудио"
+          onPress={retryAudio} style={{alignSelf:'flex-start'}} />
+      ) : null}
       <View style={{gap:8}}>
         <T v="eyebrow">Тембр</T>
         <View style={{flexDirection:'row',flexWrap:'wrap',gap:6}}>
