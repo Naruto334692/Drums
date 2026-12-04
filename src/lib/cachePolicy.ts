@@ -6,9 +6,9 @@ export const CACHE_CATEGORIES = [
 export type CacheCategoryId=(typeof CACHE_CATEGORIES)[number]['id'];
 
 export function getManagedCacheCategory(relativePath:string):CacheCategoryId|null {
-  const path=relativePath.replace(/\\/g,'/').replace(/^\\/+/, '');
+  const path=relativePath.replace(/\\/g,'/').replace(/^\/+/, '');
   if(!path||path.split('/').some(part=>part==='..'))return null;
-  if(/^mm-loop-\\d+\\.wav$/i.test(path))return 'rendered-audio';
+  if(/^mm-loop-\d+\.wav$/i.test(path))return 'rendered-audio';
   if(path.startsWith('MusicMasterAI/render-cache/'))return 'rendered-audio';
   if(path.startsWith('MusicMasterAI/temporary-exports/'))return 'temporary-exports';
   if(path.startsWith('MusicMasterAI/previews/'))return 'previews';
