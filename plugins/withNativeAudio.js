@@ -87,12 +87,12 @@ function withNativeMusicMasterAudio(config) {
       let onLoad = fs.readFileSync(templatePath, 'utf8');
 
       if (!onLoad.includes('#include <NativeMusicMasterAudio.h>')) {
-        const rnCoreInclude = /#include\s*[<"]rncore\.h[>"]/;
-        if (!rnCoreInclude.test(onLoad)) {
-          throw new Error('Native audio plugin: RN OnLoad.cpp rncore include was not found.');
+        const autolinkingInclude = /#include\s*[<"]autolinking\.h[>"]/;
+        if (!autolinkingInclude.test(onLoad)) {
+          throw new Error('Native audio plugin: RN OnLoad.cpp autolinking include was not found.');
         }
         onLoad = onLoad.replace(
-          rnCoreInclude,
+          autolinkingInclude,
           (line) => line + '\n#include <NativeMusicMasterAudio.h>',
         );
       }
