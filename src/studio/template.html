@@ -248,7 +248,19 @@ td.good { color: var(--ok); }
       <button id="expProject" class="grow" type="button">Сохранить проект целиком (.mmproj)</button>
     </div>
     <input id="projectFile" type="file" accept=".mmproj,application/vnd.music-master.project+json,application/json" hidden>
-    <p class="hint">Открытие проекта сначала проверяет формат и аудиоданные. Текущие дорожки заменяются только после успешной проверки.</p>
+    <p class="hint">Файл проверяется до замены дорожек. После проверки можно посмотреть состав и подтвердить открытие.</p>
+  </section>
+  <section id="importPreview" class="card" hidden aria-label="Предпросмотр резервной копии">
+    <h2>Предпросмотр проекта</h2>
+    <p id="importPreviewText" class="small"></p>
+    <p id="importPreviewStats" class="hint"></p>
+    <p id="importPreviewNames" class="hint"></p>
+    <p id="importPreviewWarning" class="note" hidden></p>
+    <div class="row">
+      <button id="importCancel" class="grow" type="button">Отмена</button>
+      <button id="importConfirm" class="primary grow" type="button">Открыть этот проект</button>
+    </div>
+    <p class="hint">После подтверждения проект атомарно сохраняется в локальную базу. При ошибке записи текущая сессия останется открытой.</p>
     <p class="hint">WAV: 44,1 кГц, 16 бит, стерео. На телефоне откроется меню «Поделиться»: можно сохранить в «Файлы» или отправить.</p>
   </section>
 </main>

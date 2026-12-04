@@ -1434,53 +1434,111 @@
   }
 
 
+
   // ---------------------------------------------------------------------------------------------- импорт .mmproj
   var nativeImport = null;
   var nativeImportSeen = {};
+  var pendingImportedProject = null;
+
+  function prettyBytes(bytes) {
+    if (bytes < 1024) return bytes + ' Б';
+    if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' КБ';
+    return (bytes / (1024 * 1024)).toFixed(2) + ' МБ';
+  }
+  function showImportPreview(meta) {
+    var summary = E.summarizeStudioProject(meta);
+    var kinds = [
+      ['voice', 'вокал'], ['file', 'аудиофайлы'], ['inst', 'инструменты'],
+      ['drums', 'барабаны'], ['sound', 'звуки']
+    ];
+    var parts = kinds.filter(function (entry) { return summary.counts[entry[0]] > 0; })
+      .map(function (entry) { return entry[1] + ': ' + summary.counts[entry[0]]; });
+    $('importPreviewText').textContent =
+      summary.trackCount + ' дорожек · ' + meta.bpm + ' BPM · ' +
+      summary.audioTrackCount + ' аудиодорожек с исходным звуком';
+    $('importPreviewStats').textContent =
+      parts.join(' / ') + (parts.length ? ' · ' : '') +
+      'PCM: ' + prettyBytes(summary.audioBytes) +
+      (summary.audioDurationSeconds > 0 ? ' · до ' + summary.audioDurationSeconds.toFixed(1) + ' с' : '');
+    $('importPreviewNames').textContent = 'Дорожки: ' +
+      summary.trackNames.join(' · ') +
+      (summary.trackCount > summary.trackNames.length ? ' · и ещё ' + (summary.trackCount - summary.trackNames.length) : '');
+    $('importPreviewWarning').hidden = S.tracks.length === 0;
+    $('importPreviewWarning').textContent = S.tracks.length
+      ? 'В текущем проекте ' + S.tracks.length + ' дорожек. После подтверждения они будут заменены новым проектом.'
+      : 'Текущая сессия пуста. Файл будет сохранён в локальную базу студии.';
+    $('importConfirm').textContent = S.tracks.length ? 'Заменить проект и открыть' : 'Открыть этот проект';
+    $('importPreview').hidden = false;
+    $('importConfirm').disabled = false;
+  }
+
   async function importProjectText(raw) {
     if (S.busy || S.rec) { status('Останови запись и текущую обработку перед открытием проекта.', true); return false; }
-    var previousBpm = S.bpm;
-    var committed = false;
     S.busy = true;
     try {
-      var parsed = E.parseStudioProjectText(raw);
-      var meta = parsed.meta;
-      S.bpm = meta.bpm;
+      var meta = E.parseStudioProjectText(raw).meta;
+      var previousBpm = S.bpm;
       var staged = [];
-      for (var i = 0; i < meta.tracks.length; i++) {
-        var m = meta.tracks[i];
-        var t = {
-          id:m.id,kind:m.kind,name:m.name,gainDb:m.gainDb,pan:m.pan,mute:m.mute,solo:m.solo,
-          offset:m.offset,params:m.params,fx:E.normalizeTrackFx(m.fx),automation:E.normalizeTrackAutomation(m.automation),
-          repeats:m.repeats,clean:m.clean
-        };
-        if (genKind(t)) {
-          await tick();
-          renderUnit(t);
-          t.repeats = m.repeats;
-          clampRepeats(t);
-        } else {
-          t.L = m.L;
-          t.R = m.R || null;
-          computePeaks(t);
+      try {
+        S.bpm = meta.bpm;
+        for (var i = 0; i < meta.tracks.length; i++) {
+          var m = meta.tracks[i];
+          var t = {
+            id:m.id,kind:m.kind,name:m.name,gainDb:m.gainDb,pan:m.pan,mute:m.mute,solo:m.solo,
+            offset:m.offset,params:m.params,fx:E.normalizeTrackFx(m.fx),automation:E.normalizeTrackAutomation(m.automation),
+            repeats:m.repeats,clean:m.clean
+          };
+          if (genKind(t)) {
+            await tick();
+            renderUnit(t);
+            t.repeats = m.repeats;
+            clampRepeats(t);
+          } else {
+            t.L = m.L;
+            t.R = m.R || null;
+            computePeaks(t);
+          }
+          staged.push(t);
         }
-        staged.push(t);
+      } finally {
+        S.bpm = previousBpm;
       }
+      pendingImportedProject = { meta: meta, tracks: staged };
+      showImportPreview(meta);
+      status('Копия проверена. Просмотри состав проекта и подтверди открытие.');
+      return true;
+    } catch (error) {
+      pendingImportedProject = null;
+      $('importPreview').hidden = true;
+      status('Не удалось подготовить проект: ' + (error && error.message ? error.message : String(error)), true);
+      return false;
+    } finally {
+      S.busy = false;
+      refreshMasterUi();
+    }
+  }
 
-      // До этой точки действующий проект не меняется: повреждённый файл не затрёт текущую сессию.
+  async function confirmImportProject() {
+    if (!pendingImportedProject || S.busy || S.rec) return;
+    S.busy = true;
+    $('importConfirm').disabled = true;
+    try {
+      var pending = pendingImportedProject;
+      // IndexedDB transaction completes before the current in-memory session is replaced.
+      await idbCommitProject(pending.meta, pending.tracks);
       stopPreview();
       stopSrc();
       S.playing = false;
       S.pos = 0;
-      S.tracks = staged;
-      S.nextId = meta.nextId;
-      S.bpm = meta.bpm;
-      S.latency = meta.latency;
+      S.tracks = pending.tracks;
+      S.nextId = pending.meta.nextId;
+      S.bpm = pending.meta.bpm;
+      S.latency = pending.meta.latency;
       S.latencySet = true;
-      S.metro = meta.metro !== false;
-      S.countIn = meta.countIn !== false;
-      S.settings = E.normalizeMasterSettings(Object.assign({}, S.settings, meta.settings || {}));
-      S.preset = meta.preset || 'std';
+      S.metro = pending.meta.metro !== false;
+      S.countIn = pending.meta.countIn !== false;
+      S.settings = E.normalizeMasterSettings(Object.assign({}, S.settings, pending.meta.settings || {}));
+      S.preset = pending.meta.preset || 'std';
       S.listen = 'mix';
       S.mix = null;
       S.master = null;
@@ -1490,6 +1548,7 @@
       $('metro').setAttribute('aria-pressed', String(S.metro));
       $('countin').setAttribute('aria-pressed', String(S.countIn));
       renderMasterControls();
+      pendingAudio = {};
       historyApplying = true;
       changed(true);
       historyApplying = false;
@@ -1497,22 +1556,28 @@
       redoStack = [];
       historyLast = historySnapshot();
       historyButtons();
-      pendingAudio = {};
-      staged.forEach(function (track) { if (track.L) pendingAudio[String(track.id)] = true; });
-      await saveNow();
-      committed = true;
-      status('Проект открыт: ' + staged.length + ' дорожек, ' + S.bpm + ' BPM. Изменения сохранены локально.');
+      pendingImportedProject = null;
+      $('importPreview').hidden = true;
+      status('Проект открыт и сохранён локально: ' + S.tracks.length + ' дорожек, ' + S.bpm + ' BPM.');
       return true;
     } catch (error) {
-      if (!committed) S.bpm = previousBpm;
       historyApplying = false;
-      status('Не удалось открыть проект: ' + (error && error.message ? error.message : String(error)), true);
+      $('importConfirm').disabled = false;
+      status('Не удалось сохранить проект. Текущая сессия не заменена: ' +
+        (error && error.message ? error.message : String(error)), true);
       return false;
     } finally {
       S.busy = false;
       refreshMasterUi();
       updateClock();
     }
+  }
+
+  function cancelImportProject() {
+    pendingImportedProject = null;
+    $('importPreview').hidden = true;
+    $('importConfirm').disabled = false;
+    status('Импорт отменён. Текущая сессия не изменена.');
   }
 
   function abortNativeImport(message) {
@@ -1558,26 +1623,6 @@
   window.addEventListener('message', onNativeProjectMessage);
   document.addEventListener('message', onNativeProjectMessage);
 
-  async function exportWav(which) {
-    if (S.busy) return;
-    if (!S.tracks.length) { status('Нечего сохранять: добавь дорожки.', true); return; }
-    S.busy = true;
-    try {
-      var buf = which === 'master' ? S.master.buf : mixFresh().buf;
-      status('Готовлю файл…');
-      await tick();
-      var bytes = E.encodeWav16(buf.getChannelData(0), buf.getChannelData(1));
-      var d = new Date();
-      var z = function (v) { return (v < 10 ? '0' : '') + v; };
-      var name = 'music-master-' + (which === 'master' ? 'master' : 'mix') + '-' + d.getFullYear() + z(d.getMonth() + 1) + z(d.getDate()) + '-' + z(d.getHours()) + z(d.getMinutes()) + '.wav';
-      if (window.ReactNativeWebView) await sendNative(name, bytes, 'audio/wav', 'track');
-      else downloadBlob(name, bytes);
-    } catch (e) {
-      status('Сохранить не получилось: ' + (e && e.message ? e.message : e), true);
-    }
-    S.busy = false;
-  }
-
   // ---------------------------------------------------------------------------------------------- сохранение проекта (IndexedDB)
   var dbp = null;
   function idb() {
@@ -1602,6 +1647,59 @@
     clearTimeout(S.saveTimer);
     S.saveTimer = setTimeout(saveNow, 1500);
   }
+
+  function storedTrackMeta(t) {
+    return {
+      id:t.id,kind:t.kind,name:t.name,gainDb:t.gainDb,pan:t.pan,mute:t.mute,solo:t.solo,
+      offset:t.offset,params:t.params||null,
+      fx:t.fx||{low:0,mid:0,high:0,comp:0,delayMix:0,delayTimeMs:260,delayFeedback:30,reverb:0},
+      automation:E.normalizeTrackAutomation(t.automation),repeats:t.repeats||0,clean:!!t.clean
+    };
+  }
+  function storedProjectMeta(meta, tracks) {
+    return {
+      v:1,bpm:meta.bpm,nextId:meta.nextId,latency:meta.latency,metro:meta.metro,
+      countIn:meta.countIn,settings:meta.settings,preset:meta.preset,
+      tracks:tracks.map(storedTrackMeta)
+    };
+  }
+  function idbCommitProject(meta, tracks) {
+    return idb().then(function (db) {
+      return new Promise(function (resolve, reject) {
+        var tx;
+        try {
+          tx = db.transaction('kv', 'readwrite');
+          var store = tx.objectStore('kv');
+          var keep = Object.create(null);
+          tracks.forEach(function (track) {
+            if (track.L) {
+              var key = 'a:' + track.id;
+              keep[key] = true;
+              store.put({ L:track.L, R:track.R||null }, key);
+            }
+          });
+          store.put(storedProjectMeta(meta, tracks), 'meta');
+          var cursorRequest = store.openCursor();
+          cursorRequest.onsuccess = function () {
+            var cursor = cursorRequest.result;
+            if (!cursor) return;
+            if (typeof cursor.key === 'string' && cursor.key.indexOf('a:') === 0 && !keep[cursor.key]) cursor.delete();
+            cursor.continue();
+          };
+          cursorRequest.onerror = function () { try { tx.abort(); } catch (e) { /* already closed */ } };
+          tx.oncomplete = resolve;
+          tx.onerror = function () { reject(tx.error || new Error('Ошибка записи IndexedDB.')); };
+          tx.onabort = function () { reject(tx.error || new Error('Запись проекта отменена хранилищем.')); };
+        } catch (error) { reject(error); }
+      });
+    });
+  }
+  var pendingAudio = {};
+  function saveSoon(audioId) {
+    if (audioId) pendingAudio[audioId] = true;
+    clearTimeout(S.saveTimer);
+    S.saveTimer = setTimeout(saveNow, 1500);
+  }
   async function saveNow() {
     if (S.rec) return;
     var ids = Object.keys(pendingAudio);
@@ -1611,46 +1709,79 @@
       if (t && t.L) await idbPut('a:' + t.id, { L: t.L, R: t.R || null });
     }
     await idbPut('meta', {
-      v: 1, bpm: S.bpm, nextId: S.nextId, latency: S.latency, metro: S.metro, countIn: S.countIn, settings: S.settings, preset: S.preset,
-      tracks: S.tracks.map(function (t) {
-        return { id: t.id, kind: t.kind, name: t.name, gainDb: t.gainDb, pan: t.pan, mute: t.mute, solo: t.solo, offset: t.offset, params: t.params || null, fx: t.fx || { low:0, mid:0, high:0, comp:0, delayMix:0, delayTimeMs:260, delayFeedback:30, reverb:0 }, automation: E.normalizeTrackAutomation(t.automation), repeats: t.repeats || 0, clean: !!t.clean };
-      }),
+      v:1,bpm:S.bpm,nextId:S.nextId,latency:S.latency,metro:S.metro,countIn:S.countIn,settings:S.settings,preset:S.preset,
+      tracks:S.tracks.map(storedTrackMeta)
     });
   }
   async function restore(meta) {
+    if (S.busy) return;
     S.busy = true;
-    status('Восстанавливаю проект…');
-    S.bpm = meta.bpm || 100;
-    S.nextId = meta.nextId || 1;
-    S.latency = meta.latency || 0;
-    S.latencySet = true;
-    S.metro = meta.metro !== false;
-    S.countIn = meta.countIn !== false;
-    if (meta.settings) S.settings = E.normalizeMasterSettings(Object.assign({}, S.settings, meta.settings));
-    S.preset = meta.preset == null ? 'std' : meta.preset;
-    $('bpm').value = S.bpm;
-    $('lat').value = S.latency;
-    $('metro').setAttribute('aria-pressed', String(S.metro));
-    $('countin').setAttribute('aria-pressed', String(S.countIn));
-    for (var i = 0; i < meta.tracks.length; i++) {
-      var m = meta.tracks[i];
-      var t = { id: m.id, kind: m.kind, name: m.name, gainDb: m.gainDb, pan: m.pan, mute: m.mute, solo: m.solo, offset: m.offset, params: m.params, fx: E.normalizeTrackFx(m.fx), automation: E.normalizeTrackAutomation(m.automation), repeats: m.repeats, clean: m.clean };
-      try {
-        if (genKind(t)) { await tick(); renderUnit(t); t.repeats = m.repeats; clampRepeats(t); }
-        else {
+    var previousBpm = S.bpm;
+    try {
+      if (!meta || !Array.isArray(meta.tracks) || !meta.tracks.length) throw new Error('В локальной базе нет дорожек проекта.');
+      var staged = [];
+      S.bpm = meta.bpm || 100;
+      for (var i = 0; i < meta.tracks.length; i++) {
+        var m = meta.tracks[i];
+        var t = {
+          id:m.id,kind:m.kind,name:m.name,gainDb:m.gainDb,pan:m.pan,mute:m.mute,solo:m.solo,
+          offset:m.offset,params:m.params,fx:E.normalizeTrackFx(m.fx),automation:E.normalizeTrackAutomation(m.automation),
+          repeats:m.repeats,clean:m.clean
+        };
+        if (genKind(t)) {
+          await tick();
+          renderUnit(t);
+          t.repeats = m.repeats;
+          clampRepeats(t);
+        } else {
           var a = await idbGet('a:' + t.id);
-          if (!a || !a.L) continue;
-          t.L = a.L; t.R = a.R || null;
+          if (!a || !a.L || typeof a.L.length !== 'number') throw new Error('Не найдены аудиоданные дорожки «' + t.name + '».');
+          t.L = a.L;
+          t.R = a.R || null;
+          if (t.R && t.R.length !== t.L.length) throw new Error('Повреждены стереоданные дорожки «' + t.name + '».');
           computePeaks(t);
         }
-        S.tracks.push(t);
-      } catch (e) { /* дорожку не удалось восстановить */ }
+        staged.push(t);
+      }
+
+      stopPreview();
+      stopSrc();
+      S.playing = false;
+      S.pos = 0;
+      S.tracks = staged;
+      S.nextId = meta.nextId || 1;
+      S.latency = meta.latency || 0;
+      S.latencySet = true;
+      S.metro = meta.metro !== false;
+      S.countIn = meta.countIn !== false;
+      if (meta.settings) S.settings = E.normalizeMasterSettings(Object.assign({}, S.settings, meta.settings));
+      S.preset = meta.preset == null ? 'std' : meta.preset;
+      S.listen = 'mix';
+      S.mix = null;
+      S.master = null;
+      $('bpm').value = S.bpm;
+      $('lat').value = S.latency;
+      $('metro').setAttribute('aria-pressed', String(S.metro));
+      $('countin').setAttribute('aria-pressed', String(S.countIn));
+      renderMasterControls();
+      pendingAudio = {};
+      historyApplying = true;
+      changed(true);
+      historyApplying = false;
+      undoStack = [];
+      redoStack = [];
+      historyLast = historySnapshot();
+      historyButtons();
+      status('Проект восстановлен после перезапуска: ' + S.tracks.length + ' дорожек.');
+    } catch (error) {
+      S.bpm = previousBpm;
+      status('Не удалось полностью восстановить проект. Текущие данные не заменены: ' +
+        (error && error.message ? error.message : String(error)), true);
+    } finally {
+      S.busy = false;
+      refreshMasterUi();
+      updateClock();
     }
-    S.busy = false;
-    renderMasterControls();
-    changed(true);
-    undoStack = []; redoStack = []; historyLast = historySnapshot(); historyButtons();
-    status('Проект восстановлен: ' + S.tracks.length + ' дорожек.');
   }
 
   // ---------------------------------------------------------------------------------------------- запуск
@@ -1709,6 +1840,8 @@
     $('expMix').addEventListener('click', function () { exportWav('mix'); });
     $('expMaster').addEventListener('click', function () { if (masterFresh()) exportWav('master'); });
     $('expProject').addEventListener('click', exportProject);
+    $('importConfirm').addEventListener('click', confirmImportProject);
+    $('importCancel').addEventListener('click', cancelImportProject);
     $('importProject').addEventListener('click', function () {
       if (window.ReactNativeWebView) {
         post({ t:'imp-pick' });
@@ -1719,7 +1852,7 @@
       var file = $('projectFile').files && $('projectFile').files[0];
       $('projectFile').value = '';
       if (!file) return;
-      if (!/\\.mmproj$/i.test(file.name)) { status('Выбери файл с расширением .mmproj.', true); return; }
+      if (!/\.mmproj$/i.test(file.name)) { status('Выбери файл с расширением .mmproj.', true); return; }
       if (file.size > 100 * 1024 * 1024) { status('Файл проекта больше 100 МБ.', true); return; }
       file.text().then(importProjectText).catch(function () { status('Не удалось прочитать выбранный проект.', true); });
     });

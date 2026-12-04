@@ -205,3 +205,28 @@ export function parseStudioProjectText(raw: string): ParsedStudioProject {
     },
   };
 }
+
+
+export interface StudioProjectSummary {
+  trackCount: number;
+  audioTrackCount: number;
+  audioBytes: number;
+  audioDurationSeconds: number;
+  counts: Record<ProjectTrack['kind'], number>;
+  trackNames: string[];
+}
+
+export function summarizeStudioProject(meta: ParsedStudioProject['meta']): StudioProjectSummary {
+  const counts: StudioProjectSummary['counts'] = { voice: 0, file: 0, inst: 0, drums: 0, sound: 0 };
+  let audioBytes = 0;
+  let audioTrackCount = 0;
+  let audioDurationSeconds = 0;
+  for (const track of meta.tracks) {
+    counts[track.kind]++;
+    if (!track.L) continue;
+    audioTrackCount++;
+    audioBytes += track.L.byteLength + (track.R?.byteLength ?? 0);
+    audioDurationSeconds = Math.max(audioDurationSeconds, track.offset / 1000 + track.L.length / PROJECT_SAMPLE_RATE);
+  }
+  return { trackCount: meta.tracks.length, audioTrackCount, audioBytes, audioDurationSeconds, counts, trackNames: meta.tracks.slice(0, 5).map((track) => track.name) };
+}

@@ -1,4 +1,4 @@
-import { MAX_PROJECT_AUDIO_BYTES, MAX_PROJECT_FILE_BYTES, MAX_PROJECT_TRACKS, parseStudioProjectText } from '../src/studio/project-format';
+import { MAX_PROJECT_AUDIO_BYTES, MAX_PROJECT_FILE_BYTES, MAX_PROJECT_TRACKS, parseStudioProjectText, summarizeStudioProject } from '../src/studio/project-format';
 
 let failures = 0;
 function check(name: string, condition: boolean, detail = '') {
@@ -29,6 +29,13 @@ function rejects(raw: string): boolean {
 }
 
 const parsed = parseStudioProjectText(documentWith());
+const summary = summarizeStudioProject(parsed.meta);
+check('Предпросмотр считает число дорожек', summary.trackCount === 1);
+check('Предпросмотр считает размер PCM', summary.audioBytes === 24);
+check('Предпросмотр учитывает длительность аудиодорожки', summary.audioDurationSeconds > 0 && summary.audioDurationSeconds < 1);
+check('Предпросмотр считает аудиодорожки', summary.audioTrackCount === 1);
+check('Предпросмотр различает типы дорожек', summary.counts.voice === 1 && summary.counts.file === 0);
+
 check('Открывает корректный стерео-проект', parsed.meta.tracks.length === 1 && parsed.meta.bpm === 120);
 check('Восстанавливает точные PCM-отсчёты слева', parsed.meta.tracks[0].L?.[0] === 0.25 && parsed.meta.tracks[0].L?.[1] === -0.5);
 check('Восстанавливает правый PCM-канал', parsed.meta.tracks[0].R?.length === 3 && parsed.meta.tracks[0].R?.[2] === 0);

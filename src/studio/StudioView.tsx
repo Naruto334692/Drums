@@ -220,7 +220,7 @@ export function StudioView() {
         return;
       }
       const source = picked.result;
-      if (!/\\.mmproj$/i.test(source.name)) {
+      if (!/\.mmproj$/i.test(source.name)) {
         throw new Error('Выбери файл Music Master AI с расширением .mmproj.');
       }
       const size = source.size ?? 0;
