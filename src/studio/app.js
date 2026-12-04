@@ -38,6 +38,7 @@
   var outGain = null;
   var meterL = null, meterR = null, meterDataL = null, meterDataR = null;
   var workletReady = false;
+  var voiceInput = { deviceId: '', gainDb: 0, monitor: false, noiseSuppression: false, echoCancellation: false, autoGainControl: false };
 
   // Последние три состояния проекта. PCM-буферы не копируются: редактирование неразрушающее.
   var undoStack = [], redoStack = [], historyLast = null, historyTimer = 0, historyApplying = false;
@@ -491,6 +492,54 @@
   }
 
   // ---------------------------------------------------------------------------------------------- запись
+
+  function persistVoiceInput() { idbPut('voice-input', voiceInput); }
+  function renderVoiceInput() {
+    if ($('micGain')) $('micGain').value = String(voiceInput.gainDb);
+    if ($('micGainValue')) $('micGainValue').textContent = (voiceInput.gainDb > 0 ? '+' : '') + voiceInput.gainDb + ' dB';
+    if ($('micMonitor')) {
+      $('micMonitor').setAttribute('aria-pressed', String(voiceInput.monitor));
+      $('micMonitor').textContent = voiceInput.monitor ? 'Мониторинг включён' : 'Мониторинг выключен';
+    }
+    if ($('micNoise')) $('micNoise').checked = voiceInput.noiseSuppression;
+    if ($('micEcho')) $('micEcho').checked = voiceInput.echoCancellation;
+    if ($('micAgc')) $('micAgc').checked = voiceInput.autoGainControl;
+  }
+  async function refreshMicDevices(showStatus) {
+    var select = $('micDevice');
+    if (!select || !navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return;
+    try {
+      var devices = await navigator.mediaDevices.enumerateDevices();
+      var inputs = devices.filter(function (device) { return device.kind === 'audioinput'; });
+      var selected = voiceInput.deviceId;
+      select.textContent = '';
+      select.appendChild(h('option', { value: '', text: 'Системный микрофон по умолчанию' }));
+      inputs.forEach(function (device, index) {
+        select.appendChild(h('option', { value: device.deviceId, text: device.label || ('Микрофон ' + (index + 1)) }));
+      });
+      if (selected && inputs.some(function (device) { return device.deviceId === selected; })) select.value = selected;
+      else { voiceInput.deviceId = ''; select.value = ''; }
+      if ($('micStatus')) $('micStatus').textContent = inputs.length
+        ? ('Доступно входов: ' + inputs.length + '. Метки появляются после разрешения микрофона.')
+        : 'Разреши доступ к микрофону, затем обнови список входов.';
+      if (showStatus) status('Список микрофонов обновлён.');
+    } catch (error) {
+      if ($('micStatus')) $('micStatus').textContent = 'Не удалось прочитать список микрофонов.';
+      if (showStatus) status('Не удалось обновить список микрофонов.', true);
+    }
+  }
+  function setVoiceInputValue(name, value) {
+    voiceInput[name] = value;
+    persistVoiceInput();
+    renderVoiceInput();
+    if (S.rec && name === 'gainDb' && S.rec.inputGain) {
+      S.rec.inputGain.gain.setTargetAtTime(Math.pow(10, value / 20), ctx.currentTime, 0.015);
+    }
+    if (S.rec && name === 'monitor' && S.rec.monitorGain) {
+      S.rec.monitorGain.gain.setTargetAtTime(value ? 0.22 : 0, ctx.currentTime, 0.015);
+    }
+  }
+
   function recWorkletCode() {
     return 'class MMRec extends AudioWorkletProcessor{constructor(){super();this.a=[];this.n=0;this.f0=0;}' +
       'process(i){var c=i[0]&&i[0][0];if(c){if(!this.n)this.f0=currentFrame;this.a.push(c.slice(0));this.n++;' +
@@ -514,18 +563,49 @@
       return;
     }
     var stream;
+    var audioConstraints = {
+      echoCancellation: !!voiceInput.echoCancellation,
+      noiseSuppression: !!voiceInput.noiseSuppression,
+      autoGainControl: !!voiceInput.autoGainControl,
+      channelCount: 1,
+      sampleRate: { ideal: RATE }
+    };
+    if (voiceInput.deviceId) audioConstraints.deviceId = { exact: voiceInput.deviceId };
     try {
-      stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 } });
+      stream = await navigator.mediaDevices.getUserMedia({ audio: audioConstraints });
     } catch (e) {
-      status('Нет доступа к микрофону. Разреши его в настройках телефона и нажми «Запись» ещё раз.', true);
-      return;
+      if (voiceInput.deviceId) {
+        try {
+          delete audioConstraints.deviceId;
+          stream = await navigator.mediaDevices.getUserMedia({ audio: audioConstraints });
+          voiceInput.deviceId = '';
+          persistVoiceInput();
+          if ($('micStatus')) $('micStatus').textContent = 'Выбранный микрофон недоступен. Используется системный вход.';
+        } catch (fallbackError) {
+          status('Нет доступа к микрофону. Проверь разрешение и подключение устройства.', true);
+          return;
+        }
+      } else {
+        status('Нет доступа к микрофону. Разреши его в настройках телефона и нажми «Запись» ещё раз.', true);
+        return;
+      }
     }
     var sr = ctx.sampleRate;
     var r = { stream: stream, chunks: [], frame0: null, peak: 0, total: 0, sr: sr, mode: '', startFrame: 0, pos0: S.pos >= projDur() - 0.05 ? 0 : S.pos, cancelled: false };
     var src = ctx.createMediaStreamSource(stream);
+    var inputGain = ctx.createGain();
+    inputGain.gain.value = Math.pow(10, voiceInput.gainDb / 20);
+    src.connect(inputGain);
+    var monitorGain = ctx.createGain();
+    monitorGain.gain.value = voiceInput.monitor ? 0.22 : 0;
+    inputGain.connect(monitorGain);
+    monitorGain.connect(outGain);
     var sink = ctx.createGain();
     sink.gain.value = 0;
     sink.connect(ctx.destination);
+    r.inputGain = inputGain;
+    r.monitorGain = monitorGain;
+    refreshMicDevices(false);
     var onChunk = function (f, d) {
       if (r.frame0 == null) r.frame0 = f;
       r.chunks.push(d);
@@ -540,7 +620,7 @@
       await ensureWorklet();
       var node = new AudioWorkletNode(ctx, 'mm-rec', { numberOfInputs: 1, numberOfOutputs: 1, channelCount: 1 });
       node.port.onmessage = function (ev) { onChunk(ev.data.f, ev.data.d); };
-      src.connect(node); node.connect(sink);
+      inputGain.connect(node); node.connect(sink);
       r.node = node; r.mode = 'worklet';
     } catch (e) {
       var sp = ctx.createScriptProcessor(4096, 1, 1);
@@ -551,7 +631,7 @@
         onChunk(frames, d);
         frames += d.length;
       };
-      src.connect(sp); sp.connect(sink);
+      inputGain.connect(sp); sp.connect(sink);
       r.node = sp; r.mode = 'script';
     }
     r.src = src; r.sink = sink;
@@ -607,6 +687,8 @@
     var hot = (r.level || 0) > 0.98;
     $('recLevel').className = 'level' + (hot ? ' hot' : '');
     $('recWarn').hidden = !(r.peak > 0.98);
+    if ($('micInputValue')) $('micInputValue').textContent = (r.level > 0 ? E.toDb(r.level).toFixed(1) : '−∞') + ' dBFS';
+    if ($('micInputMeter')) $('micInputMeter').firstChild.style.width = Math.round(Math.min(1, (r.level || 0) * 1.2) * 100) + '%';
   }
   async function stopRec() {
     var r = S.rec;
@@ -615,7 +697,7 @@
     stopSrc();
     S.playing = false;
     if (r.countSrc) { try { r.countSrc.stop(); } catch (e) { /* уже остановлен */ } }
-    try { r.src.disconnect(); r.node.disconnect(); r.sink.disconnect(); } catch (e) { /* уже отключён */ }
+    try { r.src.disconnect(); r.inputGain.disconnect(); r.monitorGain.disconnect(); r.node.disconnect(); r.sink.disconnect(); } catch (e) { /* уже отключён */ }
     if (r.node && r.node.port) r.node.port.onmessage = null;
     if (r.node && r.node.onaudioprocess) r.node.onaudioprocess = null;
     r.stream.getTracks().forEach(function (t) { t.stop(); });
@@ -1255,9 +1337,9 @@
     for (var i = 0; i < u8.length; i += 8192) s += String.fromCharCode.apply(null, u8.subarray(i, i + 8192));
     return btoa(s);
   }
-  async function sendNative(name, bytes) {
+  async function sendNative(name, bytes, mimeType, kind) {
     var CH = 96 * 1024, n = Math.ceil(bytes.length / CH);
-    post({ t: 'exp-start', name: name, size: bytes.length, chunks: n });
+    post({ t: 'exp-start', name: name, size: bytes.length, chunks: n, mime: mimeType || 'audio/wav', kind: kind || 'track' });
     for (var i = 0; i < n; i++) {
       var p = new Promise(function (res, rej) {
         ackWait = { i: i, res: res };
@@ -1270,14 +1352,63 @@
     post({ t: 'exp-end' });
     status('Файл готов. Выбери, куда его сохранить или отправить.');
   }
-  function downloadBlob(name, bytes) {
-    var url = URL.createObjectURL(new Blob([bytes], { type: 'audio/wav' }));
+  function downloadBlob(name, bytes, mimeType) {
+    var url = URL.createObjectURL(new Blob([bytes], { type: mimeType || 'audio/wav' }));
     var a = h('a', { href: url, download: name });
     document.body.appendChild(a);
     a.click();
     setTimeout(function () { URL.revokeObjectURL(url); a.remove(); }, 4000);
     status('Файл «' + name + '» отправлен на скачивание. Если ничего не скачалось, открой студию в приложении.');
   }
+
+  function projectMeta() {
+    return {
+      v:1,bpm:S.bpm,nextId:S.nextId,latency:S.latency,metro:S.metro,countIn:S.countIn,
+      settings:S.settings,preset:S.preset,
+      tracks:S.tracks.map(function (t) {
+        return {
+          id:t.id,kind:t.kind,name:t.name,gainDb:t.gainDb,pan:t.pan,mute:t.mute,solo:t.solo,
+          offset:t.offset,params:t.params||null,
+          fx:t.fx||{low:0,mid:0,high:0,comp:0,delayMix:0,delayTimeMs:260,delayFeedback:30,reverb:0},
+          automation:E.normalizeTrackAutomation(t.automation),repeats:t.repeats||0,clean:!!t.clean
+        };
+      })
+    };
+  }
+  function floatToB64(data) {
+    if (!data) return null;
+    return b64(new Uint8Array(data.buffer,data.byteOffset,data.byteLength));
+  }
+  async function exportProject() {
+    if (S.busy || S.rec) { status('Останови запись перед созданием копии проекта.',true); return; }
+    if (!S.tracks.length) { status('В проекте пока нет дорожек.',true); return; }
+    S.busy = true;
+    try {
+      status('Собираю резервную копию проекта…');
+      await tick();
+      var project = {format:'music-master-ai-studio-project',version:1,exportedAt:new Date().toISOString(),meta:projectMeta(),audio:{}};
+      var rawBytes = 0;
+      for (var i=0;i<S.tracks.length;i++) {
+        var track=S.tracks[i];
+        if (genKind(track) || !track.L) continue;
+        var left=floatToB64(track.L);
+        var right=track.R?floatToB64(track.R):null;
+        rawBytes += track.L.byteLength + (track.R?track.R.byteLength:0);
+        if (rawBytes > 64*1024*1024) throw new Error('Проект больше 64 МБ. Экспортируй отдельные дорожки WAV.');
+        project.audio[String(track.id)] = {L:left,R:right};
+      }
+      var bytes = new TextEncoder().encode(JSON.stringify(project));
+      var date = new Date();
+      var stamp = date.getFullYear()+'-'+String(date.getMonth()+1).padStart(2,'0')+'-'+String(date.getDate()).padStart(2,'0');
+      var name='music-master-project-'+stamp+'.mmproj';
+      if (window.ReactNativeWebView) await sendNative(name,bytes,'application/vnd.music-master.project+json','project');
+      else downloadBlob(name,bytes,'application/vnd.music-master.project+json');
+    } catch (error) {
+      status('Не удалось создать копию проекта: '+(error&&error.message?error.message:error),true);
+    }
+    S.busy = false;
+  }
+
   async function exportWav(which) {
     if (S.busy) return;
     if (!S.tracks.length) { status('Нечего сохранять: добавь дорожки.', true); return; }
@@ -1290,7 +1421,7 @@
       var d = new Date();
       var z = function (v) { return (v < 10 ? '0' : '') + v; };
       var name = 'music-master-' + (which === 'master' ? 'master' : 'mix') + '-' + d.getFullYear() + z(d.getMonth() + 1) + z(d.getDate()) + '-' + z(d.getHours()) + z(d.getMinutes()) + '.wav';
-      if (window.ReactNativeWebView) await sendNative(name, bytes);
+      if (window.ReactNativeWebView) await sendNative(name, bytes, 'audio/wav', 'track');
       else downloadBlob(name, bytes);
     } catch (e) {
       status('Сохранить не получилось: ' + (e && e.message ? e.message : e), true);
@@ -1376,6 +1507,9 @@
   // ---------------------------------------------------------------------------------------------- запуск
   function init() {
     renderMasterControls();
+    renderVoiceInput();
+    idbGet('voice-input').then(function (saved) { if (saved && typeof saved === 'object') { voiceInput = Object.assign(voiceInput, saved); renderVoiceInput(); } });
+    refreshMicDevices(false);
     historyLast = historySnapshot();
     historyButtons();
     refreshMasterUi();
@@ -1389,6 +1523,13 @@
     $('redo2').addEventListener('click', function () { redoSteps(2); });
     $('redo3').addEventListener('click', function () { redoSteps(3); });
     $('rec').addEventListener('click', function () { if (S.rec) stopRec(); else startRec(); });
+    $('micRefresh').addEventListener('click', function () { refreshMicDevices(true); });
+    $('micDevice').addEventListener('change', function () { setVoiceInputValue('deviceId', $('micDevice').value); });
+    $('micGain').addEventListener('input', function () { setVoiceInputValue('gainDb', clamp(parseInt($('micGain').value,10)||0,-12,18)); });
+    $('micMonitor').addEventListener('click', function () { setVoiceInputValue('monitor', !voiceInput.monitor); });
+    $('micNoise').addEventListener('change', function () { setVoiceInputValue('noiseSuppression', $('micNoise').checked); });
+    $('micEcho').addEventListener('change', function () { setVoiceInputValue('echoCancellation', $('micEcho').checked); });
+    $('micAgc').addEventListener('change', function () { setVoiceInputValue('autoGainControl', $('micAgc').checked); });
     $('seek').addEventListener('input', function () { seekTo((parseInt($('seek').value, 10) / 1000) * projDur()); });
     $('bpm').addEventListener('change', function () { setBpm(parseFloat($('bpm').value)); });
     $('bpmDown').addEventListener('click', function () { setBpm(S.bpm - 1); });
@@ -1418,6 +1559,7 @@
     $('listenMaster').addEventListener('click', function () { listen('master'); });
     $('expMix').addEventListener('click', function () { exportWav('mix'); });
     $('expMaster').addEventListener('click', function () { if (masterFresh()) exportWav('master'); });
+    $('expProject').addEventListener('click', exportProject);
     window.addEventListener('resize', function () { S.tracks.forEach(function () { /* перерисуем ниже */ }); renderTracks(); });
     idbGet('fx-presets').then(function (presets) {
       if (Array.isArray(presets)) {
