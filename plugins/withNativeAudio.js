@@ -7,6 +7,54 @@ const {
 
 const OBOE_VERSION = '1.11.0';
 
+function findMatchingBrace(source, openingBrace) {
+  let depth = 0;
+  let quote = null;
+  let escaped = false;
+  let lineComment = false;
+  let blockComment = false;
+
+  for (let index = openingBrace; index < source.length; index += 1) {
+    const current = source[index];
+    const next = source[index + 1];
+
+    if (lineComment) {
+      if (current === '\n') lineComment = false;
+      continue;
+    }
+    if (blockComment) {
+      if (current === '*' && next === '/') {
+        blockComment = false;
+        index += 1;
+      }
+      continue;
+    }
+    if (quote) {
+      if (escaped) escaped = false;
+      else if (current === '\\') escaped = true;
+      else if (current === quote) quote = null;
+      continue;
+    }
+    if (current === '/' && next === '/') {
+      lineComment = true;
+      index += 1;
+      continue;
+    }
+    if (current === '/' && next === '*') {
+      blockComment = true;
+      index += 1;
+      continue;
+    }
+    if (current === "'" || current === '"' || current === '`') {
+      quote = current;
+      continue;
+    }
+    if (current === '{') depth += 1;
+    if (current === '}' && --depth === 0) return index;
+  }
+  return -1;
+}
+
 function withNativeMusicMasterAudio(config) {
   config = withAppBuildGradle(config, (mod) => {
     let contents = mod.modResults.contents;
@@ -23,41 +71,54 @@ function withNativeMusicMasterAudio(config) {
         contents.slice(lineEnd);
     }
 
-    if (!/prefab\s+true/.test(contents)) {
-      const buildFeatures = contents.match(/buildFeatures\s*\{/);
-      if (buildFeatures) {
-        const insertAt = buildFeatures.index + buildFeatures[0].length;
+    const androidMatch = contents.match(/(?:^|\n)\s*android\s*\{/m);
+    if (!androidMatch) {
+      throw new Error('Native audio plugin: Android block not found.');
+    }
+    const androidOpen = contents.indexOf('{', androidMatch.index);
+    const androidClose = findMatchingBrace(contents, androidOpen);
+    if (androidClose < 0) {
+      throw new Error('Native audio plugin: Android block braces are unbalanced.');
+    }
+
+    const androidBlock = contents.slice(androidOpen + 1, androidClose);
+    if (!/buildFeatures\s*\{[\s\S]*?prefab\s+true/.test(androidBlock)) {
+      const featuresMatch = androidBlock.match(/buildFeatures\s*\{/);
+      if (featuresMatch) {
+        const insertAt = androidOpen + 1 + featuresMatch.index + featuresMatch[0].length;
         contents =
           contents.slice(0, insertAt) +
           '\n        prefab true' +
           contents.slice(insertAt);
       } else {
-        const androidOpen = contents.match(/android\s*\{/);
-        if (!androidOpen) {
-          throw new Error('Native audio plugin: Android block not found.');
-        }
-        const insertAt = androidOpen.index + androidOpen[0].length;
+        const insertAt = androidOpen + 1;
         contents =
           contents.slice(0, insertAt) +
-          '\n    buildFeatures { prefab true }' +
+          '\n    buildFeatures { prefab true }\n' +
           contents.slice(insertAt);
       }
     }
 
-    if (!contents.includes('src/main/jni/CMakeLists.txt')) {
-      const dependenciesOpen = contents.search(/\ndependencies\s*\{/);
-      const androidClose = contents.lastIndexOf('\n}', dependenciesOpen);
-      if (dependenciesOpen < 0 || androidClose < 0) {
-        throw new Error('Native audio plugin: cannot locate Android block end.');
-      }
+    const refreshedAndroidMatch = contents.match(/(?:^|\n)\s*android\s*\{/m);
+    const refreshedAndroidOpen = contents.indexOf('{', refreshedAndroidMatch.index);
+    const refreshedAndroidClose = findMatchingBrace(contents, refreshedAndroidOpen);
+    if (refreshedAndroidClose < 0) {
+      throw new Error('Native audio plugin: Android block became unbalanced.');
+    }
+    const refreshedAndroidBlock =
+      contents.slice(refreshedAndroidOpen + 1, refreshedAndroidClose);
+
+    if (!/externalNativeBuild\s*\{/.test(refreshedAndroidBlock)) {
       contents =
-        contents.slice(0, androidClose) +
+        contents.slice(0, refreshedAndroidClose) +
         '\n    externalNativeBuild {\n' +
         '        cmake {\n' +
         '            path file("src/main/jni/CMakeLists.txt")\n' +
         '        }\n' +
         '    }\n' +
-        contents.slice(androidClose);
+        contents.slice(refreshedAndroidClose);
+    } else if (!refreshedAndroidBlock.includes('src/main/jni/CMakeLists.txt')) {
+      throw new Error('Native audio plugin: an externalNativeBuild block exists with a different CMake path.');
     }
 
     mod.modResults.contents = contents;
@@ -82,8 +143,6 @@ function withNativeMusicMasterAudio(config) {
         'OnLoad.cpp',
       );
       const onLoadPath = path.join(jniRoot, 'OnLoad.cpp');
-      // Start from React Native's version-matched loader. Expo may generate
-      // its own OnLoad.cpp without the C++ TurboModule provider function.
       let onLoad = fs.readFileSync(templatePath, 'utf8');
 
       if (!onLoad.includes('#include <NativeMusicMasterAudio.h>')) {
