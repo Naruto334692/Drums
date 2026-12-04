@@ -17,7 +17,7 @@ export interface NativeAudioStatus {
 
 export function getNativeAudioStatus(): NativeAudioStatus {
   const native = NativeMusicMasterAudio;
-  if (native === null) {
+  if (native == null) {
     return {
       available: false,
       running: false,
@@ -40,7 +40,7 @@ export function getNativeAudioStatus(): NativeAudioStatus {
 
 export function prepareNativeAudio(config: NativeAudioConfig): boolean {
   if (
-    NativeMusicMasterAudio === null ||
+    NativeMusicMasterAudio == null ||
     !isValidNativeAudioConfig(config)
   ) {
     return false;
@@ -54,7 +54,7 @@ export function scheduleNativePluck(
 ): boolean {
   const native = NativeMusicMasterAudio;
   if (
-    native === null ||
+    native == null ||
     !isValidNativePluckCommand(command, sampleRateHz)
   ) {
     return false;
