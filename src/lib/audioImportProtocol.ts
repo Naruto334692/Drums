@@ -1,5 +1,6 @@
 export const NATIVE_AUDIO_MAX_BYTES = 150 * 1024 * 1024;
 export const NATIVE_AUDIO_CHUNK_BYTES = 48 * 1024;
+export const NATIVE_AUDIO_PROGRESS_BYTES = 512 * 1024;
 
 const MIME: Record<string, string> = {
   mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4', mp4: 'audio/mp4',

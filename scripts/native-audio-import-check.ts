@@ -6,6 +6,7 @@ import {
   getAudioMimeType,
   NATIVE_AUDIO_CHUNK_BYTES,
   NATIVE_AUDIO_MAX_BYTES,
+  NATIVE_AUDIO_PROGRESS_BYTES,
 } from '../src/lib/audioImportProtocol';
 
 let failures = 0;
@@ -20,6 +21,12 @@ for (const length of [0, 1, 2, 3, 4, 5, 7, 48 * 1024]) {
 }
 check('audio chunk size is 48 KiB', NATIVE_AUDIO_CHUNK_BYTES === 48 * 1024);
 check('audio file limit is 150 MiB', NATIVE_AUDIO_MAX_BYTES === 150 * 1024 * 1024);
+check('progress updates are throttled to 512 KiB', NATIVE_AUDIO_PROGRESS_BYTES === 512 * 1024);
+const nativeImportSource = fs.readFileSync('src/lib/nativeAudioImport.ts', 'utf8');
+check('native picker emits measured progress and final byte total',
+  nativeImportSource.includes("t: 'aud-progress'") &&
+  nativeImportSource.includes('NATIVE_AUDIO_PROGRESS_BYTES') &&
+  nativeImportSource.includes('total: reportedSize'));
 check('common audio extensions map to MIME types',
   getAudioMimeType('voice.MP3') === 'audio/mpeg' &&
   getAudioMimeType('session.wav') === 'audio/wav' &&
@@ -95,22 +102,38 @@ for (const page of pages) {
   const payload = Uint8Array.from([11, 22, 33, 44, 55]);
   receiver.send({ t: 'aud-start', id: 'valid', name: 'test.wav', mime: 'audio/wav', size: payload.length });
   receiver.send({ t: 'aud-chunk', id: 'valid', i: 0, b: encodeAudioChunk(payload.subarray(0, 2)) });
+  receiver.send({ t: 'aud-progress', id: 'valid', size: 2, total: payload.length });
   receiver.send({ t: 'aud-chunk', id: 'valid', i: 1, b: encodeAudioChunk(payload.subarray(2)) });
+  receiver.send({ t: 'aud-progress', id: 'valid', size: payload.length, total: payload.length });
   receiver.send({ t: 'aud-end', id: 'valid', i: 2, size: payload.length });
   check(`${page.label}: ordered chunks reconstruct the original file`,
     receiver.loaded.length === 1 &&
     receiver.loaded[0].bytes.equals(Buffer.from(payload)) &&
     receiver.loaded[0].name === 'test.wav' &&
     receiver.loaded[0].type === 'audio/wav');
+  check(`${page.label}: known-size import displays percentage progress`,
+    receiver.statuses.some((s) => s.message === 'Импорт аудио: 40%') &&
+    receiver.statuses.some((s) => s.message === 'Импорт аудио: 100%'));
 
   const unknownSize = createReceiver(page.html, page.label);
   unknownSize.send({ t: 'aud-start', id: 'unknown-size', name: 'unknown.wav', mime: 'audio/wav', size: 0 });
   unknownSize.send({ t: 'aud-chunk', id: 'unknown-size', i: 0, b: encodeAudioChunk(payload.subarray(0, 3)) });
+  unknownSize.send({ t: 'aud-progress', id: 'unknown-size', size: 3, total: 0 });
   unknownSize.send({ t: 'aud-chunk', id: 'unknown-size', i: 1, b: encodeAudioChunk(payload.subarray(3)) });
   unknownSize.send({ t: 'aud-end', id: 'unknown-size', i: 2, size: payload.length });
   check(`${page.label}: unknown picker size is accepted when final byte count matches`,
     unknownSize.loaded.length === 1 &&
     unknownSize.loaded[0].bytes.equals(Buffer.from(payload)));
+  check(`${page.label}: unknown-size import displays transferred megabytes`,
+    unknownSize.statuses.some((s) => s.message.includes('Импорт аудио: ') && s.message.includes('МБ')));
+
+  const badProgress = createReceiver(page.html, page.label);
+  badProgress.send({ t: 'aud-start', id: 'bad-progress', size: payload.length });
+  badProgress.send({ t: 'aud-chunk', id: 'bad-progress', i: 0, b: encodeAudioChunk(payload.subarray(0, 2)) });
+  badProgress.send({ t: 'aud-progress', id: 'bad-progress', size: 3, total: payload.length });
+  check(`${page.label}: inconsistent progress byte counts are rejected`,
+    badProgress.loaded.length === 0 &&
+    badProgress.statuses.some((s) => s.error && s.message.includes('прогресс')));
 
   const empty = createReceiver(page.html, page.label);
   empty.send({ t: 'aud-start', id: 'empty', size: 0 });
@@ -157,6 +180,8 @@ for (const [path, eventToken] of [
   check(`${path}: native picker event is wired`, source.includes(eventToken));
 }
 for (const path of ['src/studio/app.js', 'src/track/app.js']) {
+  const sourceWithProgress = fs.readFileSync(path, 'utf8');
+  check(`${path}: receiver handles progress events`, sourceWithProgress.includes("message.t === 'aud-progress'") && sourceWithProgress.includes('Импорт аудио: '));
   const source = fs.readFileSync(path, 'utf8');
   check(`${path}: browser file picker fallback remains available`, source.includes("$('file').click()"));
 }

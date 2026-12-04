@@ -1841,7 +1841,116 @@
       saveSoon();
     });
     $('lat').addEventListener('change', function () { S.latencySet = true; S.latency = clamp(parseInt($('lat').value, 10) || 0, 0, 500); $('lat').value = S.latency; saveSoon(); });
-    window.__nativeAudioReceive=(function(){var transfer=null;var maxBytes=150*1024*1024;function decodeChunk(value){var binary=atob(value),bytes=new Uint8Array(binary.length);for(var i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);return bytes;}function fail(message){transfer=null;status(message,true);}return function(message){if(!message||!message.t)return;if(message.t==='aud-cancel'){if(!transfer||message.id===transfer.id){transfer=null;status('Выбор файла отменён.');}return;}if(message.t==='aud-error'){if(!transfer||message.id===transfer.id){transfer=null;status(message.message||'Не удалось загрузить файл.',true);}return;}if(message.t==='aud-start'){if(typeof message.id!=='string'||!message.id||!Number.isSafeInteger(message.size)||message.size<0||message.size>maxBytes){fail('Недопустимый размер аудиофайла.');return;}transfer={id:message.id,name:message.name||'audio-track',mime:message.mime||'audio/mpeg',size:message.size,chunks:[],bytes:0,next:0};return;}if(!transfer||message.id!==transfer.id)return;if(message.t==='aud-chunk'){if(message.i!==transfer.next){fail('Нарушен порядок частей аудиофайла.');return;}var part;try{part=decodeChunk(typeof message.b==='string'?message.b:'');}catch(error){fail('Повреждена часть аудиофайла.');return;}var nextBytes=transfer.bytes+part.length;if(!part.length||nextBytes>maxBytes||(transfer.size>0&&nextBytes>transfer.size)){fail('Размер аудиофайла не совпадает.');return;}transfer.chunks.push(part);transfer.bytes=nextBytes;transfer.next++;return;}if(message.t==='aud-end'){var current=transfer;transfer=null;var finalSize=message.size;if(!Number.isSafeInteger(finalSize)||finalSize<=0||finalSize>maxBytes||current.bytes!==finalSize||(current.size>0&&current.size!==finalSize)||message.i!==current.next){status('Файл передан не полностью.',true);return;}loadFile(new File(current.chunks,current.name,{type:current.mime}));}};})();
+    window.__nativeAudioReceive = (function () {
+  var transfer = null;
+  var maxBytes = 150 * 1024 * 1024;
+  function decodeChunk(value) {
+    var binary = atob(value);
+    var bytes = new Uint8Array(binary.length);
+    for (var i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    return bytes;
+  }
+  function fail(message) {
+    transfer = null;
+    status(message, true);
+  }
+  function showProgress(message) {
+    var total = message.total == null ? 0 : message.total;
+    if (!Number.isSafeInteger(message.size) ||
+        message.size < 0 ||
+        message.size > maxBytes ||
+        message.size !== transfer.bytes ||
+        !Number.isSafeInteger(total) ||
+        total < 0 ||
+        total > maxBytes ||
+        (transfer.size > 0 && total !== transfer.size) ||
+        (total > 0 && message.size > total)) {
+      fail('Некорректный прогресс импорта аудио.');
+      return;
+    }
+    if (total > 0) {
+      status('Импорт аудио: ' + Math.min(100, Math.floor(message.size / total * 100)) + '%');
+    } else {
+      status('Импорт аудио: ' + (message.size / (1024 * 1024)).toFixed(1) + ' МБ');
+    }
+  }
+  return function (message) {
+    if (!message || !message.t) return;
+    if (message.t === 'aud-cancel') {
+      if (!transfer || message.id === transfer.id) {
+        transfer = null;
+        status('Выбор файла отменён.');
+      }
+      return;
+    }
+    if (message.t === 'aud-error') {
+      if (!transfer || message.id === transfer.id) {
+        transfer = null;
+        status(message.message || 'Не удалось загрузить файл.', true);
+      }
+      return;
+    }
+    if (message.t === 'aud-start') {
+      if (typeof message.id !== 'string' || !message.id ||
+          !Number.isSafeInteger(message.size) || message.size < 0 || message.size > maxBytes) {
+        fail('Недопустимый размер аудиофайла.');
+        return;
+      }
+      transfer = {
+        id: message.id,
+        name: message.name || 'audio-track',
+        mime: message.mime || 'audio/mpeg',
+        size: message.size,
+        chunks: [],
+        bytes: 0,
+        next: 0
+      };
+      status('Подготовка аудио к импорту…');
+      return;
+    }
+    if (!transfer || message.id !== transfer.id) return;
+    if (message.t === 'aud-chunk') {
+      if (message.i !== transfer.next) {
+        fail('Нарушен порядок частей аудиофайла.');
+        return;
+      }
+      var part;
+      try {
+        part = decodeChunk(typeof message.b === 'string' ? message.b : '');
+      } catch (error) {
+        fail('Повреждена часть аудиофайла.');
+        return;
+      }
+      var nextBytes = transfer.bytes + part.length;
+      if (!part.length || nextBytes > maxBytes ||
+          (transfer.size > 0 && nextBytes > transfer.size)) {
+        fail('Размер аудиофайла не совпадает.');
+        return;
+      }
+      transfer.chunks.push(part);
+      transfer.bytes = nextBytes;
+      transfer.next++;
+      return;
+    }
+    if (message.t === 'aud-progress') {
+      showProgress(message);
+      return;
+    }
+    if (message.t === 'aud-end') {
+      var current = transfer;
+      transfer = null;
+      var finalSize = message.size;
+      if (!Number.isSafeInteger(finalSize) || finalSize <= 0 ||
+          finalSize > maxBytes || current.bytes !== finalSize ||
+          (current.size > 0 && current.size !== finalSize) ||
+          message.i !== current.next) {
+        status('Файл передан не полностью.', true);
+        return;
+      }
+      loadFile(new File(current.chunks, current.name, { type: current.mime }));
+    }
+  };
+})();
     document.querySelectorAll('[data-add]').forEach(function (b) {
       b.addEventListener('click', function () {
         var k = b.getAttribute('data-add');

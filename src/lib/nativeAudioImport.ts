@@ -4,14 +4,16 @@ import {
   getAudioMimeType,
   NATIVE_AUDIO_CHUNK_BYTES,
   NATIVE_AUDIO_MAX_BYTES,
+  NATIVE_AUDIO_PROGRESS_BYTES,
 } from './audioImportProtocol';
 
 export interface NativeAudioMessage {
-  t: 'aud-start' | 'aud-chunk' | 'aud-end' | 'aud-cancel' | 'aud-error';
+  t: 'aud-start' | 'aud-chunk' | 'aud-progress' | 'aud-end' | 'aud-cancel' | 'aud-error';
   id: string;
   name?: string;
   mime?: string;
   size?: number;
+  total?: number;
   i?: number;
   b?: string;
   message?: string;
@@ -60,6 +62,7 @@ export async function pickNativeAudioFile(
 
     let read = 0;
     let index = 0;
+    let lastProgress = 0;
 
     // Read to EOF instead of trusting provider metadata as the loop boundary.
     // One extra byte is requested at the limit so oversized files are detected.
@@ -85,6 +88,10 @@ export async function pickNativeAudioFile(
         i: index++,
         b: encodeAudioChunk(bytes),
       });
+      if (read - lastProgress >= NATIVE_AUDIO_PROGRESS_BYTES) {
+        send({ t: 'aud-progress', id, size: read, total: reportedSize });
+        lastProgress = read;
+      }
       // Yield between chunks so the UI and WebView bridge remain responsive.
       await new Promise<void>((resolve) => setTimeout(resolve, 0));
     }
@@ -96,6 +103,9 @@ export async function pickNativeAudioFile(
       throw new Error('Аудиофайл прочитан не полностью.');
     }
 
+    if (lastProgress !== read) {
+      send({ t: 'aud-progress', id, size: read, total: reportedSize });
+    }
     send({ t: 'aud-end', id, i: index, size: read });
   } catch (error) {
     try {
