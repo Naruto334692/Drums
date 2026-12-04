@@ -49,6 +49,11 @@ export const cyber: Palette = {
   RD: '#B8C0AE',
 };
 
+/** Единый API темы для всех экранов и встроенных компонентов. */
+export function useTheme(): Palette {
+  return cyber;
+}
+
 /** Нативный системный шрифт: SF на iOS, Roboto/Sans на Android, system-ui в web. */
 export const SANS: string = Platform.select({
   ios: 'System',
