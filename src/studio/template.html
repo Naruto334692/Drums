@@ -176,9 +176,10 @@ td.good { color: var(--ok); }
       <label><input id="micEcho" type="checkbox"> Эхоподавление</label>
       <label><input id="micAgc" type="checkbox"> Автоусиление</label>
     </div>
+    <p id="micConfigStatus" class="hint">Источник и системные фильтры применяются при следующем дубле.</p>
     <div class="level" id="micInputMeter" aria-label="Уровень микрофона"><i></i></div>
     <div class="row" style="justify-content:space-between"><span id="micStatus" class="hint">Разреши микрофон, затем обнови список устройств.</span><output id="micInputValue">−∞ dBFS</output></div>
-    <p class="hint">Для наиболее чистого исходника оставь системные улучшения выключенными и выставь усиление так, чтобы громкие фрагменты не доходили до 0 dBFS. Исходная запись сохраняется на устройстве.</p>
+    <p class="hint">Для наиболее чистого исходника оставь системные улучшения выключенными. Источник, шумоподавление, эхоподавление и автоусиление меняются между дублями; входное усиление и мониторинг регулируются во время записи. Выставь пики так, чтобы они не доходили до 0 dBFS. Исходная запись сохраняется на устройстве.</p>
   </section>
 
   <section id="recbar" class="card" hidden aria-label="Идёт запись">
