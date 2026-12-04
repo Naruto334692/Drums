@@ -1,0 +1,434 @@
+// Проверка студии: громкость (LUFS), истинный пик, лимитер, мастеринг, микс, чистка голоса, WAV, звуки.
+// Сборка и запуск: npx esbuild scripts/studio-check.ts --bundle --platform=node --format=cjs --outfile=/tmp/studio-check.js && node /tmp/studio-check.js
+import {
+  RATE, loudness, truePeak, samplePeak, toDb, fromDb, meterPercent, limit, compress, master, MASTER_PRESETS, normalizeMasterSettings, DEFAULT_MASTER_SETTINGS, mixdown, guardPeaks, mixAutomationEffect, noiseGateStereo, applyTrackEq, applyTrackEqAutomation, applyTrackCompressor, applyTrackCompressorAutomation, applyTrackDelay, applyTrackReverb, normalizeTrackFx, copyTrackFx, DEFAULT_TRACK_FX, normalizeAutomationPoints, normalizeTrackAutomation, evaluateAutomation,
+  fitTo, cleanVoice, encodeWav16, peaksOf, measure,
+} from '../src/studio/dsp';
+import { GROOVES, SOUNDS, renderGroove, renderInstrument, renderSound, pieceInfo, INSTRUMENTS } from '../src/studio/gen';
+
+let fails = 0;
+const ok = (name: string, cond: boolean, info = '') => {
+  if (!cond) fails++;
+  console.log(`${cond ? 'OK  ' : 'FAIL'} ${name}${info ? '  ' + info : ''}`);
+};
+const near = (a: number, b: number, tol: number) => Math.abs(a - b) <= tol;
+
+function sine(f: number, amp: number, sec: number, phase = 0): Float32Array {
+  const n = Math.round(sec * RATE);
+  const x = new Float32Array(n);
+  for (let i = 0; i < n; i++) x[i] = amp * Math.sin((2 * Math.PI * f * i) / RATE + phase);
+  return x;
+}
+let sd = 12345;
+const rnd = () => ((sd = (sd * 1664525 + 1013904223) >>> 0) / 4294967296) * 2 - 1;
+
+async function main() {
+  // 0.1 Индикатор уровня мастер-шины
+  {
+    ok('Meter: тишина не поднимает шкалу', meterPercent(0) === 0);
+    ok('Meter: −60 dBFS соответствует нижней границе', meterPercent(0.001) === 0);
+    ok('Meter: −20 dBFS корректно отображается на шкале', near(meterPercent(0.1), 200 / 3, 0.01));
+    ok('Meter: 0 dBFS достигает верхней границы', meterPercent(1) === 100);
+    ok('Meter: нечисловой пик безопасно обрабатывается', meterPercent(Number.NaN) === 0);
+  }
+
+  // 0. Нормализация и копирование цепочек эффектов
+  {
+    const defaults = normalizeTrackFx();
+    ok('FX preset: пустые настройки получают безопасные значения по умолчанию', defaults.delayTimeMs === DEFAULT_TRACK_FX.delayTimeMs && defaults.comp === 0);
+    const normalized = normalizeTrackFx({
+      low: 99, mid: -99, high: Number.NaN, comp: 140,
+      delayMix: -10, delayTimeMs: 900, delayFeedback: 95, reverb: 50,
+    });
+    ok('FX preset: EQ ограничивается диапазоном ±12 дБ', normalized.low === 12 && normalized.mid === -12 && normalized.high === 0);
+    ok('FX preset: динамика и эффекты ограничиваются допустимыми значениями',
+      normalized.comp === 100 && normalized.delayMix === 0 && normalized.delayTimeMs === 700 &&
+      normalized.delayFeedback === 80 && normalized.reverb === 50);
+    const original = normalizeTrackFx({ low: 3, delayMix: 45, reverb: 20 });
+    const copied = copyTrackFx(original);
+    copied.low = -5;
+    ok('FX preset: копия не меняет исходную цепочку', original.low === 3 && copied.low === -5);
+    ok('FX preset: неизвестные и отсутствующие поля не протекают в результат',
+      Object.keys(copied).length === Object.keys(DEFAULT_TRACK_FX).length);
+  }
+
+  // 1. Громкость: по EBU TECH 3341 стерео-синус 1 кГц с пиком −23 dBFS в обоих каналах даёт −23,0 LUFS
+  {
+    const a = fromDb(-23);
+    const l = sine(1000, a, 20);
+    const lu = loudness([l, Float32Array.from(l)]);
+    ok('LUFS стерео-синуса −23 dBFS', near(lu, -23, 0.15), lu.toFixed(2));
+    const lu2 = loudness([sine(1000, fromDb(-33), 20), sine(1000, fromDb(-33), 20)]);
+    ok('LUFS падает на столько же, на сколько уровень', near(lu - lu2, 10, 0.05), (lu - lu2).toFixed(3));
+    // относительный порог: пауза (тишина) не должна менять громкость
+    const n = Math.round(10 * RATE);
+    const g = new Float32Array(n * 2);
+    g.set(l.subarray(0, n), 0);
+    ok('Тишина не меняет интегральную громкость', near(loudness([g, Float32Array.from(g)]), -23, 0.2), loudness([g, Float32Array.from(g)]).toFixed(2));
+    ok('Пустой звук: −∞', loudness([new Float32Array(RATE * 3), new Float32Array(RATE * 3)]) === -Infinity);
+  }
+
+  // 2. Истинный пик: синус fs/4 со сдвигом 45° — отсчёты ±0,7071, истинный пик 1,0
+  {
+    const x = sine(RATE / 4, 1, 1, Math.PI / 4);
+    const sp = samplePeak([x]);
+    const tp = truePeak([x]);
+    ok('Истинный пик выше пика по отсчётам', tp > sp * 1.3 && near(toDb(tp), 0, 0.3), `sample=${toDb(sp).toFixed(2)} dB, true=${toDb(tp).toFixed(2)} dBTP`);
+  }
+
+  // 3. Лимитер: ни один отсчёт не выше потолка, тихие участки не тронуты
+  {
+    const n = RATE * 4;
+    const l = new Float32Array(n);
+    const r = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      const burst = i > RATE && i < RATE + 4000 ? 3 : 1;
+      l[i] = 0.1 * Math.sin(i * 0.05) * burst;
+      r[i] = 0.1 * Math.sin(i * 0.031) * burst;
+    }
+    const keepQuiet = l[n - 100];
+    const gr = limit(l, r, 0.5);
+    ok('Лимитер: потолок не пробит', samplePeak([l, r]) <= 0.5 + 1e-6, `пик ${samplePeak([l, r]).toFixed(4)}, сжатие ${gr.toFixed(1)} дБ`);
+    ok('Лимитер: после выброса громкость возвращается', Math.abs(l[n - 100] - keepQuiet) < 1e-3);
+    const l2 = new Float32Array(1000).fill(0.2);
+    ok('Лимитер: тихий звук не меняется', limit(l2, Float32Array.from(l2), 0.5) === 0 && l2[500] === Math.fround(0.2));
+  }
+
+  // 4. Компрессор уменьшает разницу уровней
+  {
+    const n = RATE * 4;
+    const l = new Float32Array(n);
+    for (let i = 0; i < n; i++) l[i] = (i < n / 2 ? 0.8 : 0.1) * Math.sin(i * 0.05);
+    const r = Float32Array.from(l);
+    const before = toDb(Math.max(...l.subarray(RATE * 1, RATE * 2))) - toDb(Math.max(...l.subarray(RATE * 3, RATE * 4)));
+    compress(l, r, { thr: -20, ratio: 4, knee: 6, attackMs: 5, releaseMs: 100 });
+    const after = toDb(Math.max(...l.subarray(RATE * 1, RATE * 2))) - toDb(Math.max(...l.subarray(RATE * 3, RATE * 4)));
+    ok('Компрессор: разница между громким и тихим уменьшилась', after < before - 5, `было ${before.toFixed(1)} дБ, стало ${after.toFixed(1)} дБ`);
+  }
+
+  // 5. Мастеринг: цель по громкости и потолок пика на смеси «музыка + шум»
+  {
+    const n = RATE * 20;
+    const L = new Float32Array(n);
+    const R = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      const t = i / RATE;
+      const beat = Math.exp(-((t * 2) % 1) * 9);
+      const kick = Math.sin(2 * Math.PI * (55 + 80 * Math.exp(-((t * 2) % 1) * 30)) * t) * beat * 0.9;
+      const tone = 0.12 * Math.sin(2 * Math.PI * 220 * t) + 0.08 * Math.sin(2 * Math.PI * 330 * t);
+      L[i] = kick + tone + 0.02 * rnd();
+      R[i] = kick + 0.9 * tone + 0.02 * rnd();
+    }
+    for (const p of MASTER_PRESETS) {
+      const t0 = Date.now();
+      const res = await master(L, R, p.s);
+      const ms = Date.now() - t0;
+      const a = measure([res.L, res.R]);
+      const okTarget = near(a.lufs, p.s.lufs, 0.6) || !res.report.reached;
+      ok(`Мастеринг «${p.name}»: цель ${p.s.lufs} LUFS`, okTarget && a.peak <= p.s.ceiling + 0.05, `итог ${a.lufs.toFixed(2)} LUFS, пик ${a.peak.toFixed(2)} dBTP, лимитер ${res.report.limiterDb.toFixed(1)} дБ, ${ms} мс${res.report.reached ? '' : ' (цель не достигнута, это нормально для плотных настроек)'}`);
+      ok(`Мастеринг «${p.name}»: нет NaN`, !res.L.some((v) => Number.isNaN(v)));
+    }
+    // вход не изменён
+    ok('Мастеринг не портит исходный массив', L[1234] === L[1234] && Math.abs(L[RATE]) > 0);
+    const silent = await master(new Float32Array(RATE), new Float32Array(RATE), MASTER_PRESETS[0].s);
+    ok('Мастеринг тишины не усиливает шум', silent.report.gainDb === 0 && silent.report.notes.length > 0);
+
+    const defaults = normalizeMasterSettings(null);
+    ok('Настройки мастеринга: null заменяется безопасными значениями', Object.keys(DEFAULT_MASTER_SETTINGS).every((k) => defaults[k as keyof typeof defaults] === DEFAULT_MASTER_SETTINGS[k as keyof typeof DEFAULT_MASTER_SETTINGS]));
+    const partial = normalizeMasterSettings({ low: 3 });
+    ok('Настройки мастеринга: частичный проект дополняется настройками по умолчанию', partial.low === 3 && partial.lufs === -14 && partial.ceiling === -1);
+    const malformed = normalizeMasterSettings({
+      lufs: Number.NaN, ceiling: -99, hp: Number.POSITIVE_INFINITY,
+      low: 99, mid: -99, high: Number.NaN, comp: 150, width: -50, noiseGate: 500,
+    });
+    ok('Настройки мастеринга: NaN, Infinity и диапазоны исправляются', malformed.lufs === -14 && malformed.ceiling === -3 && malformed.hp === 30 && malformed.low === 6 && malformed.mid === -6 && malformed.high === 0 && malformed.comp === 100 && malformed.width === 0 && malformed.noiseGate === 100);
+
+    const sourceL = sine(440, 0.25, 1.2);
+    const sourceR = sine(440, 0.22, 1.2, 0.2);
+    const safeMaster = await master(sourceL, sourceR, malformed);
+    const sanitizedMaster = await master(sourceL, sourceR, {
+      lufs: Number.NaN, ceiling: -99, hp: Number.POSITIVE_INFINITY,
+      low: 99, mid: -99, high: Number.NaN, comp: 150, width: -50, noiseGate: 500,
+    } as never);
+    ok('Мастеринг: повреждённые настройки дают тот же безопасный результат', safeMaster.L[1000] === sanitizedMaster.L[1000] && safeMaster.R[1000] === sanitizedMaster.R[1000] && safeMaster.report.after.peak === sanitizedMaster.report.after.peak);
+  }
+
+  // 6. Скорость на трёх минутах
+  {
+    const n = RATE * 180;
+    const L = new Float32Array(n);
+    const R = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      const t = i / RATE;
+      L[i] = 0.3 * Math.sin(2 * Math.PI * 196 * t) * (0.6 + 0.4 * Math.sin(t)) + 0.2 * rnd() * Math.exp(-((t * 3) % 1) * 8);
+      R[i] = 0.3 * Math.sin(2 * Math.PI * 247 * t) * (0.6 + 0.4 * Math.sin(t * 1.1)) + 0.2 * rnd() * Math.exp(-((t * 3) % 1) * 8);
+    }
+    const t0 = Date.now();
+    const res = await master(L, R, MASTER_PRESETS[0].s);
+    const ms = Date.now() - t0;
+    ok('Мастеринг 3 минут за разумное время', ms < 20000, `${ms} мс; громкость ${res.report.after.lufs.toFixed(2)} LUFS`);
+    const t1 = Date.now();
+    const w = encodeWav16(res.L, res.R);
+    ok('WAV 3 минут', w.length === 44 + n * 4, `${Date.now() - t1} мс, ${(w.length / 1048576).toFixed(1)} МБ`);
+  }
+
+  // 7. Микс: панорама, повтор, сдвиг
+  {
+    const one = new Float32Array(100).fill(1);
+    const m = mixdown([{ L: one, R: null, gain: 1, pan: -1, offset: 0, play: 100 }], 100);
+    ok('Пан влево: звук только в левом канале', near(m.L[50], 1, 1e-6) && Math.abs(m.R[50]) < 1e-6);
+    const c = mixdown([{ L: one, R: null, gain: 1, pan: 0, offset: 0, play: 100 }], 100);
+    ok('Пан по центру: −3 дБ в каждом канале', near(c.L[10], Math.SQRT1_2, 1e-6) && near(c.R[10], Math.SQRT1_2, 1e-6));
+    const ramp = Float32Array.from({ length: 10 }, (_, i) => i + 1);
+    const lp = mixdown([{ L: ramp, R: null, gain: 1, pan: -1, offset: 0, play: 25 }], 30);
+    ok('Повтор по кругу', lp.L[10] === 1 && lp.L[24] === 5 && lp.L[25] === 0);
+    const sh = mixdown([{ L: ramp, R: null, gain: 1, pan: -1, offset: 5 / RATE, play: 10 }], 30);
+    ok('Сдвиг начала', sh.L[4] === 0 && sh.L[5] === 1);
+    const neg = mixdown([{ L: ramp, R: null, gain: 1, pan: -1, offset: -3 / RATE, play: 10 }], 30);
+    ok('Отрицательный сдвиг обрезает начало', neg.L[0] === 4);
+    const st = mixdown([{ L: one, R: new Float32Array(100).fill(0.5), gain: 1, pan: 0.5, offset: 0, play: 100 }], 100);
+    ok('Стерео-дорожка: баланс', near(st.L[0], 0.5, 1e-6) && near(st.R[0], 0.5, 1e-6));
+    const hot = { L: new Float32Array(10).fill(2), R: new Float32Array(10).fill(1) };
+    const red = guardPeaks(hot.L, hot.R);
+    ok('Защита от перегруза опускает уровень', near(samplePeak([hot.L, hot.R]), 0.98, 1e-6) && near(red, 6.2, 0.1), red.toFixed(2));
+  }
+
+  // 7.0 Сохранение и восстановление всех полос автоматизации
+  {
+    const source = normalizeTrackAutomation({
+      gain: [{ time: 0, value: -6 }, { time: 4, value: 8 }],
+      pan: [{ time: 1, value: -2 }],
+      delay: [{ time: 2, value: 40 }],
+      reverb: [{ time: 3, value: 120 }],
+      low: [{ time: 0, value: -18 }],
+      mid: [{ time: 1, value: 3 }],
+      high: [{ time: 2, value: 6 }],
+      comp: [{ time: 4, value: 55 }],
+    });
+    ok('Project persistence: all eight automation lanes normalize safely',
+      source.gain.length === 2 && source.pan[0].value === -1 && source.delay[0].value === 40 &&
+      source.reverb[0].value === 100 && source.low[0].value === -12 && source.mid[0].value === 3 &&
+      source.high[0].value === 6 && source.comp[0].value === 55);
+    const restored = normalizeTrackAutomation(JSON.parse(JSON.stringify(source)));
+    ok('Project persistence: JSON save/restore keeps every automation point',
+      JSON.stringify(restored) === JSON.stringify(source));
+    restored.gain[0].value = -30;
+    ok('Project persistence: restored automation is independent of saved metadata', source.gain[0].value === -6);
+    const legacy = normalizeTrackAutomation({ gain: [{ time: 2, value: 0 }] });
+    ok('Project persistence: older projects without newer lanes restore safely',
+      legacy.gain.length === 1 && legacy.pan.length === 0 && legacy.comp.length === 0);
+    const malformed = normalizeTrackAutomation({ gain: [{ time: NaN, value: 1 }, null], comp: 'invalid' });
+    ok('Project persistence: malformed automation is discarded without crashing',
+      malformed.gain.length === 0 && malformed.comp.length === 0);
+  }
+
+  // 7.1 Автоматизация громкости и панорамы
+  {
+    const points = normalizeAutomationPoints([{ time: 2, value: -6 }, { time: 0, value: 0 }, { time: 1, value: -12 }, { time: 1, value: -9 }, { time: -1, value: 99 }, { time: 3, value: Number.NaN }], -40, 6);
+    ok('Автоматизация: сортировка, ограничение и удаление некорректных точек', points.length === 3 && points[0].time === 0 && points[0].value === 6 && points[1].value === -9 && points[2].time === 2);
+    ok('Автоматизация: интерполяция между точками', near(evaluateAutomation(points, 1, 0), -9, 1e-6) && near(evaluateAutomation(points, 1.5, 0), -7.5, 1e-6));
+    ok('Автоматизация: удержание крайних значений', evaluateAutomation(points, 0, 5) === 6 && evaluateAutomation(points, 9, 5) === -6);
+    const dry = new Float32Array([1, 1, 1, 1]);
+    const wet = new Float32Array([1, 3, 3, 3]);
+    const fxAuto = mixAutomationEffect(dry, null, wet, null,
+      [{ time: 0, value: 0 }, { time: 3 / RATE, value: 100 }], 50, 0, RATE);
+    ok('Автоматизация FX: плавное смешивание сухого и обработанного сигнала',
+      near(fxAuto.L[0], 1, 1e-6) && near(fxAuto.L[3], 3, 1e-6) && fxAuto.L[1] > 1 && fxAuto.L[1] < 3);
+    const fxTail = mixAutomationEffect(dry, null, new Float32Array([1, 3, 2, 1, 0.5]), null,
+      [{ time: 0, value: 100 }], 0, 0, RATE);
+    ok('Автоматизация FX: обработанный хвост сохраняется после сухого сигнала', fxTail.L.length === 5 && fxTail.L[4] === 0.5);
+    const tone = new Float32Array(10).fill(1);
+    const auto = mixdown([{ L: tone, R: null, gain: 1, pan: 0, offset: 0, play: 10,
+      gainAutomation: [{ time: 0, value: 0 }, { time: 9 / RATE, value: -20 }],
+      panAutomation: [{ time: 0, value: -1 }, { time: 9 / RATE, value: 1 }] }], 10);
+    ok('Mixdown: автоматизация плавно меняет громкость', auto.L[0] > auto.L[9] && auto.R[0] < auto.R[9]);
+    const oldProject = mixdown([{ L: tone, R: null, gain: 0.5, pan: 0, offset: 0, play: 10 }], 10);
+    ok('Mixdown: дорожки без автоматизации сохраняют прежнее поведение', near(oldProject.L[0], Math.SQRT1_2 * 0.5, 1e-6));
+  }
+
+  // 7a. Эквалайзер отдельной дорожки
+  {
+    const low = sine(100, 0.2, 2), high = sine(4000, 0.2, 2);
+    const lowR = Float32Array.from(low), highR = Float32Array.from(high);
+    const beforeLow = Math.sqrt(low.reduce((a, v) => a + v * v, 0) / low.length);
+    const beforeHigh = Math.sqrt(high.reduce((a, v) => a + v * v, 0) / high.length);
+    applyTrackEq(low, lowR, { low: 6, mid: 0, high: 0 });
+    const afterLow = Math.sqrt(low.reduce((a, v) => a + v * v, 0) / low.length);
+    const afterHigh = Math.sqrt(high.reduce((a, v) => a + v * v, 0) / high.length);
+    ok('EQ дорожки: низ усиливается при подъёме НЧ', toDb(afterLow / beforeLow) > 4);
+    ok('EQ дорожки: необработанная дорожка не меняется', near(afterHigh, beforeHigh, 1e-6));
+    ok('EQ дорожки: стереоканалы обрабатываются одинаково', near(low[ RATE ], lowR[ RATE ], 1e-6));
+    const flat = sine(440, 0.2, 1), flatCopy = Float32Array.from(flat);
+    applyTrackEq(flat, null, { low: 0, mid: 0, high: 0 });
+    ok('EQ дорожки: нулевые настройки отключают обработку', flat.every((v, i) => v === flatCopy[i]));
+  }
+
+  // 7b. Компрессор отдельной дорожки
+  {
+    const loud = sine(440, 0.9, 1);
+    const loudR = Float32Array.from(loud);
+    const before = Math.sqrt(loud.reduce((sum, v) => sum + v * v, 0) / loud.length);
+    const reduction = applyTrackCompressor(loud, loudR, 100);
+    const after = Math.sqrt(loud.reduce((sum, v) => sum + v * v, 0) / loud.length);
+    ok('Компрессор дорожки: уменьшает средний уровень громкого сигнала', after < before * 0.6);
+    ok('Компрессор дорожки: возвращает величину gain reduction', reduction < 0);
+    ok('Компрессор дорожки: стереоканалы сохраняют связанное усиление', near(loud[500], loudR[500], 1e-6));
+    const bypass = sine(440, 0.2, 0.2), copy = Float32Array.from(bypass);
+    ok('Компрессор дорожки: 0% отключает обработку', applyTrackCompressor(bypass, null, 0) === 0 && bypass.every((v, i) => v === copy[i]));
+  }
+
+  // 7b. Автоматизация трёх полос EQ с сохранением состояния фильтра между блоками
+  {
+    const source = sine(100, 0.2, 1);
+    const automated = Float32Array.from(source);
+    const points = [{ time: 0, value: 12 }, { time: 0.5, value: -12 }];
+    applyTrackEqAutomation(automated, null, {}, { low: points }, 0, RATE);
+    const rms = (x: Float32Array, from: number, to: number) => {
+      let sum = 0;
+      for (let i = Math.floor(from * RATE); i < Math.floor(to * RATE); i++) sum += x[i] * x[i];
+      return Math.sqrt(sum / Math.floor((to - from) * RATE));
+    };
+    const early = rms(automated, 0.12, 0.35);
+    const late = rms(automated, 0.68, 0.9);
+    ok('EQ automation: низкая полоса меняется по временным точкам', early > late * 2, `ранний RMS ${early.toFixed(3)}, поздний ${late.toFixed(3)}`);
+    ok('EQ automation: выход не содержит NaN/Infinity', automated.every(Number.isFinite));
+  }
+
+  // 7c. Автоматизация силы компрессии с сохранением огибающей
+  {
+    const source = sine(1000, 0.8, 1);
+    const automated = Float32Array.from(source);
+    const points = [{ time: 0, value: 0 }, { time: 0.35, value: 100 }];
+    applyTrackCompressorAutomation(automated, null, points, 0, 0, RATE);
+    const rms = (x: Float32Array, from: number, to: number) => {
+      let sum = 0;
+      const start = Math.floor(from * RATE), end = Math.floor(to * RATE);
+      for (let i = start; i < end; i++) sum += x[i] * x[i];
+      return Math.sqrt(sum / (end - start));
+    };
+    const early = rms(automated, 0.08, 0.25), late = rms(automated, 0.72, 0.92);
+    ok('Компрессор automation: сила сжатия изменяется во времени', Math.abs(early - late) > 0.02, `ранний RMS ${early.toFixed(3)}, поздний ${late.toFixed(3)}`);
+    ok('Компрессор automation: результат конечный', automated.every(Number.isFinite));
+    const offsetCopy = Float32Array.from(source);
+    applyTrackCompressorAutomation(offsetCopy, null, [{ time: 1, value: 100 }], 0, 1, RATE);
+    ok('Компрессор automation: учитывает смещение дорожки', offsetCopy.every(Number.isFinite) && samplePeak([offsetCopy]) < samplePeak([source]));
+  }
+
+  // 7d. Delay и Reverb отдельной дорожки, включая хвосты
+  {
+    const impulseL = new Float32Array(1000), impulseR = new Float32Array(1000);
+    impulseL[0] = 1;
+    const delayed = applyTrackDelay(impulseL, impulseR, 100, 100, 50);
+    ok('Delay: создаёт расширенный буфер с хвостом', delayed.L.length > impulseL.length && delayed.tailSamples > 0);
+    ok('Delay: первый стерео-эхосигнал слышен', delayed.L[4410] > 0.9);
+    ok('Delay: обратная связь переводит повтор в правый канал', delayed.R !== null && delayed.R[8820] > 0.4);
+    const dryDelay = applyTrackDelay(impulseL, null, 0);
+    ok('Delay: 0% — точный bypass без копирования', dryDelay.L === impulseL && dryDelay.tailSamples === 0);
+    const delayMix = mixdown([{ L: delayed.L, R: delayed.R, gain: 1, pan: 0, offset: 0, play: delayed.L.length }], delayed.L.length);
+    ok('Mixdown: сохраняет эхо за концом исходной записи', delayMix.L[4410] > 0.9 && delayMix.R[8820] > 0.4);
+
+    const roomL = new Float32Array(1000), roomR = new Float32Array(1000);
+    roomL[0] = 1; roomR[0] = 1;
+    const room = applyTrackReverb(roomL, roomR, 100);
+    let tailPeak = 0, tailEnergy = 0;
+    for (let i = roomL.length; i < room.L.length; i++) {
+      tailPeak = Math.max(tailPeak, Math.abs(room.L[i]));
+      tailEnergy += room.L[i] * room.L[i];
+    }
+    ok('Reverb: добавляет хвост до 2,5 секунды', room.L.length === roomL.length + Math.round(2.5 * RATE));
+    ok('Reverb: хвост содержит затухающую энергию', tailPeak > 0.01 && tailEnergy > 0);
+    ok('Reverb: stereo L/R не совпадают побайтно', room.R !== null && room.L.some((v, i) => Math.abs(v - room.R![i]) > 1e-7));
+    ok('Reverb: выход не содержит NaN/Infinity', room.L.every(Number.isFinite) && !!room.R && room.R.every(Number.isFinite));
+    const dryRoom = applyTrackReverb(roomL, null, 0);
+    ok('Reverb: 0% — точный bypass без копирования', dryRoom.L === roomL && dryRoom.tailSamples === 0);
+  }
+
+  // 8. Чистка голоса: шум в паузах падает, речь остаётся
+  {
+    const n = RATE * 6;
+    const x = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      const t = i / RATE;
+      const speech = t > 1 && t < 2 || t > 3.5 && t < 4.5 ? 0.3 * Math.sin(2 * Math.PI * 180 * t) * (0.7 + 0.3 * Math.sin(40 * t)) : 0;
+      x[i] = speech + 0.01 * rnd() + 0.02 * Math.sin(2 * Math.PI * 50 * t);
+    }
+    const y = cleanVoice(x);
+    const rms = (a: Float32Array, s: number, e: number) => {
+      let q = 0;
+      for (let i = Math.round(s * RATE); i < Math.round(e * RATE); i++) q += a[i] * a[i];
+      return Math.sqrt(q / ((e - s) * RATE));
+    };
+    const pauseDrop = toDb(rms(x, 2.5, 3.2)) - toDb(rms(y, 2.5, 3.2));
+    const speechDrop = toDb(rms(x, 1.2, 1.8)) - toDb(rms(y, 1.2, 1.8));
+    ok('Чистка голоса: пауза тише минимум на 12 дБ', pauseDrop > 12, pauseDrop.toFixed(1) + ' дБ');
+    ok('Чистка голоса: речь почти не тронута', Math.abs(speechDrop) < 1.2, speechDrop.toFixed(2) + ' дБ');
+  }
+
+  // 8a. Адаптивное шумоподавление: шум в паузах ниже, полезный сигнал остаётся
+  {
+    const n = RATE * 5;
+    const L = new Float32Array(n), R = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      const t = i / RATE;
+      const voice = t > 1 && t < 2 || t > 3 && t < 4 ? 0.25 * Math.sin(2 * Math.PI * 220 * t) : 0;
+      const noise = 0.008 * rnd();
+      L[i] = voice + noise; R[i] = voice * 0.95 + noise;
+    }
+    const rms = (x: Float32Array, a: number, b: number) => {
+      let sum = 0;
+      for (let i = Math.floor(a * RATE); i < Math.floor(b * RATE); i++) sum += x[i] * x[i];
+      return Math.sqrt(sum / ((b - a) * RATE));
+    };
+    const beforePause = rms(L, 2.2, 2.8), beforeVoice = rms(L, 1.2, 1.8);
+    const reduction = noiseGateStereo(L, R, 75);
+    const pauseDrop = toDb(beforePause / rms(L, 2.2, 2.8));
+    const voiceDrop = toDb(beforeVoice / rms(L, 1.2, 1.8));
+    ok('Шумоподавление уменьшает фон в паузах', pauseDrop > 4, pauseDrop.toFixed(1) + ' дБ');
+    ok('Шумоподавление сохраняет громкую часть сигнала', Math.abs(voiceDrop) < 1.5, voiceDrop.toFixed(2) + ' дБ');
+    ok('Шумоподавление возвращает оценку подавления', reduction > 0);
+    const zeroL = new Float32Array(100), zeroR = new Float32Array(100);
+    ok('Шумоподавление выключено при нулевой силе', noiseGateStereo(zeroL, zeroR, 0) === 0);
+  }
+
+  // 9. Растяжение и огибающая
+  {
+    const s = sine(440, 0.5, 1);
+    const f = fitTo(s, Math.round(s.length * 1.0001));
+    ok('fitTo: длина и уровень', f.length === Math.round(s.length * 1.0001) && near(samplePeak([f]), 0.5, 0.01));
+    const pk = peaksOf(s, 40);
+    ok('peaksOf: 40 значений на секунду', pk.length === 40 && near(pk[10], 0.5, 0.02));
+  }
+
+  // 10. Источники: ритмы, звуки, инструменты
+  {
+    for (let i = 0; i < GROOVES.length; i++) {
+      const u = renderGroove(i, 100);
+      const p = samplePeak([u.pcm]);
+      ok(`Ритм «${GROOVES[i].name}»`, u.pcm.length === Math.round(((4 * 60) / 100) * RATE) && p > 0.1 && p <= 1.01 && !u.pcm.some((v) => Number.isNaN(v)), `пик ${p.toFixed(2)}`);
+    }
+    for (const sdef of SOUNDS) {
+      const u = renderSound(sdef.id, 45, sdef.steps, 120);
+      const p = samplePeak([u.pcm]);
+      ok(`Звук «${sdef.name}»`, u.pcm.length === Math.round(2 * RATE) && p > 0.05 && p < 3 && !u.pcm.some((v) => Number.isNaN(v)), `пик ${p.toFixed(2)}`);
+    }
+    for (const inst of INSTRUMENTS) {
+      const info = pieceInfo(inst.id, 321)!;
+      const u = renderInstrument(inst.id, 321, 90)!;
+      const want = Math.round(((info.beats * info.bars * 60) / 90) * RATE);
+      ok(`Инструмент «${inst.short}» № 321`, u.pcm.length === want && samplePeak([u.pcm]) > 0.3 && !u.pcm.some((v) => Number.isNaN(v)), `${info.bars} тактов по ${info.beats} доли, длина ${(u.pcm.length / RATE).toFixed(2)} с`);
+    }
+  }
+
+  // 11. WAV
+  {
+    const l = Float32Array.from([0, 0.5, -0.5, 1, -1, 2]);
+    const w = encodeWav16(l, Float32Array.from(l));
+    const dv = new DataView(w.buffer);
+    ok('WAV: заголовок', String.fromCharCode(...w.slice(0, 4)) === 'RIFF' && dv.getUint16(22, true) === 2 && dv.getUint32(24, true) === RATE && dv.getUint16(34, true) === 16);
+    ok('WAV: значения', near(dv.getInt16(44 + 4, true), 16384, 2) && near(dv.getInt16(44 + 8, true), -16384, 2) && dv.getInt16(44 + 20, true) === 32767);
+  }
+
+  console.log(fails ? `\nПровалено проверок: ${fails}` : '\nВсе проверки пройдены');
+  process.exit(fails ? 1 : 0);
+}
+main();

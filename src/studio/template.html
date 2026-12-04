@@ -1,0 +1,274 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Студия</title>
+<style>
+:root {
+  --bg: #070706; --surface: #100f09; --band: #1a1808; --fg: #f3f0dc; --muted: #a8a37f; --line: #3d3a12;
+  --ink: #fcee0a; --onink: #0a0a00; --beat: #fcee0a; --err: #ff4d6d; --ok: #7dff6b; --wave: #fcee0a;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0; background: var(--bg); color: var(--fg);
+  font: 15px/1.42 Inter, "Segoe UI", Roboto, system-ui, sans-serif;
+  background-image: repeating-linear-gradient(0deg, rgba(252,238,10,.03) 0 1px, transparent 1px 4px);
+  padding-block: 10px calc(20px + env(safe-area-inset-bottom, 0px));
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+main { max-width: 960px; margin: 0 auto; display: flex; flex-direction: column; gap: 10px; }
+h1 { font-size: clamp(26px, 5vw, 32px); line-height: 1.05; margin: 0; text-wrap: balance; text-transform: uppercase; letter-spacing: .04em; color: var(--ink); }
+h2 { font: 750 13px Inter, "Segoe UI", sans-serif; letter-spacing: .1em; text-transform: uppercase; margin: 0; color: var(--ink); }
+h2::before { content: "// "; color: var(--muted); }
+p { margin: 0; }
+.eyebrow { font: 600 12px ui-monospace, Menlo, Consolas, monospace; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
+.muted { color: var(--muted); }
+.small { font-size: 14px; }
+.card { background: linear-gradient(145deg, #12120d, var(--surface)); border: 1px solid var(--line); border-left: 3px solid var(--ink); border-radius: 12px; padding: 11px; display: flex; flex-direction: column; gap: 9px; min-width: 0; box-shadow: 0 5px 18px rgba(0,0,0,.16); }
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.row > * { min-width: 0; }
+.grow { flex: 1 1 0; }
+button {
+  font: 650 13px Inter, "Segoe UI", sans-serif; letter-spacing: .025em; text-transform: none;
+  color: var(--fg); background: #17160e; border: 1px solid #49451b;
+  border-radius: 9px; min-height: 40px; padding: 0 12px; cursor: pointer; touch-action: manipulation; transition: background .15s, border-color .15s, transform .15s;
+}
+button:active { opacity: .85; transform: scale(.98); }
+button:disabled { opacity: .4; cursor: default; }
+button.primary { background: var(--ink); color: var(--onink); border-color: var(--ink); clip-path: polygon(0 0, 100% 0, 100% calc(100% - 9px), calc(100% - 9px) 100%, 0 100%); }
+button.rec { border-color: var(--err); color: var(--err); }
+button.rec[aria-pressed="true"] { background: var(--err); color: #12000a; }
+button.sm { min-height: 34px; padding: 0 9px; font-size: 12px; }
+button[aria-pressed="true"] { background: var(--ink); color: var(--onink); border-color: var(--ink); }
+button.rec[aria-pressed="true"] { background: var(--err); border-color: var(--err); color: #12000a; }
+button.danger { color: var(--err); border-color: #5a2230; }
+button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+input[type="number"], select, input[type="text"] {
+  font: 600 15px ui-monospace, Menlo, Consolas, monospace; min-height: 38px; border-radius: 8px; border: 1px solid var(--line);
+  background: var(--bg); color: var(--fg); padding: 0 8px; min-width: 0;
+}
+input[type="range"] { width: 100%; accent-color: var(--ink); min-height: 28px; margin: 0; }
+label { font-size: 13px; color: var(--muted); }
+.time { font: 700 22px ui-monospace, Menlo, Consolas, monospace; font-variant-numeric: tabular-nums; color: var(--ink); }
+.time small { font-size: 14px; color: var(--muted); font-weight: 600; }
+#status { font-size: 14px; min-height: 20px; }
+#status.err { color: var(--err); font-weight: 600; }
+.hint { font-size: 13px; color: var(--muted); }
+.seg { display: flex; gap: 6px; flex-wrap: wrap; }
+.seg > button { flex: 1 1 auto; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chips button { min-height: 38px; padding: 0 10px; font-size: 13px; }
+.level { height: 8px; background: var(--band); overflow: hidden; }
+.level > i { display: block; height: 100%; width: 0; background: var(--ink); transition: width .06s linear; }
+.level.hot > i { background: var(--err); }
+.stereo-meter { display:grid; gap:7px; padding:9px; border:1px solid var(--line); border-radius:8px; background:#0b0b08; }
+.meter-row { display:grid; grid-template-columns:18px minmax(0,1fr) 76px; gap:8px; align-items:center; font:700 12px ui-monospace,Menlo,Consolas,monospace; }
+.meter-row .level { height:10px; border-radius:2px; }
+.meter-row output { text-align:right; color:var(--fg); font-variant-numeric:tabular-nums; }
+#recbar { border-color: var(--err); border-left-color: var(--err); }
+#recbar h2 { color: var(--err); }
+#count { font: 800 54px/1 ui-monospace, Menlo, Consolas, monospace; text-align: center; color: var(--err); }
+.track { border: 1px solid var(--line); border-left: 3px solid var(--tc, var(--ink)); border-radius: 9px; background: #0b0b08; padding: 8px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.track.off { opacity: .55; }
+.track .head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.track .name { font-weight: 700; flex: 1 1 120px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.track .kind { font: 600 11px ui-monospace, Menlo, Consolas, monospace; letter-spacing: .12em; text-transform: uppercase; color: var(--tc, var(--ink)); }
+.lane { position: relative; height: 44px; background: var(--band); border: 1px solid var(--line); overflow: hidden; cursor: pointer; touch-action: pan-y; }
+.lane canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.lane .ph { position: absolute; top: 0; bottom: 0; left: 0; width: 2px; background: var(--fg); pointer-events: none; will-change: transform; }
+.automation-curve-wrap { width:100%; height:76px; border:1px solid var(--line); border-radius:7px; overflow:hidden; background:linear-gradient(180deg,rgba(252,238,10,.045),transparent); }
+.automation-curve { display:block; width:100%; height:76px; touch-action:none; cursor:crosshair; }
+.fx-presets { display: grid; gap: 8px; padding: 8px 0 2px; }
+.fx-presets input { flex: 1 1 150px; width: 100%; min-height: 36px; }
+.fx-presets select { flex: 1 1 150px; min-height: 36px; max-width: 100%; }
+.ctl { display: grid; grid-template-columns: 64px 1fr 74px; gap: 8px; align-items: center; font-size: 13px; }
+.ctl output { font: 600 13px ui-monospace, Menlo, Consolas, monospace; text-align: right; color: var(--fg); font-variant-numeric: tabular-nums; }
+.grid16 { display: grid; grid-template-columns: repeat(8, 1fr); gap: 4px; }
+.grid16 button { min-height: 40px; padding: 0; font-size: 12px; }
+.grid16 button:nth-child(4n+1) { border-color: var(--muted); }
+.panel { border: 1px dashed var(--line); border-radius: 9px; padding: 9px; display: flex; flex-direction: column; gap: 10px; background: var(--bg); }
+table { width: 100%; border-collapse: collapse; font: 600 14px ui-monospace, Menlo, Consolas, monospace; font-variant-numeric: tabular-nums; }
+th, td { padding: 6px 8px; text-align: right; border-bottom: 1px solid var(--line); }
+th:first-child, td:first-child { text-align: left; color: var(--muted); font-weight: 600; }
+th { color: var(--muted); font-size: 12px; letter-spacing: .1em; text-transform: uppercase; }
+td.good { color: var(--ok); }
+.note { border-left: 3px solid var(--err); padding: 6px 10px; background: var(--band); font-size: 14px; }
+.sliders { display: grid; gap: 6px; }
+.historybar { display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
+.historybar button { flex:1 1 54px; min-width:54px; }
+@media (min-width: 760px) { .track { padding: 9px 11px; } .lane { height: 52px; } .card { padding: 13px; } }
+.pill { display: inline-block; padding: 2px 8px; border: 1px solid var(--err); color: var(--err); font: 700 11px ui-monospace, Menlo, Consolas, monospace; letter-spacing: .1em; text-transform: uppercase; }
+.pill.ok { border-color: var(--ok); color: var(--ok); }
+[hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <header style="display:flex;flex-direction:column;gap:6px">
+    <p class="eyebrow">Музыка</p>
+    <h1>Студия</h1>
+    <p class="muted small">Записывай голос, добавляй дорожки (инструменты из каталога, барабаны, готовые звуки, свой файл), собирай микс и делай мастеринг. Всё считается на телефоне, ничего не отправляется.</p>
+  </header>
+
+  <section id="restore" class="card" hidden aria-label="Прошлый проект">
+    <h2>Прошлый проект</h2>
+    <p id="restoreText" class="small"></p>
+    <div class="row"><button id="restoreYes" class="primary" type="button">Восстановить</button><button id="restoreNo" type="button">Начать заново</button></div>
+  </section>
+
+  <section class="card" aria-label="Управление">
+    <div class="row" style="justify-content:space-between;align-items:baseline">
+      <div class="time"><span id="pos">0:00.0</span> <small>/ <span id="dur">0:04</span></small></div>
+      <span id="warn" class="pill" hidden></span>
+    </div>
+    <input id="seek" type="range" min="0" max="1000" value="0" aria-label="Положение в проекте">
+    <div class="row">
+      <button id="toStart" type="button" aria-label="В начало">⏮</button>
+      <button id="play" class="primary grow" type="button">▶ Играть</button>
+      <button id="rec" class="rec grow" type="button" aria-pressed="false">● Запись</button>
+    </div>
+    <div class="row">
+      <label for="bpm">Темп</label>
+      <button id="bpmDown" class="sm" type="button" aria-label="Темп меньше">−</button>
+      <input id="bpm" type="number" min="40" max="240" value="100" inputmode="numeric" style="width:72px">
+      <button id="bpmUp" class="sm" type="button" aria-label="Темп больше">+</button>
+      <span class="muted small">BPM</span>
+    </div>
+    <div class="historybar" role="group" aria-label="История действий">
+      <button id="undo1" class="sm" type="button" disabled title="Отменить одно действие">↶ 1</button>
+      <button id="undo2" class="sm" type="button" disabled title="Отменить два действия">↶ 2</button>
+      <button id="undo3" class="sm" type="button" disabled title="Отменить три действия">↶ 3</button>
+      <button id="redo1" class="sm" type="button" disabled title="Повторить одно действие">↷ 1</button>
+      <button id="redo2" class="sm" type="button" disabled title="Повторить два действия">↷ 2</button>
+      <button id="redo3" class="sm" type="button" disabled title="Повторить три действия">↷ 3</button>
+    </div>
+    <div class="row">
+      <button id="metro" class="sm" type="button" aria-pressed="true">Метроном</button>
+      <button id="countin" class="sm" type="button" aria-pressed="true">Отсчёт 4 доли</button>
+      <label for="lat">Задержка, мс</label>
+      <input id="lat" type="number" min="0" max="500" value="0" inputmode="numeric" style="width:76px">
+    </div>
+    <p class="hint">Для записи надень наушники: иначе микрофон запишет и музыку из динамика. Если запись звучит позже остальных дорожек, увеличь «Задержку», если раньше, уменьши.</p>
+    <p id="status" role="status" aria-live="polite"></p>
+  </section>
+  <section class="card" id="voiceInput" aria-label="Профессиональная запись голоса">
+    <h2>Вход и запись голоса</h2>
+    <div class="row">
+      <label for="micDevice">Источник</label>
+      <select id="micDevice" style="flex:1 1 180px"><option value="">Системный микрофон по умолчанию</option></select>
+      <button id="micRefresh" class="sm" type="button">Обновить</button>
+    </div>
+    <div class="ctl">
+      <label for="micGain">Вход, dB</label>
+      <input id="micGain" type="range" min="-12" max="18" step="1" value="0">
+      <output id="micGainValue">0 dB</output>
+    </div>
+    <div class="row">
+      <button id="micMonitor" class="sm" type="button" aria-pressed="false">Мониторинг выключен</button>
+      <span class="hint">Мониторинг включай только в наушниках, чтобы избежать акустической обратной связи.</span>
+    </div>
+    <div class="row">
+      <label><input id="micNoise" type="checkbox"> Шумоподавление</label>
+      <label><input id="micEcho" type="checkbox"> Эхоподавление</label>
+      <label><input id="micAgc" type="checkbox"> Автоусиление</label>
+    </div>
+    <p id="micConfigStatus" class="hint">Источник и системные фильтры применяются при следующем дубле.</p>
+    <div class="level" id="micInputMeter" aria-label="Уровень микрофона"><i></i></div>
+    <div class="row" style="justify-content:space-between"><span id="micStatus" class="hint">Разреши микрофон, затем обнови список устройств.</span><output id="micInputValue">−∞ dBFS</output></div>
+    <p class="hint">Для наиболее чистого исходника оставь системные улучшения выключенными. Источник, шумоподавление, эхоподавление и автоусиление меняются между дублями; входное усиление и мониторинг регулируются во время записи. Выставь пики так, чтобы они не доходили до 0 dBFS. Исходная запись сохраняется на устройстве.</p>
+  </section>
+
+  <section id="recbar" class="card" hidden aria-label="Идёт запись">
+    <h2>Запись</h2>
+    <div id="count" hidden>4</div>
+    <div class="row" style="justify-content:space-between"><span class="time" id="recTime">0:00.0</span><span id="recWarn" class="pill" hidden>Перегруз</span></div>
+    <div class="level" id="recLevel" aria-hidden="true"><i></i></div>
+    <p class="hint">Нажми «Стоп», когда закончишь. Запись появится новой дорожкой.</p>
+  </section>
+
+  <section class="card" aria-label="Дорожки">
+    <h2>Дорожки</h2>
+    <p id="empty" class="muted small">Дорожек пока нет. Нажми «Запись» или добавь инструмент, барабаны, звук или файл ниже.</p>
+    <div id="tracks" style="display:flex;flex-direction:column;gap:10px"></div>
+  </section>
+
+  <section class="card" aria-label="Добавить дорожку">
+    <h2>Добавить</h2>
+    <div class="seg" id="addbar">
+      <button type="button" data-add="inst">Инструмент</button>
+      <button type="button" data-add="drums">Барабаны</button>
+      <button type="button" data-add="sound">Звук</button>
+      <button type="button" data-add="file">Свой файл</button>
+    </div>
+    <input id="file" type="file" accept="audio/*,.wav,.mp3,.m4a,.ogg,.flac" hidden>
+    <div id="panel"></div>
+  </section>
+
+  <section class="card" aria-label="Мастеринг">
+    <h2>Мастеринг</h2>
+    <p class="muted small">Подгоняет громкость под выбранный стандарт, выравнивает тембр и не даёт звуку «зашкаливать». Нажми «Обработать», сравни «Микс» и «Мастер» и сохрани файл.</p>
+    <div class="chips" id="presets" role="group" aria-label="Готовые настройки"></div>
+    <p id="presetHint" class="hint"></p>
+    <div class="sliders" id="msliders"></div>
+    <div class="row"><button id="doMaster" class="primary grow" type="button">Обработать</button></div>
+    <p id="mstatus" class="small" aria-live="polite"></p>
+    <div class="stereo-meter" role="group" aria-label="Стереометр мастер-шины">
+      <div class="meter-row"><span>L</span><div class="level" id="masterMeterL"><i id="masterMeterLFill"></i></div><output id="masterMeterLValue">−∞ dBFS</output></div>
+      <div class="meter-row"><span>R</span><div class="level" id="masterMeterR"><i id="masterMeterRFill"></i></div><output id="masterMeterRValue">−∞ dBFS</output></div>
+      <p class="hint">Пиковый уровень левого и правого каналов; RMS доступен при наведении на показание</p>
+    </div>
+    <div id="report" hidden>
+      <table>
+        <thead><tr><th></th><th>Микс</th><th>Мастер</th></tr></thead>
+        <tbody>
+          <tr><td>Громкость, LUFS</td><td id="rb1"></td><td id="ra1"></td></tr>
+          <tr><td>Пик, dBTP</td><td id="rb2"></td><td id="ra2"></td></tr>
+          <tr><td>Динамика, дБ</td><td id="rb3"></td><td id="ra3"></td></tr>
+        </tbody>
+      </table>
+      <div id="notes" style="display:flex;flex-direction:column;gap:6px;margin-top:8px"></div>
+    </div>
+    <div class="row">
+      <span class="muted small">Слушать:</span>
+      <div class="seg" style="flex:1 1 0" role="group" aria-label="Какую версию слушать">
+        <button id="listenMix" type="button" aria-pressed="true">Микс</button>
+        <button id="listenMaster" type="button" aria-pressed="false" disabled>Мастер</button>
+      </div>
+    </div>
+    <div class="row">
+      <button id="expMix" class="grow" type="button">Сохранить микс (WAV)</button>
+      <button id="expMaster" class="grow" type="button" disabled>Сохранить мастер (WAV)</button>
+    </div>
+    <div class="row">
+      <button id="importProject" class="grow" type="button">Открыть проект (.mmproj)</button>
+      <button id="expProject" class="grow" type="button">Сохранить проект целиком (.mmproj)</button>
+    </div>
+    <input id="projectFile" type="file" accept=".mmproj,application/vnd.music-master.project+json,application/json" hidden>
+    <p class="hint">Файл проверяется до замены дорожек. После проверки можно посмотреть состав и подтвердить открытие.</p>
+    <p class="hint">WAV: 44,1 кГц, 16 бит, стерео. На телефоне откроется меню «Поделиться»: можно сохранить в «Файлы» или отправить.</p>
+  </section>
+  <section id="importPreview" class="card" hidden aria-label="Предпросмотр резервной копии">
+    <h2>Предпросмотр проекта</h2>
+    <p id="importPreviewText" class="small"></p>
+    <p id="importPreviewStats" class="hint"></p>
+    <p id="importPreviewNames" class="hint"></p>
+    <p id="importPreviewWarning" class="note" hidden></p>
+    <div class="row">
+      <button id="importCancel" class="grow" type="button">Отмена</button>
+      <button id="importConfirm" class="primary grow" type="button">Открыть этот проект</button>
+    </div>
+    <p class="hint">После подтверждения проект атомарно сохраняется в локальную базу. При ошибке записи текущая сессия останется открытой.</p>
+  </section>
+</main>
+<script>
+/*__ENGINE__*/
+</script>
+<script>
+/*__APP__*/
+</script>
+</body>
+</html>
