@@ -12,51 +12,51 @@ function withNativeMusicMasterAudio(config) {
     let contents = mod.modResults.contents;
 
     if (!contents.includes(`com.google.oboe:oboe:${OBOE_VERSION}`)) {
-      const dependenciesOpen = contents.search(/\\ndependencies\\s*\\{/);
+      const dependenciesOpen = contents.search(/\ndependencies\s*\{/);
       if (dependenciesOpen < 0) {
         throw new Error('Native audio plugin: Android dependencies block not found.');
       }
-      const lineEnd = contents.indexOf('\\n', dependenciesOpen + 1) + 1;
+      const lineEnd = contents.indexOf('\n', dependenciesOpen + 1) + 1;
       contents =
         contents.slice(0, lineEnd) +
-        `    implementation 'com.google.oboe:oboe:${OBOE_VERSION}'\\n` +
+        `    implementation 'com.google.oboe:oboe:${OBOE_VERSION}'\n` +
         contents.slice(lineEnd);
     }
 
-    if (!/prefab\\s+true/.test(contents)) {
-      const buildFeatures = contents.match(/buildFeatures\\s*\\{/);
+    if (!/prefab\s+true/.test(contents)) {
+      const buildFeatures = contents.match(/buildFeatures\s*\{/);
       if (buildFeatures) {
         const insertAt = buildFeatures.index + buildFeatures[0].length;
         contents =
           contents.slice(0, insertAt) +
-          '\\n        prefab true' +
+          '\n        prefab true' +
           contents.slice(insertAt);
       } else {
-        const androidOpen = contents.match(/android\\s*\\{/);
+        const androidOpen = contents.match(/android\s*\{/);
         if (!androidOpen) {
           throw new Error('Native audio plugin: Android block not found.');
         }
         const insertAt = androidOpen.index + androidOpen[0].length;
         contents =
           contents.slice(0, insertAt) +
-          '\\n    buildFeatures { prefab true }' +
+          '\n    buildFeatures { prefab true }' +
           contents.slice(insertAt);
       }
     }
 
     if (!contents.includes('src/main/jni/CMakeLists.txt')) {
-      const dependenciesOpen = contents.search(/\\ndependencies\\s*\\{/);
-      const androidClose = contents.lastIndexOf('\\n}', dependenciesOpen);
+      const dependenciesOpen = contents.search(/\ndependencies\s*\{/);
+      const androidClose = contents.lastIndexOf('\n}', dependenciesOpen);
       if (dependenciesOpen < 0 || androidClose < 0) {
         throw new Error('Native audio plugin: cannot locate Android block end.');
       }
       contents =
         contents.slice(0, androidClose) +
-        '\\n    externalNativeBuild {\\n' +
-        '        cmake {\\n' +
-        '            path file("src/main/jni/CMakeLists.txt")\\n' +
-        '        }\\n' +
-        '    }\\n' +
+        '\n    externalNativeBuild {\n' +
+        '        cmake {\n' +
+        '            path file("src/main/jni/CMakeLists.txt")\n' +
+        '        }\n' +
+        '    }\n' +
         contents.slice(androidClose);
     }
 
@@ -87,18 +87,18 @@ function withNativeMusicMasterAudio(config) {
         : fs.readFileSync(templatePath, 'utf8');
 
       if (!onLoad.includes('#include <NativeMusicMasterAudio.h>')) {
-        const rnCoreInclude = /#include\\s*[<"]rncore\\.h[>"]/;
+        const rnCoreInclude = /#include\s*[<"]rncore\.h[>"]/;
         if (!rnCoreInclude.test(onLoad)) {
           throw new Error('Native audio plugin: RN OnLoad.cpp rncore include was not found.');
         }
         onLoad = onLoad.replace(
           rnCoreInclude,
-          (line) => line + '\\n#include <NativeMusicMasterAudio.h>',
+          (line) => line + '\n#include <NativeMusicMasterAudio.h>',
         );
       }
 
       if (!onLoad.includes('NativeMusicMasterAudio::kModuleName')) {
-        const provider = /(std::shared_ptr<TurboModule>\\s+cxxModuleProvider\\s*\\([\\s\\S]*?\\)\\s*\\{)/;
+        const provider = /(std::shared_ptr<TurboModule>\s+cxxModuleProvider\s*\([\s\S]*?\)\s*\{)/;
         if (!provider.test(onLoad)) {
           throw new Error('Native audio plugin: RN C++ module provider was not found.');
         }
@@ -106,8 +106,8 @@ function withNativeMusicMasterAudio(config) {
           provider,
           (header) =>
             header +
-            '\\n  if (name == NativeMusicMasterAudio::kModuleName) {\\n' +
-            '    return std::make_shared<NativeMusicMasterAudio>(jsInvoker);\\n' +
+            '\n  if (name == NativeMusicMasterAudio::kModuleName) {\n' +
+            '    return std::make_shared<NativeMusicMasterAudio>(jsInvoker);\n' +
             '  }',
         );
       }
