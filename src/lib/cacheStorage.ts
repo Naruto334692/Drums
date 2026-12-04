@@ -46,7 +46,7 @@ export function scanManagedCache():CacheInventory{
   const map=newCategories();
   try{
     for(const item of Paths.cache.list()){
-      if(item instanceof File&&/^mm-loop-\\d+\\.wav$/i.test(item.name)){
+      if(item instanceof File&&/^mm-loop-\d+\.wav$/i.test(item.name)){
         addFile(item,item.name,map);
       }
     }
