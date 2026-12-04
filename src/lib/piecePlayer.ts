@@ -8,7 +8,7 @@ import { AppState } from 'react-native';
 import { onsetIndexAt, renderPieceCached, type Rendered, type Timbre } from '../music/audio';
 import type { Score } from '../music/core';
 import { clampLessonSpeed, clampLessonVolume, getLessonLoopRange } from '../music/playback';
-import { ensureAudioMode, persist, type Stored } from './player';
+import { ensureAudioMode, persist, waitForAudioPlayerReady, type Stored } from './player';
 
 export interface PiecePlayer {
   playing: boolean;
@@ -54,7 +54,7 @@ export function usePiecePlayer(id: string, score: Score, bpm: number, metronome:
         /* плеер уже освобождён */
       }
       try {
-        pl.remove();
+        pl.release();
       } catch {
         /* плеер уже освобождён */
       }
@@ -108,6 +108,9 @@ export function usePiecePlayer(id: string, score: Score, bpm: number, metronome:
           stop();
         }
       });
+
+      await waitForAudioPlayerReady(player);
+      if (my !== tokenRef.current) return;
 
       const initialRange = getLessonLoopRange(
         rendered.onsets,

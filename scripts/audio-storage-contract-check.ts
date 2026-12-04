@@ -18,6 +18,14 @@ check('Both drum and melodic lessons await WAV persistence',
   (piecePlayer.match(/await persist\(rendered\.wav\)/g) ?? []).length === 1);
 check('Audio focus is explicitly acquired for lessons', /interruptionMode:\s*'doNotMix'/.test(player));
 check('Audio mode request is shared only while in flight and reset after success or failure', /audioModePromise = request\.finally\(\(\) => \{\s*audioModePromise = null;\s*\}\)/.test(player));
+check('Both lesson players wait until Expo Audio reports the WAV source loaded',
+  player.includes('await waitForAudioPlayerReady(player)') &&
+  piecePlayer.includes('await waitForAudioPlayerReady(player)'));
+check('Player readiness has a timeout and load-error path',
+  player.includes('status.isLoaded') && player.includes('status.error') &&
+  player.includes('Истекло время ожидания загрузки аудио урока'));
+check('Manually created Expo Audio players are released on teardown',
+  player.includes('pl.release()') && piecePlayer.includes('pl.release()'));
 check('Player errors are surfaced in both lesson screens',
   player.includes('playbackStatusUpdate') && piecePlayer.includes('playbackStatusUpdate') &&
   rhythmScreen.includes('player.error') && pieceScreen.includes('player.error'));

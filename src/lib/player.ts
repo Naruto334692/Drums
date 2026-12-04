@@ -24,6 +24,32 @@ export function ensureAudioMode(): Promise<void> {
   return audioModePromise;
 }
 
+/**
+ * Wait until Expo Audio has finished loading the generated WAV before playback.
+ * A timeout prevents a lesson from remaining stuck forever in a preparing state.
+ */
+export function waitForAudioPlayerReady(player: AudioPlayer, timeoutMs = 10000): Promise<void> {
+  if (player.isLoaded) return Promise.resolve();
+  return new Promise<void>((resolve, reject) => {
+    let settled = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const finish = (error?: Error) => {
+      if (settled) return;
+      settled = true;
+      if (timer) clearTimeout(timer);
+      subscription.remove();
+      if (error) reject(error);
+      else resolve();
+    };
+    const subscription = player.addListener('playbackStatusUpdate', (status) => {
+      if (status.error) finish(new Error(status.error));
+      else if (status.isLoaded) finish();
+    });
+    timer = setTimeout(() => finish(new Error('Истекло время ожидания загрузки аудио урока')), timeoutMs);
+    if (player.isLoaded) finish();
+  });
+}
+
 export interface Stored {
   uri: string;
   dispose: () => void;
@@ -107,7 +133,7 @@ export function usePatternPlayer(pattern: Pattern, bpm: number, metronome: boole
         /* плеер уже освобождён */
       }
       try {
-        pl.remove();
+        pl.release();
       } catch {
         /* плеер уже освобождён */
       }
@@ -155,6 +181,8 @@ export function usePatternPlayer(pattern: Pattern, bpm: number, metronome: boole
           stop();
         }
       });
+      await waitForAudioPlayerReady(player);
+      if (my !== tokenRef.current) return;
       player.play();
 
       const n = cur.pattern.n;
