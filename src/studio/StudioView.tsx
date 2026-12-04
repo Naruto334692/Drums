@@ -12,6 +12,7 @@ import { STUDIO_HTML } from './studioHtml';
 
 interface WebViewHandle {
   injectJavaScript: (code: string) => void;
+  postMessage: (data: string) => void;
 }
 const WebViewWithRef = WebView as unknown as ComponentType<WebViewProps & { ref?: Ref<WebViewHandle> }>;
 const BASE_URL = 'https://studio.invalid/';
@@ -57,6 +58,7 @@ interface Incoming {
   b?: string;
   mime?: string;
   kind?: 'track' | 'project';
+  message?: string;
 }
 interface PendingExport {
   file: File;
@@ -207,6 +209,51 @@ export function StudioView() {
     if (!focused && ready.current) run('window.StudioApp&&window.StudioApp.pause();');
   }, [focused, run]);
 
+
+  const pickProjectFile = useCallback(async () => {
+    let reader: FileHandle | null = null;
+    let transferId = String(Date.now());
+    try {
+      const picked = await File.pickFileAsync({ mimeTypes: '*/*' });
+      if (picked.canceled || !picked.result) {
+        ref.current?.postMessage(JSON.stringify({ t: 'imp-cancel', id: transferId }));
+        return;
+      }
+      const source = picked.result;
+      if (!/\\.mmproj$/i.test(source.name)) {
+        throw new Error('Выбери файл Music Master AI с расширением .mmproj.');
+      }
+      const size = source.size ?? 0;
+      if (!Number.isFinite(size) || size <= 0 || size > 100 * 1024 * 1024) {
+        throw new Error('Размер файла должен быть от 1 байта до 100 МБ.');
+      }
+
+      reader = source.open(FileMode.ReadOnly);
+      const decoder = new TextDecoder('utf-8', { fatal: true });
+      const chunkBytes = 128 * 1024;
+      let read = 0;
+      let index = 0;
+      ref.current?.postMessage(JSON.stringify({ t: 'imp-start', id: transferId, size }));
+      while (read < size) {
+        const bytes = await reader.readBytes(Math.min(chunkBytes, size - read));
+        if (!bytes.length) break;
+        read += bytes.length;
+        const decoded = decoder.decode(bytes, { stream: true });
+        ref.current?.postMessage(JSON.stringify({ t: 'imp-chunk', id: transferId, i: index++, s: decoded }));
+        await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      }
+      const tail = decoder.decode();
+      if (tail) ref.current?.postMessage(JSON.stringify({ t: 'imp-chunk', id: transferId, i: index++, s: tail }));
+      if (read !== size) throw new Error('Файл прочитан не полностью.');
+      ref.current?.postMessage(JSON.stringify({ t: 'imp-end', id: transferId, chunks: index }));
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Не удалось прочитать файл проекта.';
+      ref.current?.postMessage(JSON.stringify({ t: 'imp-error', id: transferId, message }));
+    } finally {
+      try { reader?.close(); } catch { /* файл уже закрыт */ }
+    }
+  }, []);
+
   const onMessage = useCallback(async (e: WebViewMessageEvent) => {
     let m: Incoming;
     try {
@@ -215,7 +262,9 @@ export function StudioView() {
       return;
     }
     try {
-      if (m.t === 'exp-start') {
+      if (m.t === 'imp-pick') {
+        await pickProjectFile();
+      } else if (m.t === 'exp-start') {
         closeFile();
         const kind: 'track' | 'project' = m.kind === 'project' ? 'project' : 'track';
         const mimeType = m.mime || (kind === 'project' ? 'application/vnd.music-master.project+json' : 'audio/wav');
@@ -257,7 +306,7 @@ export function StudioView() {
       const message = error instanceof Error ? error.message : String(error);
       reportExport(false, 'Не удалось подготовить файл к сохранению: ' + message.slice(0, 100));
     }
-  }, [closeFile, deleteTemporary, reportExport, run]);
+  }, [closeFile, deleteTemporary, pickProjectFile, reportExport, run]);
 
   if (dead) {
     return (

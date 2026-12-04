@@ -243,7 +243,12 @@ td.good { color: var(--ok); }
       <button id="expMix" class="grow" type="button">Сохранить микс (WAV)</button>
       <button id="expMaster" class="grow" type="button" disabled>Сохранить мастер (WAV)</button>
     </div>
-    <div class="row"><button id="expProject" class="grow" type="button">Сохранить проект целиком (.mmproj)</button></div>
+    <div class="row">
+      <button id="importProject" class="grow" type="button">Открыть проект (.mmproj)</button>
+      <button id="expProject" class="grow" type="button">Сохранить проект целиком (.mmproj)</button>
+    </div>
+    <input id="projectFile" type="file" accept=".mmproj,application/vnd.music-master.project+json,application/json" hidden>
+    <p class="hint">Открытие проекта сначала проверяет формат и аудиоданные. Текущие дорожки заменяются только после успешной проверки.</p>
     <p class="hint">WAV: 44,1 кГц, 16 бит, стерео. На телефоне откроется меню «Поделиться»: можно сохранить в «Файлы» или отправить.</p>
   </section>
 </main>

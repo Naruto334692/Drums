@@ -1,0 +1,207 @@
+/**
+ * Проверка и декодирование резервных копий студии (.mmproj).
+ * Не меняет состояние микшера: сначала проверяет весь документ и только затем возвращает дорожки.
+ */
+export const STUDIO_PROJECT_FORMAT = 'music-master-ai-studio-project';
+export const STUDIO_PROJECT_VERSION = 1;
+export const MAX_PROJECT_FILE_BYTES = 100 * 1024 * 1024;
+export const MAX_PROJECT_AUDIO_BYTES = 64 * 1024 * 1024;
+export const MAX_PROJECT_TRACKS = 64;
+export const MAX_PROJECT_SECONDS = 180;
+export const PROJECT_SAMPLE_RATE = 44100;
+const BASE64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+const BASE64_INDEX = (() => {
+  const table = new Int16Array(128).fill(-1);
+  for (let i = 0; i < BASE64.length; i++) table[BASE64.charCodeAt(i)] = i;
+  return table;
+})();
+
+export interface ProjectTrack {
+  id: number;
+  kind: 'voice' | 'file' | 'inst' | 'drums' | 'sound';
+  name: string;
+  gainDb: number;
+  pan: number;
+  mute: boolean;
+  solo: boolean;
+  offset: number;
+  params: Record<string, unknown> | null;
+  fx: Record<string, unknown>;
+  automation: Record<string, unknown>;
+  repeats: number;
+  clean: boolean;
+  L?: Float32Array;
+  R?: Float32Array | null;
+}
+
+export interface ParsedStudioProject {
+  meta: {
+    v: 1;
+    bpm: number;
+    nextId: number;
+    latency: number;
+    metro: boolean;
+    countIn: boolean;
+    settings: Record<string, unknown>;
+    preset: string;
+    tracks: ProjectTrack[];
+  };
+}
+
+function fail(message: string): never {
+  throw new Error(message);
+}
+
+function finiteNumber(value: unknown, fallback: number, min: number, max: number, field: string): number {
+  if (value === undefined || value === null) return fallback;
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < min || value > max) {
+    return fail(`В проекте некорректное поле «${field}».`);
+  }
+  return value;
+}
+
+function base64ByteLength(value: unknown, field: string): number {
+  if (typeof value !== 'string' || value.length === 0 || value.length % 4 !== 0 ||
+      !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value)) {
+    return fail(`Аудиоданные дорожки повреждены (${field}).`);
+  }
+  const padding = value.endsWith('==') ? 2 : value.endsWith('=') ? 1 : 0;
+  const length = (value.length / 4) * 3 - padding;
+  if (length <= 0 || length % 4 !== 0) return fail(`Некорректная длина PCM (${field}).`);
+  return length;
+}
+
+function decodeFloat32(value: string, field: string): Float32Array {
+  const byteLength = base64ByteLength(value, field);
+  const bytes = new Uint8Array(byteLength);
+  let out = 0;
+  for (let i = 0; i < value.length; i += 4) {
+    const c0 = BASE64_INDEX[value.charCodeAt(i)];
+    const c1 = BASE64_INDEX[value.charCodeAt(i + 1)];
+    const c2 = value[i + 2] === '=' ? 0 : BASE64_INDEX[value.charCodeAt(i + 2)];
+    const c3 = value[i + 3] === '=' ? 0 : BASE64_INDEX[value.charCodeAt(i + 3)];
+    if (c0 < 0 || c1 < 0 || c2 < 0 || c3 < 0) return fail(`Недопустимый Base64 в аудио (${field}).`);
+    const block = (c0 << 18) | (c1 << 12) | (c2 << 6) | c3;
+    if (out < byteLength) bytes[out++] = (block >>> 16) & 255;
+    if (out < byteLength) bytes[out++] = (block >>> 8) & 255;
+    if (out < byteLength) bytes[out++] = block & 255;
+  }
+  const samples = new Float32Array(bytes.buffer, bytes.byteOffset, byteLength / 4);
+  for (let i = 0; i < samples.length; i++) {
+    if (!Number.isFinite(samples[i]) || Math.abs(samples[i]) > 16) {
+      return fail(`Аудиоданные содержат недопустимые значения (${field}).`);
+    }
+  }
+  return samples;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === 'object' && !Array.isArray(value);
+}
+
+export function parseStudioProjectText(raw: string): ParsedStudioProject {
+  if (typeof raw !== 'string' || raw.length < 2 || raw.length > MAX_PROJECT_FILE_BYTES) {
+    return fail('Файл проекта пустой или превышает лимит 100 МБ.');
+  }
+
+  let root: unknown;
+  try {
+    root = JSON.parse(raw);
+  } catch {
+    return fail('Файл .mmproj не является корректным JSON.');
+  }
+  if (!isRecord(root) || root.format !== STUDIO_PROJECT_FORMAT || root.version !== STUDIO_PROJECT_VERSION) {
+    return fail('Формат проекта не поддерживается. Нужна копия Music Master AI версии 1.');
+  }
+
+  const sourceMeta = root.meta;
+  const sourceAudio = root.audio;
+  if (!isRecord(sourceMeta) || !Array.isArray(sourceMeta.tracks) || !isRecord(sourceAudio)) {
+    return fail('В резервной копии отсутствуют настройки или список дорожек.');
+  }
+  if (sourceMeta.v !== 1 || sourceMeta.tracks.length < 1 || sourceMeta.tracks.length > MAX_PROJECT_TRACKS) {
+    return fail('Количество дорожек или версия метаданных не поддерживается.');
+  }
+
+  const bpm = finiteNumber(sourceMeta.bpm, 100, 30, 300, 'BPM');
+  const nextId = finiteNumber(sourceMeta.nextId, 1, 1, 2147483647, 'nextId');
+  const latency = finiteNumber(sourceMeta.latency, 0, 0, 500, 'latency');
+  const settings = isRecord(sourceMeta.settings) ? sourceMeta.settings : {};
+  const preset = typeof sourceMeta.preset === 'string' ? sourceMeta.preset.slice(0, 40) : 'std';
+
+  const ids = new Set<number>();
+  const tracks: ProjectTrack[] = [];
+  let totalAudioBytes = 0;
+
+  for (let index = 0; index < sourceMeta.tracks.length; index++) {
+    const source = sourceMeta.tracks[index];
+    if (!isRecord(source)) return fail(`Метаданные дорожки №${index + 1} повреждены.`);
+    const id = finiteNumber(source.id, 0, 1, 2147483647, 'track.id');
+    if (!Number.isInteger(id) || ids.has(id)) return fail('В проекте повторяются или повреждены ID дорожек.');
+    ids.add(id);
+
+    const kind = source.kind;
+    if (kind !== 'voice' && kind !== 'file' && kind !== 'inst' && kind !== 'drums' && kind !== 'sound') {
+      return fail(`Тип дорожки №${index + 1} не поддерживается.`);
+    }
+    const name = typeof source.name === 'string' && source.name.trim() ? source.name.slice(0, 120) : `Дорожка ${id}`;
+    const params = isRecord(source.params) ? source.params : null;
+    if ((kind === 'inst' || kind === 'drums' || kind === 'sound') && !params) {
+      return fail(`У сгенерированной дорожки «${name}» нет параметров.`);
+    }
+
+    const track: ProjectTrack = {
+      id,
+      kind,
+      name,
+      gainDb: finiteNumber(source.gainDb, 0, -120, 24, 'gainDb'),
+      pan: finiteNumber(source.pan, 0, -1, 1, 'pan'),
+      mute: source.mute === true,
+      solo: source.solo === true,
+      offset: finiteNumber(source.offset, 0, 0, MAX_PROJECT_SECONDS * 1000, 'offset'),
+      params,
+      fx: isRecord(source.fx) ? source.fx : {},
+      automation: isRecord(source.automation) ? source.automation : {},
+      repeats: finiteNumber(source.repeats, 1, 0, 100000, 'repeats'),
+      clean: source.clean === true,
+    };
+
+    if (kind === 'voice' || kind === 'file') {
+      const pair = sourceAudio[String(id)];
+      if (!isRecord(pair) || typeof pair.L !== 'string') {
+        return fail(`В копии нет аудио дорожки «${name}».`);
+      }
+      const leftBytes = base64ByteLength(pair.L, `${id}.L`);
+      const rightBytes = pair.R === null || pair.R === undefined ? 0 : base64ByteLength(pair.R, `${id}.R`);
+      if (rightBytes && rightBytes !== leftBytes) return fail(`Стереоканалы дорожки «${name}» имеют разную длину.`);
+      totalAudioBytes += leftBytes + rightBytes;
+      if (totalAudioBytes > MAX_PROJECT_AUDIO_BYTES) {
+        return fail('Суммарный размер аудиоданных превышает безопасный лимит 64 МБ.');
+      }
+      const maxBytesPerChannel = MAX_PROJECT_SECONDS * PROJECT_SAMPLE_RATE * 4;
+      if (leftBytes > maxBytesPerChannel) return fail(`Дорожка «${name}» длиннее 3 минут.`);
+      track.L = decodeFloat32(pair.L, `${id}.L`);
+      track.R = rightBytes ? decodeFloat32(pair.R as string, `${id}.R`) : null;
+    }
+
+    tracks.push(track);
+  }
+
+  for (const id of Object.keys(sourceAudio)) {
+    if (!ids.has(Number(id))) return fail('В аудиоданных есть дорожка, которой нет в метаданных.');
+  }
+
+  return {
+    meta: {
+      v: 1,
+      bpm,
+      nextId: Math.max(nextId, ...tracks.map((track) => track.id + 1)),
+      latency,
+      metro: sourceMeta.metro !== false,
+      countIn: sourceMeta.countIn !== false,
+      settings,
+      preset,
+      tracks,
+    },
+  };
+}

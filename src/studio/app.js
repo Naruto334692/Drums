@@ -1433,6 +1433,131 @@
     S.busy = false;
   }
 
+
+  // ---------------------------------------------------------------------------------------------- импорт .mmproj
+  var nativeImport = null;
+  var nativeImportSeen = {};
+  async function importProjectText(raw) {
+    if (S.busy || S.rec) { status('Останови запись и текущую обработку перед открытием проекта.', true); return false; }
+    var previousBpm = S.bpm;
+    var committed = false;
+    S.busy = true;
+    try {
+      var parsed = E.parseStudioProjectText(raw);
+      var meta = parsed.meta;
+      S.bpm = meta.bpm;
+      var staged = [];
+      for (var i = 0; i < meta.tracks.length; i++) {
+        var m = meta.tracks[i];
+        var t = {
+          id:m.id,kind:m.kind,name:m.name,gainDb:m.gainDb,pan:m.pan,mute:m.mute,solo:m.solo,
+          offset:m.offset,params:m.params,fx:E.normalizeTrackFx(m.fx),automation:E.normalizeTrackAutomation(m.automation),
+          repeats:m.repeats,clean:m.clean
+        };
+        if (genKind(t)) {
+          await tick();
+          renderUnit(t);
+          t.repeats = m.repeats;
+          clampRepeats(t);
+        } else {
+          t.L = m.L;
+          t.R = m.R || null;
+          computePeaks(t);
+        }
+        staged.push(t);
+      }
+
+      // До этой точки действующий проект не меняется: повреждённый файл не затрёт текущую сессию.
+      stopPreview();
+      stopSrc();
+      S.playing = false;
+      S.pos = 0;
+      S.tracks = staged;
+      S.nextId = meta.nextId;
+      S.bpm = meta.bpm;
+      S.latency = meta.latency;
+      S.latencySet = true;
+      S.metro = meta.metro !== false;
+      S.countIn = meta.countIn !== false;
+      S.settings = E.normalizeMasterSettings(Object.assign({}, S.settings, meta.settings || {}));
+      S.preset = meta.preset || 'std';
+      S.listen = 'mix';
+      S.mix = null;
+      S.master = null;
+      S.dur = 0;
+      $('bpm').value = S.bpm;
+      $('lat').value = S.latency;
+      $('metro').setAttribute('aria-pressed', String(S.metro));
+      $('countin').setAttribute('aria-pressed', String(S.countIn));
+      renderMasterControls();
+      historyApplying = true;
+      changed(true);
+      historyApplying = false;
+      undoStack = [];
+      redoStack = [];
+      historyLast = historySnapshot();
+      historyButtons();
+      pendingAudio = {};
+      staged.forEach(function (track) { if (track.L) pendingAudio[String(track.id)] = true; });
+      await saveNow();
+      committed = true;
+      status('Проект открыт: ' + staged.length + ' дорожек, ' + S.bpm + ' BPM. Изменения сохранены локально.');
+      return true;
+    } catch (error) {
+      if (!committed) S.bpm = previousBpm;
+      historyApplying = false;
+      status('Не удалось открыть проект: ' + (error && error.message ? error.message : String(error)), true);
+      return false;
+    } finally {
+      S.busy = false;
+      refreshMasterUi();
+      updateClock();
+    }
+  }
+
+  function abortNativeImport(message) {
+    nativeImport = null;
+    status(message || 'Не удалось прочитать файл проекта.', true);
+  }
+  function onNativeProjectMessage(event) {
+    var raw = event && event.data;
+    if (typeof raw !== 'string') return;
+    var m;
+    try { m = JSON.parse(raw); } catch (e) { return; }
+    if (!m || typeof m.t !== 'string' || m.t.indexOf('imp-') !== 0) return;
+    var key = m.t + ':' + String(m.id || '') + ':' + String(m.i == null ? '' : m.i);
+    if (nativeImportSeen[key]) return;
+    nativeImportSeen[key] = true;
+    if (m.t === 'imp-start') {
+      nativeImportSeen = {};
+      nativeImportSeen[key] = true;
+      nativeImport = { id:String(m.id), parts:[], next:0, chars:0, size:Number(m.size) || 0 };
+      status('Читаю резервную копию проекта…');
+    } else if (m.t === 'imp-chunk') {
+      if (!nativeImport || nativeImport.id !== String(m.id)) return;
+      if (typeof m.s !== 'string' || !Number.isInteger(m.i)) return abortNativeImport('Передача проекта повреждена.');
+      if (m.i < nativeImport.next) return;
+      if (m.i !== nativeImport.next) return abortNativeImport('Части файла пришли не по порядку. Повтори импорт.');
+      nativeImport.parts.push(m.s);
+      nativeImport.chars += m.s.length;
+      nativeImport.next++;
+      if (nativeImport.chars > 110 * 1024 * 1024) return abortNativeImport('Файл проекта превышает безопасный лимит.');
+    } else if (m.t === 'imp-end') {
+      if (!nativeImport || nativeImport.id !== String(m.id)) return;
+      if (nativeImport.next !== Number(m.chunks)) return abortNativeImport('Не все части проекта были переданы.');
+      var text = nativeImport.parts.join('');
+      nativeImport = null;
+      importProjectText(text);
+    } else if (m.t === 'imp-cancel') {
+      nativeImport = null;
+      status('Открытие проекта отменено. Текущая сессия не изменена.');
+    } else if (m.t === 'imp-error') {
+      abortNativeImport(String(m.message || 'Ошибка чтения файла.'));
+    }
+  }
+  window.addEventListener('message', onNativeProjectMessage);
+  document.addEventListener('message', onNativeProjectMessage);
+
   async function exportWav(which) {
     if (S.busy) return;
     if (!S.tracks.length) { status('Нечего сохранять: добавь дорожки.', true); return; }
@@ -1584,6 +1709,20 @@
     $('expMix').addEventListener('click', function () { exportWav('mix'); });
     $('expMaster').addEventListener('click', function () { if (masterFresh()) exportWav('master'); });
     $('expProject').addEventListener('click', exportProject);
+    $('importProject').addEventListener('click', function () {
+      if (window.ReactNativeWebView) {
+        post({ t:'imp-pick' });
+        status('Выбери резервную копию .mmproj в системном окне.');
+      } else $('projectFile').click();
+    });
+    $('projectFile').addEventListener('change', function () {
+      var file = $('projectFile').files && $('projectFile').files[0];
+      $('projectFile').value = '';
+      if (!file) return;
+      if (!/\\.mmproj$/i.test(file.name)) { status('Выбери файл с расширением .mmproj.', true); return; }
+      if (file.size > 100 * 1024 * 1024) { status('Файл проекта больше 100 МБ.', true); return; }
+      file.text().then(importProjectText).catch(function () { status('Не удалось прочитать выбранный проект.', true); });
+    });
     window.addEventListener('resize', function () { S.tracks.forEach(function () { /* перерисуем ниже */ }); renderTracks(); });
     idbGet('fx-presets').then(function (presets) {
       if (Array.isArray(presets)) {
