@@ -60,6 +60,9 @@ jobs:
       - name: Проверить импорт пользовательских аудиофайлов
         run: npx esbuild scripts/native-audio-import-check.ts --bundle --platform=node --format=cjs --outfile=/tmp/native-audio-import-check.js && node /tmp/native-audio-import-check.js
 
+      - name: Проверить метаданные MP3 WAV и FLAC
+        run: npx esbuild scripts/audio-metadata-check.ts --bundle --platform=node --format=cjs --outfile=/tmp/audio-metadata-check.js && node /tmp/audio-metadata-check.js
+
       - name: Проверить DSP и звуковые тесты
         run: npx esbuild scripts/studio-check.ts --bundle --platform=node --format=cjs --outfile=/tmp/studio-check.js && node /tmp/studio-check.js
 
