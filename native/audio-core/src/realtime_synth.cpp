@@ -40,7 +40,14 @@ RealtimeElectronicSynth::RealtimeElectronicSynth(
       sampleRate_(sampleRate),
       nextFrame_(startFrame),
       publishedFrameLow_(static_cast<std::uint32_t>(startFrame)),
-      publishedFrameHigh_(static_cast<std::uint32_t>(startFrame >> 32U)) {}
+      publishedFrameHigh_(static_cast<std::uint32_t>(startFrame >> 32U)) {
+  if (valid_) {
+    attackFrames_ = static_cast<std::uint32_t>(
+        std::max(1.0, std::round(static_cast<double>(sampleRate_) * 0.005)));
+    releaseFrames_ = static_cast<std::uint32_t>(
+        std::max(1.0, std::round(static_cast<double>(sampleRate_) * 0.070)));
+  }
+}
 
 bool RealtimeElectronicSynth::enqueue(const Command& command) noexcept {
   if (!valid_) {
@@ -87,6 +94,16 @@ bool RealtimeElectronicSynth::scheduleNoteOn(
   command.frequencyHz = frequencyHz;
   command.gain = gain;
   command.pan = pan;
+  // Expensive trigonometry is evaluated on the control producer, not in the
+  // realtime audio callback.
+  const double phaseStep = static_cast<double>(frequencyHz) / sampleRate_;
+  const double phaseAngle = kTwoPi * phaseStep;
+  const double panAngle = (static_cast<double>(pan) + 1.0) * kPi * 0.25;
+  command.phaseStep = static_cast<float>(phaseStep);
+  command.stepSine = static_cast<float>(std::sin(phaseAngle));
+  command.stepCosine = static_cast<float>(std::cos(phaseAngle));
+  command.leftPan = static_cast<float>(std::cos(panAngle));
+  command.rightPan = static_cast<float>(std::sin(panAngle));
   command.waveform = waveform;
   command.type = CommandType::NoteOn;
   return enqueue(command);
@@ -137,18 +154,18 @@ bool RealtimeElectronicSynth::startVoice(const Command& command) noexcept {
   voice.voiceId = command.voiceId;
   voice.age = nextAge_;
   voice.phase = 0.0F;
-  voice.phaseStep = command.frequencyHz / sampleRate_;
+  voice.phaseStep = command.phaseStep;
   voice.sine = 0.0F;
   voice.cosine = 1.0F;
-  voice.stepSine = static_cast<float>(std::sin(kTwoPi * voice.phaseStep));
-  voice.stepCosine = static_cast<float>(std::cos(kTwoPi * voice.phaseStep));
+  voice.stepSine = command.stepSine;
+  voice.stepCosine = command.stepCosine;
   voice.gain = command.gain;
   voice.pan = command.pan;
+  voice.leftPan = command.leftPan;
+  voice.rightPan = command.rightPan;
   voice.waveform = command.waveform;
-  voice.attackFrames = static_cast<std::uint32_t>(
-      std::max(1.0, std::round(static_cast<double>(sampleRate_) * 0.005)));
-  voice.releaseFrames = static_cast<std::uint32_t>(
-      std::max(1.0, std::round(static_cast<double>(sampleRate_) * 0.070)));
+  voice.attackFrames = attackFrames_;
+  voice.releaseFrames = releaseFrames_;
   voices_[selected] = voice;
 
   if (nextAge_ < std::numeric_limits<std::uint64_t>::max()) {
@@ -221,15 +238,10 @@ void RealtimeElectronicSynth::renderSegment(
     std::size_t frameCount,
     float* outputLeft,
     float* outputRight) noexcept {
-  constexpr float kPanQuarterPi = static_cast<float>(kPi * 0.25);
   for (Voice& voice : voices_) {
     if (!voice.active) {
       continue;
     }
-
-    const float panAngle = (voice.pan + 1.0F) * kPanQuarterPi;
-    const float leftPan = static_cast<float>(std::cos(panAngle));
-    const float rightPan = static_cast<float>(std::sin(panAngle));
 
     for (std::size_t frame = 0; frame < frameCount; ++frame) {
       float level = 0.0F;
@@ -251,8 +263,8 @@ void RealtimeElectronicSynth::renderSegment(
       }
 
       const float sample = oscillatorSample(voice) * voice.gain * level;
-      outputLeft[frame] += sample * leftPan;
-      outputRight[frame] += sample * rightPan;
+      outputLeft[frame] += sample * voice.leftPan;
+      outputRight[frame] += sample * voice.rightPan;
 
       const float nextSine =
           voice.sine * voice.stepCosine + voice.cosine * voice.stepSine;
@@ -268,11 +280,13 @@ void RealtimeElectronicSynth::renderSegment(
 
       ++voice.oscillatorCounter;
       if ((voice.oscillatorCounter & 127U) == 0U) {
-        const float magnitude = std::hypot(voice.sine, voice.cosine);
-        if (magnitude > 0.0F) {
-          voice.sine /= magnitude;
-          voice.cosine /= magnitude;
-        }
+        // One Newton step approximates 1/sqrt(norm) near unity, avoiding sqrt
+        // and division in the realtime callback while bounding phase drift.
+        const float normSquared =
+            voice.sine * voice.sine + voice.cosine * voice.cosine;
+        const float correction = 1.5F - 0.5F * normSquared;
+        voice.sine *= correction;
+        voice.cosine *= correction;
       }
     }
   }

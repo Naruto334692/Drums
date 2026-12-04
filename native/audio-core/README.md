@@ -118,3 +118,14 @@ before passing commands to native code. PCM buffers do not cross the bridge.
 The Android practice keyboard requests a 48 kHz low-latency stream and tunes
 its buffer around two device bursts. The reported buffer duration is not a
 measurement of end-to-end speaker latency.
+
+
+## Realtime callback cost reduction
+
+The synth computes oscillator step coefficients and equal-power pan gains on
+the control producer when a note is queued. The audio callback therefore does
+not call sine/cosine to start notes or calculate pan for every voice on every
+block. Attack/release frame counts are computed once when the engine is
+created. Oscillator recurrence drift is corrected with a small Newton step
+instead of a square-root/division operation. The callback remains fixed-memory
+and allocation-free.

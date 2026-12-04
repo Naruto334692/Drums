@@ -73,6 +73,11 @@ class RealtimeElectronicSynth final {
     float frequencyHz{440.0F};
     float gain{0.25F};
     float pan{0.0F};
+    float phaseStep{0.0F};
+    float stepSine{0.0F};
+    float stepCosine{1.0F};
+    float leftPan{0.70710678F};
+    float rightPan{0.70710678F};
     SynthWaveform waveform{SynthWaveform::Sine};
     CommandType type{CommandType::NoteOn};
   };
@@ -90,6 +95,8 @@ class RealtimeElectronicSynth final {
     float stepCosine{1.0F};
     float gain{0.25F};
     float pan{0.0F};
+    float leftPan{0.70710678F};
+    float rightPan{0.70710678F};
     float releaseStartLevel{0.0F};
     SynthWaveform waveform{SynthWaveform::Sine};
     std::uint32_t attackFrames{1};
@@ -128,6 +135,8 @@ class RealtimeElectronicSynth final {
 
   // Audio-thread-only state.
   std::array<Voice, kVoiceCount> voices_{};
+  std::uint32_t attackFrames_{1};
+  std::uint32_t releaseFrames_{1};
   std::uint64_t nextAge_{1};
 };
 
