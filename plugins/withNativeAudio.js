@@ -82,9 +82,9 @@ function withNativeMusicMasterAudio(config) {
         'OnLoad.cpp',
       );
       const onLoadPath = path.join(jniRoot, 'OnLoad.cpp');
-      let onLoad = fs.existsSync(onLoadPath)
-        ? fs.readFileSync(onLoadPath, 'utf8')
-        : fs.readFileSync(templatePath, 'utf8');
+      // Start from React Native's version-matched loader. Expo may generate
+      // its own OnLoad.cpp without the C++ TurboModule provider function.
+      let onLoad = fs.readFileSync(templatePath, 'utf8');
 
       if (!onLoad.includes('#include <NativeMusicMasterAudio.h>')) {
         const rnCoreInclude = /#include\s*[<"]rncore\.h[>"]/;
