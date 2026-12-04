@@ -18,6 +18,7 @@ function Shell() {
         <Stack.Screen name="vocal/[id]" options={{ title: 'Урок вокала' }} />
         <Stack.Screen name="rhythm-course" options={{ title: 'Чувство ритма' }} />
         <Stack.Screen name="module/[id]" options={{ title: 'Модуль' }} />
+        <Stack.Screen name="lesson-resource" options={{ title: 'Учебный материал' }} />
         <Stack.Screen name="rhythm/[id]" options={{ title: 'Ритм' }} />
         <Stack.Screen name="piece/[inst]/[n]" options={{ title: 'Упражнение' }} />
         <Stack.Screen name="reading" options={{ title: 'Как читать ноты' }} />

@@ -5,7 +5,6 @@ import { Icon } from '../../components/Icon';
 import { Card, Screen, T } from '../../components/ui';
 import { ROW_TAG, getModule, patternsOf } from '../../data/course';
 import { rhythmsWord } from '../../lib/format';
-import { openLink } from '../../lib/links';
 import { useStore } from '../../lib/store';
 import { useTheme } from '../../lib/theme';
 
@@ -54,7 +53,7 @@ export default function ModuleScreen() {
         <>
           <T v="eyebrow">Видеоуроки и материалы</T>
           {m.videos.map((v) => (
-            <Card key={v.u} onPress={() => openLink(v.u)} accessibilityLabel={`${v.t}. ${v.s}. ${v.k}. Откроется в браузере`} style={{ gap: 2 }}>
+            <Card key={v.u} onPress={() => router.push({ pathname: '/lesson-resource', params: { url: v.u, title: v.t, source: v.s } })} accessibilityLabel={`${v.t}. ${v.s}. ${v.k}. Открыть учебный материал`} style={{ gap: 2 }}>
               <T v="eyebrow" style={{ fontSize: 11 }}>
                 {v.k}
               </T>
