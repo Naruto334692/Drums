@@ -37,5 +37,13 @@
     "typecheck": "tsc --noEmit",
     "export": "expo export"
   },
-  "private": true
+  "private": true,
+  "codegenConfig": {
+    "name": "MusicMasterAudioSpec",
+    "type": "modules",
+    "jsSrcsDir": "specs",
+    "android": {
+      "javaPackageName": "com.musicmaster.audio.specs"
+    }
+  }
 }

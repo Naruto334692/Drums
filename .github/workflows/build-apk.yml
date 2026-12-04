@@ -43,6 +43,9 @@ jobs:
       - name: Проверить типы
         run: npm run typecheck
 
+      - name: Проверить контракт нативного аудиомодуля
+        run: npx esbuild scripts/native-audio-bridge-check.ts --bundle --platform=node --format=cjs --outfile=/tmp/native-audio-bridge-check.js && node /tmp/native-audio-bridge-check.js
+
       - name: Проверить DSP и звуковые тесты
         run: npx esbuild scripts/studio-check.ts --bundle --platform=node --format=cjs --outfile=/tmp/studio-check.js && node /tmp/studio-check.js
 
@@ -63,6 +66,12 @@ jobs:
 
       - name: Создать Android-проект
         run: npx expo prebuild --platform android --no-install
+
+      - name: Проверить генерацию Turbo Native Module
+        working-directory: android
+        run: |
+          ./gradlew generateCodegenArtifactsFromSchema --no-daemon
+          find app/build/generated -type f | grep -q 'MusicMasterAudioSpec'
 
       - name: Собрать APK
         working-directory: android

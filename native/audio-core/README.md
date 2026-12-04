@@ -43,3 +43,22 @@ ctest --test-dir build/native-audio-core --output-on-failure
 - `RealtimePluckedStringEngine::currentFrame()` exposes the last completed audio block boundary atomically.
 
 The realtime render path uses fixed storage, an SPSC command queue built from lock-free 32-bit atomics (including on 32-bit Android targets), and caller-owned output buffers. It does not allocate memory, acquire mutexes, log, or call JavaScript from the audio thread.
+
+
+## React Native Turbo Native Module contract
+
+The app now contains `specs/NativeMusicMasterAudio.ts` and the Codegen
+configuration for a control-plane Turbo Native Module named
+`MusicMasterAudio`. The bridge submits note commands and reads status; it is
+not intended to shuttle PCM buffers across the JS boundary.
+
+The TypeScript adapter in `src/lib/nativeAudio.ts` is deliberately optional:
+until a platform provider is registered, it reports `available: false` and
+rejects playback requests rather than replacing the existing Expo audio path.
+The Android build pipeline runs Codegen and verifies that the generated
+`MusicMasterAudioSpec` is present.
+
+The JS bridge validates safe-integer sample positions, frequency, gain, pan,
+seed, sample rate and buffer size before invoking native code. These checks are
+not a substitute for native validation; the C++ implementation must validate
+the same values again at the boundary.
