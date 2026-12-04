@@ -1,5 +1,5 @@
 import { Tabs } from 'expo-router';
-import { View } from 'react-native';
+import { View, type ColorValue } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Icon, type IconName } from '../../components/Icon';
 import { AppHeader } from '../../components/Teacher';
@@ -9,7 +9,7 @@ const TAB_BAR_HEIGHT = 68;
 
 function TabGlyph({ name, color, size, focused }: {
   name: IconName;
-  color: string;
+  color: ColorValue;
   size: number;
   focused: boolean;
 }) {
