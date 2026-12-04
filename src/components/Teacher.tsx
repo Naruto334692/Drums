@@ -6,7 +6,7 @@ import { askTeacherLlm, llmErrorText, type Turn } from '../ai/llm';
 import type { Go } from '../ai/kb';
 import { answerById, ask, nextSteps, tipFor, type Answer, type NextStep, type PlanBlock } from '../ai/teacher';
 import { useStore } from '../lib/store';
-import { MONO, useTheme } from '../lib/theme';
+import { MONO, SANS, useTheme } from '../lib/theme';
 import { Icon } from './Icon';
 import { Btn, T } from './ui';
 
@@ -80,13 +80,14 @@ export function TeacherToggle() {
         minHeight: 36,
         paddingHorizontal: 10,
         borderWidth: 1,
-        borderColor: teacher ? c.ink : c.line,
-        backgroundColor: teacher ? c.ink : 'transparent',
-        opacity: pressed ? 0.75 : 1,
+        borderRadius: 18,
+        borderColor: teacher ? c.accent : c.line,
+        backgroundColor: teacher ? c.accent : c.band,
+        opacity: pressed ? 0.82 : 1,
       })}
     >
       <Icon name="spark" color={teacher ? c.onInk : c.muted} size={16} />
-      <Text style={{ color: teacher ? c.onInk : c.muted, fontFamily: MONO, fontWeight: '800', fontSize: 12, letterSpacing: 0.8 }}>
+      <Text style={{ color: teacher ? c.onInk : c.muted, fontFamily: SANS, fontWeight: '700', fontSize: 11.5, letterSpacing: 0.1 }}>
         {teacher ? 'УЧИТЕЛЬ: ВКЛ' : 'УЧИТЕЛЬ: ВЫКЛ'}
       </Text>
     </Pressable>
@@ -106,8 +107,8 @@ export function TipBar() {
       accessibilityLabel={`Совет учителя: ${tip.lines[0]}. Нажми, чтобы открыть окно учителя`}
       style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, minHeight: 32, backgroundColor: c.band, borderTopWidth: 1, borderTopColor: c.line }}
     >
-      <Text style={{ color: c.accent, fontFamily: MONO, fontWeight: '800', fontSize: 11, letterSpacing: 1 }}>СОВЕТ</Text>
-      <Text numberOfLines={1} style={{ flex: 1, color: c.fg, fontSize: 12.5 }}>
+      <Text style={{ color: c.accent, fontFamily: SANS, fontWeight: '800', fontSize: 11, letterSpacing: 1.1 }}>СОВЕТ</Text>
+      <Text numberOfLines={1} style={{ flex: 1, color: c.fg, fontSize: 14, lineHeight: 19, fontFamily: SANS }}>
         {tip.lines[0]}
       </Text>
       <Icon name="chevron" color={c.muted} size={16} />
@@ -138,16 +139,16 @@ export function AppHeader({ options, route, back, navigation }: HeaderProps) {
     router.push('/quick');
   };
   return (
-    <View style={{ backgroundColor: c.surface, paddingTop: insets.top, borderBottomWidth: 2, borderBottomColor: c.ink }}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', minHeight: 52, paddingHorizontal: 12, gap: 10 }}>
+    <View style={{ backgroundColor: c.surface, paddingTop: insets.top, borderBottomWidth: 1, borderBottomColor: c.line }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', minHeight: 58, paddingHorizontal: 14, gap: 10 }}>
         {back ? (
-          <Pressable onPress={navigation.goBack} accessibilityRole="button" accessibilityLabel="Назад" hitSlop={8} style={{ width: 36, height: 36, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: c.line }}>
+          <Pressable onPress={navigation.goBack} accessibilityRole="button" accessibilityLabel="Назад" hitSlop={8} style={{ width: 40, height: 40, alignItems: 'center', justifyContent: 'center', borderRadius: 12, borderWidth: 1, borderColor: c.line, backgroundColor: c.band }}>
             <Icon name="back" color={c.ink} size={22} />
           </Pressable>
         ) : (
-          <View accessibilityElementsHidden style={{ width: 10, height: 24, backgroundColor: c.ink }} />
+          <View accessibilityElementsHidden style={{ width: 30, height: 30, borderRadius: 10, borderWidth: 1, borderColor: c.line, backgroundColor: c.band, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 3 }}><View style={{ width: 5, height: 15, borderRadius: 3, backgroundColor: c.ink }} /><View style={{ width: 5, height: 10, borderRadius: 3, backgroundColor: c.accent }} /></View>
         )}
-        <Text numberOfLines={1} accessibilityRole="header" style={{ flex: 1, color: c.ink, fontFamily: MONO, fontWeight: '800', fontSize: 15, letterSpacing: 1.6, textTransform: 'uppercase' }}>
+        <Text numberOfLines={1} accessibilityRole="header" style={{ flex: 1, color: c.fg, fontFamily: SANS, fontWeight: '800', fontSize: 16, letterSpacing: 0.15 }}>
           {title}
         </Text>
         <Pressable
@@ -156,17 +157,18 @@ export function AppHeader({ options, route, back, navigation }: HeaderProps) {
           accessibilityLabel="Быстрый доступ ко всем разделам"
           hitSlop={6}
           style={({ pressed }) => ({
-            width: 36,
-            height: 36,
+            width: 40,
+            height: 40,
             alignItems: 'center',
             justifyContent: 'center',
+            borderRadius: 12,
             borderWidth: 1,
-            borderColor: pathname === '/quick' ? c.ink : c.line,
+            borderColor: pathname === '/quick' ? c.accent : c.line,
             backgroundColor: pathname === '/quick' ? c.band : 'transparent',
             opacity: pressed ? 0.7 : 1,
           })}
         >
-          <Icon name="grid" color={c.ink} size={19} />
+          <Icon name="grid" color={pathname === '/quick' ? c.accent : c.muted} size={19} />
         </Pressable>
         <TeacherToggle />
       </View>
@@ -245,7 +247,7 @@ function TeacherSheet({ visible, onClose }: { visible: boolean; onClose: () => v
         <Pressable style={{ flex: 1 }} onPress={onClose} accessibilityLabel="Закрыть окно учителя" />
         <View
           accessibilityViewIsModal
-          style={{ maxHeight: '86%', backgroundColor: c.surface, borderTopWidth: 2, borderTopColor: c.ink, paddingBottom: Math.max(insets.bottom, 8), width: '100%', maxWidth: 720, alignSelf: 'center' }}
+          style={{ maxHeight: '86%', backgroundColor: c.surface, borderTopWidth: 2, borderTopColor: c.accent, paddingBottom: Math.max(insets.bottom, 8), width: '100%', maxWidth: 720, alignSelf: 'center' }}
         >
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14, paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: c.line }}>
             <Icon name="spark" color={c.ink} size={20} />
@@ -261,7 +263,7 @@ function TeacherSheet({ visible, onClose }: { visible: boolean; onClose: () => v
           </View>
 
           <ScrollView ref={scroller} style={{ flexShrink: 1 }} contentContainerStyle={{ padding: 14, gap: 12 }} keyboardShouldPersistTaps="handled">
-            <View style={{ borderWidth: 1, borderColor: c.line, borderLeftWidth: 3, borderLeftColor: c.ink, padding: 12, gap: 6, backgroundColor: c.bg }}>
+            <View style={{ borderWidth: 1, borderColor: c.line, borderLeftWidth: 3, borderLeftColor: c.accent, padding: 12, gap: 6, backgroundColor: c.bg }}>
               <T v="eyebrow">{`Совет: ${tip.title}`}</T>
               {tip.lines.map((l) => (
                 <T key={l} v="small">{`▸ ${l}`}</T>
@@ -278,7 +280,7 @@ function TeacherSheet({ visible, onClose }: { visible: boolean; onClose: () => v
             {thread.map((m) =>
               m.from === 'me' ? (
                 <View key={m.id} style={{ alignSelf: 'flex-end', maxWidth: '86%', borderWidth: 1, borderColor: c.ink, paddingHorizontal: 12, paddingVertical: 8 }}>
-                  <Text style={{ color: c.fg, fontFamily: MONO, fontSize: 13.5, lineHeight: 19 }}>{m.text}</Text>
+                  <Text style={{ color: c.fg, fontFamily: SANS, fontSize: 15, lineHeight: 22 }}>{m.text}</Text>
                 </View>
               ) : (
                 <View key={m.id} style={{ borderWidth: 1, borderColor: c.line, borderLeftWidth: 3, borderLeftColor: c.ink, padding: 12, gap: 8, backgroundColor: c.bg }}>
@@ -333,14 +335,14 @@ function TeacherSheet({ visible, onClose }: { visible: boolean; onClose: () => v
               returnKeyType="send"
               accessibilityLabel="Вопрос учителю"
               maxLength={400}
-              style={{ flex: 1, minHeight: 48, borderWidth: 1, borderColor: c.line, backgroundColor: c.bg, color: c.fg, paddingHorizontal: 12, fontSize: 15 }}
+              style={{ flex: 1, minHeight: 48, borderWidth: 1, borderColor: c.line, backgroundColor: c.bg, color: c.fg, paddingHorizontal: 12, fontFamily: SANS, fontSize: 16, lineHeight: 22, borderRadius: 12 }}
             />
             <Pressable
               onPress={() => void send(text)}
               disabled={busy || !text.trim()}
               accessibilityRole="button"
               accessibilityLabel="Спросить"
-              style={{ width: 52, alignItems: 'center', justifyContent: 'center', backgroundColor: c.ink, opacity: busy || !text.trim() ? 0.4 : 1 }}
+              style={{ width: 52, alignItems: 'center', justifyContent: 'center', backgroundColor: c.accent, borderRadius: 12, opacity: busy || !text.trim() ? 0.4 : 1 }}
             >
               <Icon name="send" color={c.onInk} size={22} />
             </Pressable>

@@ -23,36 +23,45 @@ export interface Palette {
 }
 
 /**
- * Единая тема «киберпанк»: почти чёрный фон, жёлтый акцент (#fcee0a), тёплый светлый текст.
- * Остальные цвета нужны только для различия данных (строки барабанной партитуры, ошибки, успех).
+ * Единая тема Music Master: глубокий чёрный, тёплый жёлтый и лаймово-зелёные
+ * элементы навигации и состояния. Контрастный светлый текст остаётся спокойным
+ * и не использует моноширинный шрифт для длинных описаний.
  */
 export const cyber: Palette = {
-  bg: '#070706',
-  surface: '#100f09',
-  fg: '#f3f0dc',
-  muted: '#a8a37f',
-  line: '#3d3a12',
-  band: '#1a1808',
-  ink: '#fcee0a',
-  onInk: '#0a0a00',
-  hl: 'rgba(252, 238, 10, 0.28)',
-  accent: '#fcee0a',
-  danger: '#ff4d6d',
-  ok: '#7dff6b',
-  HH: '#fcee0a',
-  SD: '#ff4d6d',
-  BD: '#19e3ff',
-  TM: '#7dff6b',
-  FT: '#c18bff',
-  CR: '#ffa63d',
-  RD: '#b8b49a',
+  bg: '#080A08',
+  surface: '#111711',
+  fg: '#F3F6EE',
+  muted: '#A6B29F',
+  line: '#2D3A2A',
+  band: '#182216',
+  ink: '#F4E928',
+  onInk: '#111300',
+  hl: 'rgba(184, 243, 74, 0.18)',
+  accent: '#B8F34A',
+  danger: '#FF6D7A',
+  ok: '#A8EA66',
+  HH: '#F4E928',
+  SD: '#FF7180',
+  BD: '#86D3B0',
+  TM: '#B8F34A',
+  FT: '#C6A0FF',
+  CR: '#FFB454',
+  RD: '#B8C0AE',
 };
 
-/** Тема одна: приложение всегда в чёрно-жёлтом оформлении, независимо от настройки телефона */
+/** Единый API темы для всех экранов и встроенных компонентов. */
 export function useTheme(): Palette {
   return cyber;
 }
 
+/** Нативный системный шрифт: SF на iOS, Roboto/Sans на Android, system-ui в web. */
+export const SANS: string = Platform.select({
+  ios: 'System',
+  android: 'sans-serif',
+  default: 'system-ui',
+});
+
+/** Моноширинный шрифт оставлен только для BPM, таймкодов и технических значений. */
 export const MONO: string = Platform.select({
   ios: 'Menlo',
   android: 'monospace',

@@ -2,20 +2,20 @@ import { type ReactNode } from 'react';
 import { Pressable, ScrollView, Text, View, type StyleProp, type TextProps, type TextStyle, type ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MAX_TEMPO, MIN_TEMPO } from '../lib/store';
-import { MONO, useTheme } from '../lib/theme';
+import { MONO, SANS, useTheme } from '../lib/theme';
 
-/** Прокручиваемый экран с одним столбцом, который на планшете не растягивается на всю ширину */
+/** Прокручиваемый экран с читаемой шириной на телефоне и планшете. */
 export function Screen({ children }: { children: ReactNode }) {
   const c = useTheme();
   const insets = useSafeAreaInsets();
   return (
     <ScrollView
       style={{ flex: 1, backgroundColor: c.bg }}
-      contentContainerStyle={{ paddingHorizontal: 18, paddingTop: 18, paddingBottom: 36 + insets.bottom }}
+      contentContainerStyle={{ paddingHorizontal: 18, paddingTop: 20, paddingBottom: 40 + insets.bottom }}
       contentInsetAdjustmentBehavior="automatic"
       keyboardShouldPersistTaps="handled"
     >
-      <View style={{ width: '100%', maxWidth: 720, alignSelf: 'center', gap: 14 }}>{children}</View>
+      <View style={{ width: '100%', maxWidth: 720, alignSelf: 'center', gap: 16 }}>{children}</View>
     </ScrollView>
   );
 }
@@ -23,13 +23,13 @@ export function Screen({ children }: { children: ReactNode }) {
 type Variant = 'eyebrow' | 'h1' | 'h2' | 'h3' | 'body' | 'small' | 'mono';
 
 const VARIANT: Record<Variant, TextStyle> = {
-  eyebrow: { fontSize: 12, letterSpacing: 2, textTransform: 'uppercase', fontFamily: MONO, fontWeight: '700' },
-  h1: { fontSize: 40, lineHeight: 42, fontWeight: '900', textTransform: 'uppercase', letterSpacing: 1.5 },
-  h2: { fontSize: 26, lineHeight: 30, fontWeight: '800', textTransform: 'uppercase', letterSpacing: 0.8 },
-  h3: { fontSize: 17, lineHeight: 22, fontWeight: '800', letterSpacing: 0.3 },
-  body: { fontSize: 15, lineHeight: 22 },
-  small: { fontSize: 13, lineHeight: 19 },
-  mono: { fontSize: 12.5, lineHeight: 18, fontFamily: MONO },
+  eyebrow: { fontFamily: SANS, fontSize: 11.5, lineHeight: 16, letterSpacing: 1.3, textTransform: 'uppercase', fontWeight: '800' },
+  h1: { fontFamily: SANS, fontSize: 36, lineHeight: 42, fontWeight: '800', letterSpacing: -0.5 },
+  h2: { fontFamily: SANS, fontSize: 25, lineHeight: 31, fontWeight: '800', letterSpacing: -0.25 },
+  h3: { fontFamily: SANS, fontSize: 18, lineHeight: 25, fontWeight: '700', letterSpacing: 0 },
+  body: { fontFamily: SANS, fontSize: 16, lineHeight: 24, fontWeight: '400', letterSpacing: 0.05 },
+  small: { fontFamily: SANS, fontSize: 14, lineHeight: 21, fontWeight: '400', letterSpacing: 0.05 },
+  mono: { fontFamily: MONO, fontSize: 12.5, lineHeight: 18, fontVariant: ['tabular-nums'] },
 };
 
 interface TProps extends TextProps {
@@ -41,7 +41,17 @@ interface TProps extends TextProps {
 export function T({ v = 'body', muted, style, children, ...rest }: TProps) {
   const c = useTheme();
   return (
-    <Text {...rest} style={[{ color: v === 'h1' ? c.ink : muted ? c.muted : v === 'eyebrow' ? c.accent : c.fg }, VARIANT[v], style]}>
+    <Text
+      {...rest}
+      style={[
+        {
+          color: v === 'h1' ? c.ink : muted ? c.muted : v === 'eyebrow' ? c.accent : c.fg,
+          includeFontPadding: false,
+        },
+        VARIANT[v],
+        style,
+      ]}
+    >
       {children}
     </Text>
   );
@@ -58,17 +68,17 @@ interface CardProps {
 export function Card({ children, onPress, style, accessibilityLabel, highlight }: CardProps) {
   const c = useTheme();
   const base: ViewStyle = {
-    backgroundColor: c.surface,
-    borderColor: highlight ? c.ink : c.line,
+    backgroundColor: highlight ? '#141D11' : c.surface,
+    borderColor: highlight ? c.accent : c.line,
     borderWidth: 1,
     borderLeftWidth: highlight ? 3 : 1,
-    borderLeftColor: highlight ? c.ink : c.line,
-    borderRadius: 16,
-    padding: 16,
+    borderLeftColor: highlight ? c.accent : c.line,
+    borderRadius: 18,
+    padding: 18,
     shadowColor: '#000000',
-    shadowOpacity: 0.16,
-    shadowRadius: 12,
-    shadowOffset: { width: 0, height: 5 },
+    shadowOpacity: 0.14,
+    shadowRadius: 14,
+    shadowOffset: { width: 0, height: 6 },
     elevation: 2,
   };
   if (!onPress) return <View style={[base, style]}>{children}</View>;
@@ -77,7 +87,7 @@ export function Card({ children, onPress, style, accessibilityLabel, highlight }
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
-      style={({ pressed }) => [base, pressed && { opacity: 0.7 }, style]}
+      style={({ pressed }) => [base, pressed && { opacity: 0.78, transform: [{ scale: 0.995 }] }, style]}
     >
       {children}
     </Pressable>
@@ -111,13 +121,13 @@ export function Btn({ label, onPress, kind = 'plain', small, disabled, icon, acc
           alignItems: 'center',
           justifyContent: 'center',
           gap: 8,
-          minHeight: small ? 40 : 50,
-          paddingHorizontal: small ? 14 : 20,
-          borderRadius: 13,
+          minHeight: small ? 42 : 50,
+          paddingHorizontal: small ? 15 : 20,
+          borderRadius: 14,
           borderWidth: 1,
-          borderColor: ink ? c.ink : pressed ? c.ink : c.line,
-          backgroundColor: ink ? c.ink : 'transparent',
-          opacity: disabled ? 0.4 : pressed ? 0.75 : 1,
+          borderColor: ink ? c.ink : pressed ? c.accent : c.line,
+          backgroundColor: ink ? c.ink : c.band,
+          opacity: disabled ? 0.42 : pressed ? 0.82 : 1,
         },
         style,
       ]}
@@ -126,11 +136,12 @@ export function Btn({ label, onPress, kind = 'plain', small, disabled, icon, acc
       <Text
         style={{
           color: ink ? c.onInk : c.fg,
-          fontSize: small ? 13 : 15,
-          fontWeight: '800',
-          fontFamily: MONO,
-          letterSpacing: 0.8,
-          textTransform: 'uppercase',
+          fontFamily: SANS,
+          fontSize: small ? 13.5 : 15,
+          lineHeight: small ? 19 : 21,
+          fontWeight: '700',
+          letterSpacing: 0.15,
+          includeFontPadding: false,
         }}
       >
         {label}
@@ -146,9 +157,9 @@ export function ProgressBar({ value, total }: { value: number; total: number }) 
     <View
       accessibilityRole="progressbar"
       accessibilityValue={{ min: 0, max: total, now: value }}
-      style={{ height: 6, borderRadius: 0, backgroundColor: c.band, overflow: 'hidden' }}
+      style={{ height: 7, borderRadius: 8, backgroundColor: c.band, overflow: 'hidden' }}
     >
-      <View style={{ width: `${pct}%`, height: '100%', backgroundColor: c.ink }} />
+      <View style={{ width: `${pct}%`, height: '100%', backgroundColor: c.accent }} />
     </View>
   );
 }
@@ -163,7 +174,7 @@ export function Stepper({ value, onChange }: { value: number; onChange: (bpm: nu
       <Btn small label="−1" onPress={step(-1)} disabled={value <= MIN_TEMPO} accessibilityLabel="Медленнее на 1" style={{ flex: 1 }} />
       <View style={{ flex: 1.6, alignItems: 'center' }} accessible accessibilityLabel={`Темп ${value} ударов в минуту`}>
         <Text style={{ color: c.fg, fontFamily: MONO, fontSize: 24, fontWeight: '700', fontVariant: ['tabular-nums'] }}>{value}</Text>
-        <Text style={{ color: c.muted, fontSize: 11, letterSpacing: 1 }}>BPM</Text>
+        <Text style={{ color: c.muted, fontFamily: SANS, fontSize: 12, lineHeight: 16 }}>BPM</Text>
       </View>
       <Btn small label="+1" onPress={step(1)} disabled={value >= MAX_TEMPO} accessibilityLabel="Быстрее на 1" style={{ flex: 1 }} />
       <Btn small label="+5" onPress={step(5)} disabled={value >= MAX_TEMPO} accessibilityLabel="Быстрее на 5" style={{ flex: 1 }} />
@@ -179,22 +190,23 @@ export function Chip({ label, on, onPress }: { label: string; on: boolean; onPre
       onPress={onPress}
       accessibilityRole="button"
       accessibilityState={{ selected: on }}
-      style={{
-        minHeight: 38,
-        paddingHorizontal: 12,
+      style={({ pressed }) => ({
+        minHeight: 40,
+        paddingHorizontal: 14,
         justifyContent: 'center',
         borderRadius: 20,
         borderWidth: 1,
-        borderColor: on ? c.ink : c.line,
-        backgroundColor: on ? c.ink : 'transparent',
-      }}
+        borderColor: on ? c.accent : c.line,
+        backgroundColor: on ? c.accent : c.band,
+        opacity: pressed ? 0.82 : 1,
+      })}
     >
-      <Text style={{ color: on ? c.onInk : c.fg, fontSize: 13, fontWeight: '700', fontFamily: MONO, letterSpacing: 0.4, textTransform: 'uppercase' }}>{label}</Text>
+      <Text style={{ color: on ? c.onInk : c.fg, fontSize: 13.5, lineHeight: 18, fontWeight: '700', fontFamily: SANS, letterSpacing: 0.1, includeFontPadding: false }}>{label}</Text>
     </Pressable>
   );
 }
 
-/** Переключатель в стиле приложения: прямоугольный, жёлтый, когда включён */
+/** Переключатель с понятным контрастным активным состоянием. */
 export function Toggle({
   value,
   onValueChange,
@@ -217,16 +229,16 @@ export function Toggle({
       hitSlop={8}
       style={{
         width: 56,
-        height: 30,
-        borderRadius: 16,
+        height: 32,
+        borderRadius: 18,
         borderWidth: 1,
-        borderColor: value ? c.ink : c.line,
-        backgroundColor: value ? c.ink : 'transparent',
+        borderColor: value ? c.accent : c.line,
+        backgroundColor: value ? c.accent : c.band,
         justifyContent: 'center',
         opacity: disabled ? 0.4 : 1,
       }}
     >
-      <View style={{ width: 22, height: 22, borderRadius: 11, marginHorizontal: 3, backgroundColor: value ? c.onInk : c.muted, alignSelf: value ? 'flex-end' : 'flex-start' }} />
+      <View style={{ width: 24, height: 24, borderRadius: 12, marginHorizontal: 3, backgroundColor: value ? c.onInk : c.muted, alignSelf: value ? 'flex-end' : 'flex-start' }} />
     </Pressable>
   );
 }
