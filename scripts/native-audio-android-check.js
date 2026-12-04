@@ -46,7 +46,7 @@ check('C++ Turbo Module implementation is included',
 check('Oboe output owns the electronic synth and renders its buffer',
   output.includes('RealtimeElectronicSynth') &&
   output.includes('synth_->renderBlock') &&
-  output.includes('left_[index] + synthLeft_[index]'));
+  /left_\s*\[\s*index\s*\]\s*\+\s*synthLeft_\s*\[\s*index\s*\]/.test(output));
 check('Oboe output exposes note-on and note-off commands',
   output.includes('scheduleTone') && output.includes('releaseTone'));
 check('Turbo Module declares note-on and note-off methods',
