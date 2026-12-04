@@ -99,6 +99,7 @@ function PieceView({ inst, piece }: { inst: InstId; piece: Piece }) {
           onPress={player.toggle}
           icon={<Icon name={player.playing ? 'stop' : 'play'} color={player.playing ? c.fg : c.onInk} size={18} />}
         />
+        {player.error ? <T v="small" style={{ color: c.danger }}>{player.error}</T> : null}
         <View style={{ gap: 8 }}>
           <T v="eyebrow">Повтор фрагмента A–B</T>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>

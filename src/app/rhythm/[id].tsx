@@ -120,6 +120,7 @@ function RhythmView({ pattern: p }: { pattern: NonNullable<ReturnType<typeof fin
           onPress={player.toggle}
           icon={<Icon name={player.playing ? 'stop' : 'play'} color={player.playing ? c.fg : c.onInk} size={18} />}
         />
+        {player.error ? <T v="small" style={{ color: c.danger }}>{player.error}</T> : null}
         <Stepper value={tempo} onChange={setTempo} />
         {lib && (
           <Btn

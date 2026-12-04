@@ -5,17 +5,21 @@ import { AppState, Platform } from 'react-native';
 import type { Pattern } from '../data/types';
 import { renderLoopCached } from './synth';
 
-let audioModeSet = false;
+let audioModePromise: Promise<void> | null = null;
 
-/** Звук должен идти и при выключенном беззвучном режиме iPhone, иначе метроном «молчит» */
-export async function ensureAudioMode(): Promise<void> {
-  if (audioModeSet) return;
-  audioModeSet = true;
-  try {
-    await setAudioModeAsync({ playsInSilentMode: true, shouldPlayInBackground: false });
-  } catch {
-    /* продолжаем с настройками по умолчанию */
+/** Запрашиваем аудиофокус и ждём завершения настройки сессии до запуска WAV. */
+export function ensureAudioMode(): Promise<void> {
+  if (!audioModePromise) {
+    audioModePromise = setAudioModeAsync({
+      playsInSilentMode: true,
+      shouldPlayInBackground: false,
+      interruptionMode: 'doNotMix',
+    }).catch((error: unknown) => {
+      audioModePromise = null;
+      throw error;
+    });
   }
+  return audioModePromise;
 }
 
 export interface Stored {
@@ -26,7 +30,18 @@ export interface Stored {
 let seq = 0;
 
 /** Сохраняет WAV так, чтобы плеер мог его открыть: файл в кэше на телефоне, Blob на вебе */
-export function persist(wav: Uint8Array): Stored {
+export async function persist(wav: Uint8Array): Promise<Stored> {
+  if (wav.byteLength < 44) throw new Error('WAV-файл короче заголовка');
+  const view = new DataView(wav.buffer, wav.byteOffset, wav.byteLength);
+  const tag = (offset: number, value: string) => value.split('').every((ch, i) => view.getUint8(offset + i) === ch.charCodeAt(0));
+  const channels = view.getUint16(22, true);
+  const bits = view.getUint16(34, true);
+  const dataBytes = view.getUint32(40, true);
+  if (!tag(0, 'RIFF') || !tag(8, 'WAVE') || !tag(12, 'fmt ') || !tag(36, 'data') ||
+      view.getUint16(20, true) !== 1 || (channels !== 1 && channels !== 2) || bits !== 16 ||
+      dataBytes === 0 || dataBytes + 44 !== wav.byteLength) {
+    throw new Error('Некорректный PCM WAV учебного материала');
+  }
   if (Platform.OS === 'web') {
     const url = URL.createObjectURL(new Blob([wav as BlobPart], { type: 'audio/wav' }));
     return { uri: url, dispose: () => URL.revokeObjectURL(url) };
@@ -35,23 +50,29 @@ export function persist(wav: Uint8Array): Stored {
   cacheDirectory.create({ idempotent: true, intermediates: true });
   const file = new File(cacheDirectory, `mm-loop-${++seq}.wav`);
   file.create({ overwrite: true });
-  file.write(wav);
-  return {
-    uri: file.uri,
-    dispose: () => {
-      try {
-        file.delete();
-      } catch {
-        /* файл уже удалён */
-      }
-    },
-  };
+  try {
+    // Expo SDK 58: File.write() is asynchronous. Wait until all PCM bytes are on disk.
+    await file.write(wav);
+    if (!file.exists || file.size !== wav.byteLength) {
+      throw new Error(`WAV записан не полностью: ${file.size} из ${wav.byteLength} байт`);
+    }
+    return {
+      uri: file.uri,
+      dispose: () => {
+        try { file.delete(); } catch { /* файл уже удалён */ }
+      },
+    };
+  } catch (error) {
+    try { file.delete(); } catch { /* частичный файл удалён или недоступен */ }
+    throw error;
+  }
 }
 
 export interface PatternPlayer {
   playing: boolean;
   /** Номер текущей ноты такта или null, когда ритм не играет */
   step: number | null;
+  error: string | null;
   toggle: () => void;
   stop: () => void;
 }
@@ -59,6 +80,7 @@ export interface PatternPlayer {
 export function usePatternPlayer(pattern: Pattern, bpm: number, metronome: boolean): PatternPlayer {
   const [playing, setPlaying] = useState(false);
   const [step, setStep] = useState<number | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const stepRef = useRef<number | null>(null);
 
   const playerRef = useRef<AudioPlayer | null>(null);
@@ -107,15 +129,16 @@ export function usePatternPlayer(pattern: Pattern, bpm: number, metronome: boole
     playingRef.current = true;
     teardown();
     setPlaying(true);
-    await ensureAudioMode();
+    setError(null);
     // Пауза в один кадр, чтобы кнопка успела обновиться до тяжёлого расчёта звука
     await new Promise<void>((resolve) => setTimeout(resolve, 0));
     if (my !== tokenRef.current) return;
 
     const cur = latest.current;
     try {
+      await ensureAudioMode();
       const rendered = renderLoopCached(cur.pattern, cur.bpm, cur.metronome);
-      const stored = persist(rendered.wav);
+      const stored = await persist(rendered.wav);
       if (my !== tokenRef.current) {
         stored.dispose();
         return;
@@ -124,6 +147,12 @@ export function usePatternPlayer(pattern: Pattern, bpm: number, metronome: boole
       const player = createAudioPlayer({ uri: stored.uri });
       player.loop = true;
       playerRef.current = player;
+      player.addListener('playbackStatusUpdate', (status) => {
+        if (status.error && playerRef.current === player) {
+          setError(`Ошибка аудиоплеера: ${status.error}`);
+          stop();
+        }
+      });
       player.play();
 
       const n = cur.pattern.n;
@@ -135,8 +164,12 @@ export function usePatternPlayer(pattern: Pattern, bpm: number, metronome: boole
           setStep(nextStep);
         }
       }, 40);
-    } catch {
-      if (my === tokenRef.current) stop();
+    } catch (error) {
+      if (my === tokenRef.current) {
+        const detail = error instanceof Error ? error.message : String(error);
+        setError(`Не удалось воспроизвести урок: ${detail.slice(0, 180)}`);
+        stop();
+      }
     }
   }, [teardown, stop]);
 
@@ -172,5 +205,5 @@ export function usePatternPlayer(pattern: Pattern, bpm: number, metronome: boole
     };
   }, [stop, teardown]);
 
-  return { playing, step, toggle, stop };
+  return { playing, step, error, toggle, stop };
 }

@@ -16,6 +16,7 @@ export interface PiecePlayer {
   preparing: boolean;
   /** Номер звучащей ноты или null, когда не играет */
   active: number | null;
+  error: string | null;
   toggle: () => void;
   stop: () => void;
 }
@@ -24,6 +25,7 @@ export function usePiecePlayer(id: string, score: Score, bpm: number, metronome:
   const [playing, setPlaying] = useState(false);
   const [preparing, setPreparing] = useState(false);
   const [active, setActive] = useState<number | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const activeRef = useRef<number | null>(null);
 
   const playerRef = useRef<AudioPlayer | null>(null);
@@ -78,15 +80,16 @@ export function usePiecePlayer(id: string, score: Score, bpm: number, metronome:
     teardown();
     setPlaying(true);
     setPreparing(true);
-    await ensureAudioMode();
+    setError(null);
     // Пауза в один кадр, чтобы кнопка и индикатор успели обновиться до тяжёлого расчёта
     await new Promise<void>((resolve) => setTimeout(resolve, 30));
     if (my !== tokenRef.current) return;
 
     const cur = latest.current;
     try {
+      await ensureAudioMode();
       const rendered: Rendered = renderPieceCached(cur.score, cur.bpm, cur.metronome, cur.timbre);
-      const stored = persist(rendered.wav);
+      const stored = await persist(rendered.wav);
       if (my !== tokenRef.current) {
         stored.dispose();
         return;
@@ -99,6 +102,12 @@ export function usePiecePlayer(id: string, score: Score, bpm: number, metronome:
       player.shouldCorrectPitch = true;
       player.playbackRate = clampLessonSpeed(cur.speed);
       playerRef.current = player;
+      player.addListener('playbackStatusUpdate', (status) => {
+        if (status.error && playerRef.current === player) {
+          setError(`Ошибка аудиоплеера: ${status.error}`);
+          stop();
+        }
+      });
 
       const initialRange = getLessonLoopRange(
         rendered.onsets,
@@ -151,8 +160,12 @@ export function usePiecePlayer(id: string, score: Score, bpm: number, metronome:
           setActive(nextActive);
         }
       }, 40);
-    } catch {
-      if (my === tokenRef.current) stop();
+    } catch (error) {
+      if (my === tokenRef.current) {
+        const detail = error instanceof Error ? error.message : String(error);
+        setError(`Не удалось воспроизвести урок: ${detail.slice(0, 180)}`);
+        stop();
+      }
     }
   }, [teardown, stop]);
 
@@ -201,5 +214,5 @@ export function usePiecePlayer(id: string, score: Score, bpm: number, metronome:
     };
   }, [stop, teardown]);
 
-  return { playing, preparing, active, toggle, stop };
+  return { playing, preparing, active, error, toggle, stop };
 }
