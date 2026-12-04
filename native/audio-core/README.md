@@ -63,3 +63,23 @@ The JS bridge validates safe-integer sample positions, frequency, gain, pan,
 seed, sample rate and buffer size before invoking native code. These checks are
 not a substitute for native validation; the C++ implementation must validate
 the same values again at the boundary.
+
+
+## Android Oboe output integration
+
+The Android native layer now contains an Oboe output stream and a React Native
+0.88 C++ Turbo Native Module implementation. An Expo config plugin patches the
+generated Android project, links the Oboe Prefab package, wires the shared
+C++ core into the appmodules target, and registers `MusicMasterAudio` from
+`OnLoad.cpp`.
+
+The Oboe callback renders fixed-size stereo blocks into preallocated arrays,
+then interleaves float samples into the device buffer. Stream creation and
+teardown happen on the control thread; the callback does not allocate memory,
+lock a mutex, log, or cross the JS bridge. Exclusive low-latency mode is
+attempted first, with shared-mode fallback.
+
+This integration is Android-only at this stage. iOS still reports the native
+module unavailable and continues using the existing Expo Audio renderer.
+Physical-device latency, route changes, Bluetooth behavior, and prolonged
+stress tests remain required before making this the default playback path.

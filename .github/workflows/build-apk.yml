@@ -67,6 +67,9 @@ jobs:
       - name: Создать Android-проект
         run: npx expo prebuild --platform android --no-install
 
+
+      - name: Проверить подключение нативного Android-аудио
+        run: node scripts/native-audio-android-check.js
       - name: Проверить генерацию Turbo Native Module
         working-directory: android
         run: |

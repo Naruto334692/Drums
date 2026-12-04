@@ -57,7 +57,8 @@
           "image": "./assets/splash-icon.png",
           "imageWidth": 200
         }
-      ]
+      ],
+      "./plugins/withNativeAudio"
     ]
   }
 }
