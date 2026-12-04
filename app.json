@@ -7,7 +7,7 @@
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
-    "backgroundColor": "#070706",
+    "backgroundColor": "#080A08",
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "app.barabany.course",
@@ -19,7 +19,7 @@
     "android": {
       "package": "app.barabany.course",
       "adaptiveIcon": {
-        "backgroundColor": "#070706",
+        "backgroundColor": "#080A08",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
