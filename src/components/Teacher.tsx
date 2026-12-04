@@ -127,7 +127,16 @@ export function AppHeader({ options, route, back, navigation }: HeaderProps) {
   const c = useTheme();
   const insets = useSafeAreaInsets();
   const { teacher } = useStore();
+  const router = useRouter();
+  const pathname = usePathname();
+  const lastQuickPress = useRef(0);
   const title = options.title ?? route.name;
+  const openQuickAccess = () => {
+    const now = Date.now();
+    if (pathname === '/quick' || now - lastQuickPress.current < 280) return;
+    lastQuickPress.current = now;
+    router.push('/quick');
+  };
   return (
     <View style={{ backgroundColor: c.surface, paddingTop: insets.top, borderBottomWidth: 2, borderBottomColor: c.ink }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', minHeight: 52, paddingHorizontal: 12, gap: 10 }}>
@@ -141,6 +150,24 @@ export function AppHeader({ options, route, back, navigation }: HeaderProps) {
         <Text numberOfLines={1} accessibilityRole="header" style={{ flex: 1, color: c.ink, fontFamily: MONO, fontWeight: '800', fontSize: 15, letterSpacing: 1.6, textTransform: 'uppercase' }}>
           {title}
         </Text>
+        <Pressable
+          onPress={openQuickAccess}
+          accessibilityRole="button"
+          accessibilityLabel="Быстрый доступ ко всем разделам"
+          hitSlop={6}
+          style={({ pressed }) => ({
+            width: 36,
+            height: 36,
+            alignItems: 'center',
+            justifyContent: 'center',
+            borderWidth: 1,
+            borderColor: pathname === '/quick' ? c.ink : c.line,
+            backgroundColor: pathname === '/quick' ? c.band : 'transparent',
+            opacity: pressed ? 0.7 : 1,
+          })}
+        >
+          <Icon name="grid" color={c.ink} size={19} />
+        </Pressable>
         <TeacherToggle />
       </View>
       {teacher ? <TipBar /> : null}

@@ -11,6 +11,8 @@ function Shell() {
       <StatusBar style="light" />
       <Stack screenOptions={{ header: (p) => <AppHeader {...p} />, contentStyle: { backgroundColor: c.bg } }}>
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+        <Stack.Screen name="quick" options={{ title: 'Быстрый доступ' }} />
+        <Stack.Screen name="electronic" options={{ title: 'Электронные инструменты' }} />
         <Stack.Screen name="module/[id]" options={{ title: 'Модуль' }} />
         <Stack.Screen name="rhythm/[id]" options={{ title: 'Ритм' }} />
         <Stack.Screen name="piece/[inst]/[n]" options={{ title: 'Упражнение' }} />

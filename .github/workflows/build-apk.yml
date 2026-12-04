@@ -43,6 +43,9 @@ jobs:
       - name: Проверить типы
         run: npm run typecheck
 
+      - name: Проверить навигацию и поиск разделов
+        run: npx esbuild scripts/navigation-check.ts --bundle --platform=node --format=cjs --outfile=/tmp/navigation-check.js && node /tmp/navigation-check.js
+
       - name: Проверить контракт нативного аудиомодуля
         run: npx esbuild scripts/native-audio-bridge-check.ts --bundle --platform=node --format=cjs --outfile=/tmp/native-audio-bridge-check.js && node /tmp/native-audio-bridge-check.js
 
@@ -71,10 +74,9 @@ jobs:
       - name: Проверить подключение нативного Android-аудио
         run: node scripts/native-audio-android-check.js
       - name: Проверить генерацию Turbo Native Module
-        working-directory: android
         run: |
-          ./gradlew generateCodegenArtifactsFromSchema --no-daemon
-          find app/build/generated -type f | grep -q 'MusicMasterAudioSpec'
+          npx @react-native-community/cli codegen --path . --platform android --outputPath android/app/build/generated/source/codegen
+          find android/app/build/generated/source/codegen -type f | grep -q 'MusicMasterAudioSpecJSI.h'
 
       - name: Собрать APK
         working-directory: android

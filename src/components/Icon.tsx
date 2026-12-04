@@ -19,7 +19,9 @@ export type IconName =
   | 'help'
   | 'spark'
   | 'close'
-  | 'send';
+  | 'send'
+  | 'grid'
+  | 'keyboard';
 
 interface Props {
   name: IconName;
@@ -59,6 +61,23 @@ export function Icon({ name, color, size = 24 }: Props) {
           <Circle cx={5} cy={12} r={1.8} fill={color} />
           <Circle cx={12} cy={12} r={1.8} fill={color} />
           <Circle cx={19} cy={12} r={1.8} fill={color} />
+        </>
+      )}
+      {name === 'grid' && (
+        <>
+          <Rect x={3.5} y={3.5} width={7} height={7} rx={1.5} {...stroke} />
+          <Rect x={13.5} y={3.5} width={7} height={7} rx={1.5} {...stroke} />
+          <Rect x={3.5} y={13.5} width={7} height={7} rx={1.5} {...stroke} />
+          <Rect x={13.5} y={13.5} width={7} height={7} rx={1.5} {...stroke} />
+        </>
+      )}
+      {name === 'keyboard' && (
+        <>
+          <Rect x={2.5} y={5} width={19} height={14} rx={2} {...stroke} />
+          <Path d="M7.25 5v8M12 5v8M16.75 5v8M2.5 13h19" {...stroke} />
+          <Rect x={5.8} y={5} width={2.4} height={5} rx={0.5} fill={color} />
+          <Rect x={10.8} y={5} width={2.4} height={5} rx={0.5} fill={color} />
+          <Rect x={15.8} y={5} width={2.4} height={5} rx={0.5} fill={color} />
         </>
       )}
       {name === 'home' && <Path d="M4 11l8-7 8 7M6 9.5V20h12V9.5M10 20v-6h4v6" {...stroke} />}

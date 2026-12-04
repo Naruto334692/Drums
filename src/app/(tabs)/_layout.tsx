@@ -12,7 +12,11 @@ export default function TabsLayout() {
   const insets = useSafeAreaInsets();
   return (
     <Tabs
+      backBehavior="history"
       screenOptions={{
+        lazy: true,
+        freezeOnBlur: true,
+        tabBarHideOnKeyboard: true,
         header: (p) => <AppHeader {...p} />,
         // при заданной высоте нижний отступ под жестовую полосу нужно добавить самим
         tabBarStyle: { backgroundColor: c.surface, borderTopColor: c.ink, borderTopWidth: 2, height: TAB_BAR_HEIGHT + insets.bottom },
