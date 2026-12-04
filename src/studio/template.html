@@ -155,6 +155,31 @@ td.good { color: var(--ok); }
     <p class="hint">Для записи надень наушники: иначе микрофон запишет и музыку из динамика. Если запись звучит позже остальных дорожек, увеличь «Задержку», если раньше, уменьши.</p>
     <p id="status" role="status" aria-live="polite"></p>
   </section>
+  <section class="card" id="voiceInput" aria-label="Профессиональная запись голоса">
+    <h2>Вход и запись голоса</h2>
+    <div class="row">
+      <label for="micDevice">Источник</label>
+      <select id="micDevice" style="flex:1 1 180px"><option value="">Системный микрофон по умолчанию</option></select>
+      <button id="micRefresh" class="sm" type="button">Обновить</button>
+    </div>
+    <div class="ctl">
+      <label for="micGain">Вход, dB</label>
+      <input id="micGain" type="range" min="-12" max="18" step="1" value="0">
+      <output id="micGainValue">0 dB</output>
+    </div>
+    <div class="row">
+      <button id="micMonitor" class="sm" type="button" aria-pressed="false">Мониторинг выключен</button>
+      <span class="hint">Мониторинг включай только в наушниках, чтобы избежать акустической обратной связи.</span>
+    </div>
+    <div class="row">
+      <label><input id="micNoise" type="checkbox"> Шумоподавление</label>
+      <label><input id="micEcho" type="checkbox"> Эхоподавление</label>
+      <label><input id="micAgc" type="checkbox"> Автоусиление</label>
+    </div>
+    <div class="level" id="micInputMeter" aria-label="Уровень микрофона"><i></i></div>
+    <div class="row" style="justify-content:space-between"><span id="micStatus" class="hint">Разреши микрофон, затем обнови список устройств.</span><output id="micInputValue">−∞ dBFS</output></div>
+    <p class="hint">Для наиболее чистого исходника оставь системные улучшения выключенными и выставь усиление так, чтобы громкие фрагменты не доходили до 0 dBFS. Исходная запись сохраняется на устройстве.</p>
+  </section>
 
   <section id="recbar" class="card" hidden aria-label="Идёт запись">
     <h2>Запись</h2>
@@ -217,6 +242,7 @@ td.good { color: var(--ok); }
       <button id="expMix" class="grow" type="button">Сохранить микс (WAV)</button>
       <button id="expMaster" class="grow" type="button" disabled>Сохранить мастер (WAV)</button>
     </div>
+    <div class="row"><button id="expProject" class="grow" type="button">Сохранить проект целиком (.mmproj)</button></div>
     <p class="hint">WAV: 44,1 кГц, 16 бит, стерео. На телефоне откроется меню «Поделиться»: можно сохранить в «Файлы» или отправить.</p>
   </section>
 </main>
