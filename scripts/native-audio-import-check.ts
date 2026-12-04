@@ -56,7 +56,7 @@ class TestFile {
   }
 }
 function createReceiver(html: string, label: string) {
-  const start = html.search(/window\\.__nativeAudioReceive\\s*=/);
+  const start = html.search(/window\.__nativeAudioReceive\s*=/);
   const end = html.indexOf('})();', start);
   if (start < 0 || end < 0) throw new Error(`${label}: native receiver not found in generated page`);
   const receiverSource = html.slice(start, end + 5);
