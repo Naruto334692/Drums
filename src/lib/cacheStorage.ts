@@ -1,5 +1,5 @@
 import {Directory,File,Paths} from 'expo-file-system';
-import {CACHE_CATEGORIES,getManagedCacheCategory,type CacheCategoryId} from './cachePolicy';
+import {CACHE_CATEGORIES,getManagedCacheCategory,isLegacyLoopCacheName,type CacheCategoryId} from './cachePolicy';
 
 export interface ManagedCacheFile {
   id:string; categoryId:CacheCategoryId; file:File;
