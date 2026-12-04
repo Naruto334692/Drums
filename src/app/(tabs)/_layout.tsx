@@ -33,7 +33,7 @@ function TabGlyph({ name, color, size, focused }: {
 export default function TabsLayout() {
   const c = useTheme();
   const insets = useSafeAreaInsets();
-  const icon = (name: IconName) => ({ color, size, focused }: { color: string; size: number; focused: boolean }) => (
+  const icon = (name: IconName) => ({ color, size, focused }: { color: ColorValue; size: number; focused: boolean }) => (
     <TabGlyph name={name} color={color} size={size} focused={focused} />
   );
 
