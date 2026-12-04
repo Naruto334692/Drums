@@ -23,7 +23,7 @@ check(
 );
 check(
   'global screen destinations are present',
-  ['/studio', '/search', '/tuner', '/track', '/course', '/reading', '/notation', '/plan', '/help', '/ai', '/electronic']
+  ['/studio', '/search', '/tuner', '/track', '/course', '/rhythm-course', '/vocal', '/reading', '/notation', '/plan', '/help', '/ai', '/electronic']
     .every((route) => QUICK_ACCESS_ITEMS.some((item) => item.route === route)),
 );
 check(
@@ -37,7 +37,9 @@ check(
 );
 check(
   'multiword search matches title and description',
-  filterQuickAccessItems('электронная клавиатура').some((item) => item.id === 'electronic'),
+  filterQuickAccessItems('электронная клавиатура').some((item) => item.id === 'electronic') &&
+    filterQuickAccessItems('постановка голоса').some((item) => item.id === 'vocal') &&
+    filterQuickAccessItems('чувство ритма').some((item) => item.id === 'rhythm-course'),
 );
 check(
   'instrument aliases find the matching practice area',
