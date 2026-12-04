@@ -1841,14 +1841,24 @@
       saveSoon();
     });
     $('lat').addEventListener('change', function () { S.latencySet = true; S.latency = clamp(parseInt($('lat').value, 10) || 0, 0, 500); $('lat').value = S.latency; saveSoon(); });
+    window.__nativeAudioReceive=(function(){var transfer=null;function decodeChunk(value){var binary=atob(value),bytes=new Uint8Array(binary.length);for(var i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);return bytes;}function fail(message){transfer=null;status(message,true);}return function(message){if(!message||!message.t)return;if(message.t==='aud-cancel'){if(!transfer||message.id===transfer.id){transfer=null;status('Выбор файла отменён.');}return;}if(message.t==='aud-error'){if(!transfer||message.id===transfer.id){transfer=null;status(message.message||'Не удалось загрузить файл.',true);}return;}if(message.t==='aud-start'){if(!message.id||!Number.isSafeInteger(message.size)||message.size<=0||message.size>150*1024*1024){fail('Недопустимый размер аудиофайла.');return;}transfer={id:message.id,name:message.name||'audio-track',mime:message.mime||'audio/mpeg',size:message.size,chunks:[],bytes:0,next:0};return;}if(!transfer||message.id!==transfer.id)return;if(message.t==='aud-chunk'){if(message.i!==transfer.next){fail('Нарушен порядок частей аудиофайла.');return;}var part;try{part=decodeChunk(message.b||'');}catch(error){fail('Повреждена часть аудиофайла.');return;}if(!part.length||transfer.bytes+part.length>transfer.size){fail('Размер аудиофайла не совпадает.');return;}transfer.chunks.push(part);transfer.bytes+=part.length;transfer.next++;return;}if(message.t==='aud-end'){var current=transfer;transfer=null;if(current.bytes!==current.size||message.i!==current.next){status('Файл передан не полностью.',true);return;}loadFile(new File(current.chunks,current.name,{type:current.mime}));}};})();
     document.querySelectorAll('[data-add]').forEach(function (b) {
       b.addEventListener('click', function () {
         var k = b.getAttribute('data-add');
-        if (k === 'file') { $('file').value = ''; $('file').click(); return; }
+        if (k === 'file') {
+          $('file').value = '';
+          if (window.ReactNativeWebView) post({ t: 'aud-pick' });
+          else $('file').click();
+          return;
+        }
         openPanel(k, 0);
       });
     });
-    $('file').addEventListener('change', function () { loadFile($('file').files && $('file').files[0]); });
+    $('file').addEventListener('change', function () {
+      var file = $('file').files && $('file').files[0];
+      if (file) loadFile(file);
+      $('file').value = '';
+    });
     $('doMaster').addEventListener('click', doMaster);
     $('listenMix').addEventListener('click', function () { listen('mix'); });
     $('listenMaster').addEventListener('click', function () { listen('master'); });

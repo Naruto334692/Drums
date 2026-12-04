@@ -765,8 +765,13 @@
   }
 
   function bind() {
+    window.__nativeAudioReceive=(function(){var transfer=null;function decodeChunk(value){var binary=atob(value),bytes=new Uint8Array(binary.length);for(var i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);return bytes;}function fail(message){transfer=null;setStatus(message,true);}return function(message){if(!message||!message.t)return;if(message.t==='aud-cancel'){if(!transfer||message.id===transfer.id){transfer=null;setStatus('Выбор файла отменён.');}return;}if(message.t==='aud-error'){if(!transfer||message.id===transfer.id){transfer=null;setStatus(message.message||'Не удалось загрузить файл.',true);}return;}if(message.t==='aud-start'){if(!message.id||!Number.isSafeInteger(message.size)||message.size<=0||message.size>150*1024*1024){fail('Недопустимый размер аудиофайла.');return;}transfer={id:message.id,name:message.name||'audio-track',mime:message.mime||'audio/mpeg',size:message.size,chunks:[],bytes:0,next:0};return;}if(!transfer||message.id!==transfer.id)return;if(message.t==='aud-chunk'){if(message.i!==transfer.next){fail('Нарушен порядок частей аудиофайла.');return;}var part;try{part=decodeChunk(message.b||'');}catch(error){fail('Повреждена часть аудиофайла.');return;}if(!part.length||transfer.bytes+part.length>transfer.size){fail('Размер аудиофайла не совпадает.');return;}transfer.chunks.push(part);transfer.bytes+=part.length;transfer.next++;return;}if(message.t==='aud-end'){var current=transfer;transfer=null;if(current.bytes!==current.size||message.i!==current.next){setStatus('Файл передан не полностью.',true);return;}loadFile(new File(current.chunks,current.name,{type:current.mime}));}};})();
     $('pick').addEventListener('click', function () {
-      $('file').click();
+      if (window.ReactNativeWebView) {
+        window.ReactNativeWebView.postMessage(JSON.stringify({ t: 'aud-pick' }));
+      } else {
+        $('file').click();
+      }
     });
     $('file').addEventListener('change', function (e) {
       var f = e.target.files && e.target.files[0];
