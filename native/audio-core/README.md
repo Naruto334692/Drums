@@ -14,13 +14,16 @@ A platform-independent C++17 audio-rendering core. It is built and tested separa
 - A fixed-capacity 16-voice plucked-string bank with deterministic oldest-voice stealing.
 - Pitch-compensated Karplus–Strong feedback calibrated to an approximately 2-second -60 dB decay across the supported pitch range.
 - Automatic voice retirement after the complete delay line remains below the silence threshold.
-- A sample-frame realtime engine with a bounded 64-command SPSC queue.
+- A 16-voice electronic synthesizer with sample-accurate note-on/note-off, 5 ms attack and 70 ms release.
+- Sine, triangle, polyBLEP saw and polyBLEP square oscillators for electronic practice instruments.
+- A separate bounded 64-command SPSC queue for electronic notes.
+- A sample-frame realtime plucked-string engine with a bounded 64-command SPSC queue.
 - Exact block-boundary scheduling; commands submitted during a callback are deferred to the next callback.
 - Explicit single-producer/single-consumer threading contract and bounded queue overflow behavior.
 
 The realtime engine does not create an operating-system audio stream. It provides the allocation-free C++ block renderer that a future Oboe (Android) or AudioUnit (iOS) callback can call directly.
 
-The string model is foundational and is not yet a production guitar/bass preset. Pickup/body modelling, string coupling, velocity layers, per-string controls and native device output remain future work.
+The electronic oscillator engine is designed for low-latency practice, not as a full sample-based piano library. The string model is foundational and is not yet a production guitar/bass preset. Pickup/body modelling, string coupling, velocity layers, per-string controls and native device output remain future work.
 
 **Playback integration status:** this library is not yet connected to app playback. The app still uses its existing TypeScript renderer and Expo audio path. The next integration stage is the React Native 0.88 Turbo Native Module plus Android/iOS low-latency audio backends. The existing renderer remains the fallback until device-level tests pass.
 
@@ -40,6 +43,8 @@ ctest --test-dir build/native-audio-core --output-on-failure
 - `triggerPluckedString(...)` claims a free voice in the fixed bank, or steals the oldest voice when all 16 slots are active.
 - `renderPluckedStringBank(...)` adds every active voice to caller-owned stereo buffers and optionally reports voice counts.
 - `RealtimePluckedStringEngine::schedulePluck(...)` queues a sample-frame-timed command from the single control producer.
+- `RealtimeElectronicSynth::scheduleNoteOn(...)` and `scheduleNoteOff(...)` queue sample-frame-timed electronic key events.
+- `RealtimeElectronicSynth::renderBlock(...)` renders up to 16 electronic voices into fixed stereo buffers.
 - `RealtimePluckedStringEngine::renderBlock(...)` consumes queued commands and mixes the next stereo block on the audio thread.
 - `RealtimePluckedStringEngine::currentFrame()` exposes the last completed audio block boundary atomically.
 
@@ -83,3 +88,25 @@ This integration is Android-only at this stage. iOS still reports the native
 module unavailable and continues using the existing Expo Audio renderer.
 Physical-device latency, route changes, Bluetooth behavior, and prolonged
 stress tests remain required before making this the default playback path.
+
+
+## Electronic practice synthesizer
+
+The Android native output mixes the plucked-string engine with a separate
+16-voice electronic engine. The electronic engine supports sample-accurate
+note-on and note-off events, sine/triangle/saw/square oscillators, equal-power
+stereo pan and bounded attack/release envelopes. Both engines use preallocated
+storage and 64-command SPSC queues. Note releases are explicit so a cancelled
+touch or a fast screen change can stop a held key rather than leaving a stuck
+tone.
+
+The Android Oboe callback combines both fixed-buffer outputs before a soft
+limiter. It requests low-latency, exclusive output first and falls back to
+shared output when exclusive mode is unavailable. The stream buffer is tuned
+around two device bursts; the actual frame count is reported by the stream.
+The displayed buffer duration is not a measurement of total speaker latency.
+
+The interactive electronic-keyboard screen is available from the global
+quick-access menu. On iOS, the native AudioUnit provider has not yet been
+implemented; existing lesson playback remains available through the existing
+Expo Audio path.
