@@ -74,8 +74,9 @@ bool OboeAudioOutput::prepare(
   }
 
   const std::int32_t capacity = stream_->getBufferCapacityInFrames();
-  const std::int32_t targetBuffer =
-      std::min(requestedBufferFrames, std::max(capacity, requestedBufferFrames));
+  const std::int32_t targetBuffer = capacity > 0
+      ? std::min(requestedBufferFrames, capacity)
+      : requestedBufferFrames;
   if (targetBuffer > 0) {
     (void)stream_->setBufferSizeInFrames(targetBuffer);
   }
