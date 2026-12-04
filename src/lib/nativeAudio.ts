@@ -1,72 +1,51 @@
 import NativeMusicMasterAudio from '../../specs/NativeMusicMasterAudio';
 import {
-  isValidNativeAudioConfig,
-  isValidNativePluckCommand,
-  type NativeAudioConfig,
-  type NativePluckCommand,
+  isValidNativeAudioConfig, isValidNativePluckCommand,
+  isValidNativeToneCommand, isValidNativeToneRelease,
+  type NativeAudioConfig, type NativePluckCommand,
+  type NativeToneCommand, type NativeToneRelease,
 } from './nativeAudioValidation';
 
 export interface NativeAudioStatus {
-  available: boolean;
-  running: boolean;
-  sampleRateHz: number;
-  bufferFrames: number;
-  activeVoices: number;
-  currentFrame: number;
+  available: boolean; running: boolean; sampleRateHz: number;
+  bufferFrames: number; activeVoices: number; currentFrame: number;
 }
 
 export function getNativeAudioStatus(): NativeAudioStatus {
   const native = NativeMusicMasterAudio;
-  if (native == null) {
-    return {
-      available: false,
-      running: false,
-      sampleRateHz: 0,
-      bufferFrames: 0,
-      activeVoices: 0,
-      currentFrame: 0,
-    };
-  }
-
+  if (native == null) return {
+    available: false, running: false, sampleRateHz: 0,
+    bufferFrames: 0, activeVoices: 0, currentFrame: 0,
+  };
   return {
-    available: true,
-    running: native.isRunning(),
-    sampleRateHz: native.sampleRateHz(),
-    bufferFrames: native.bufferFrames(),
-    activeVoices: native.activeVoiceCount(),
-    currentFrame: native.currentFrame(),
+    available: true, running: native.isRunning(),
+    sampleRateHz: native.sampleRateHz(), bufferFrames: native.bufferFrames(),
+    activeVoices: native.activeVoiceCount(), currentFrame: native.currentFrame(),
   };
 }
 
 export function prepareNativeAudio(config: NativeAudioConfig): boolean {
-  if (
-    NativeMusicMasterAudio == null ||
-    !isValidNativeAudioConfig(config)
-  ) {
-    return false;
-  }
+  if (NativeMusicMasterAudio == null || !isValidNativeAudioConfig(config)) return false;
   return NativeMusicMasterAudio.prepare(config.sampleRateHz, config.bufferFrames);
 }
 
-export function scheduleNativePluck(
-  command: NativePluckCommand,
-  sampleRateHz: number,
-): boolean {
+export function scheduleNativePluck(command: NativePluckCommand, sampleRateHz: number): boolean {
   const native = NativeMusicMasterAudio;
-  if (
-    native == null ||
-    !isValidNativePluckCommand(command, sampleRateHz)
-  ) {
-    return false;
-  }
+  if (native == null || !isValidNativePluckCommand(command, sampleRateHz)) return false;
+  return native.schedulePluck(command.startFrame, command.frequencyHz, command.gain, command.pan, command.seed);
+}
 
-  return native.schedulePluck(
-    command.startFrame,
-    command.frequencyHz,
-    command.gain,
-    command.pan,
-    command.seed,
-  );
+export function scheduleNativeTone(command: NativeToneCommand, sampleRateHz: number): boolean {
+  const native = NativeMusicMasterAudio;
+  if (native == null || !isValidNativeToneCommand(command, sampleRateHz)) return false;
+  return native.scheduleTone(command.startFrame, command.voiceId, command.frequencyHz,
+    command.gain, command.pan, command.waveform);
+}
+
+export function releaseNativeTone(command: NativeToneRelease): boolean {
+  const native = NativeMusicMasterAudio;
+  if (native == null || !isValidNativeToneRelease(command)) return false;
+  return native.releaseTone(command.startFrame, command.voiceId);
 }
 
 export function stopNativeAudio(): void {

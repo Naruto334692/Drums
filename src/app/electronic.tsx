@@ -1,0 +1,181 @@
+import {useEffect, useRef, useState} from 'react';
+import {AppState, Platform, Pressable, View} from 'react-native';
+import {Chip, Screen, T} from '../components/ui';
+import {midiFreq} from '../music/core';
+import {
+  getNativeAudioStatus, prepareNativeAudio, releaseNativeTone,
+  scheduleNativeTone, stopNativeAudio, type NativeAudioStatus,
+} from '../lib/nativeAudio';
+import {useTheme} from '../lib/theme';
+
+const KEYS = [
+  {midi:60,label:'C4',name:'До'}, {midi:61,label:'C♯4',name:'До♯'},
+  {midi:62,label:'D4',name:'Ре'}, {midi:63,label:'D♯4',name:'Ре♯'},
+  {midi:64,label:'E4',name:'Ми'}, {midi:65,label:'F4',name:'Фа'},
+  {midi:66,label:'F♯4',name:'Фа♯'}, {midi:67,label:'G4',name:'Соль'},
+  {midi:68,label:'G♯4',name:'Соль♯'}, {midi:69,label:'A4',name:'Ля'},
+  {midi:70,label:'A♯4',name:'Ля♯'}, {midi:71,label:'B4',name:'Си'},
+] as const;
+const WAVEFORMS = [
+  {id:0 as const,label:'Синус',description:'Мягкий чистый тон'},
+  {id:1 as const,label:'Треугольник',description:'Тёплый тембр'},
+  {id:2 as const,label:'Пила',description:'Яркий синтезатор'},
+  {id:3 as const,label:'Квадрат',description:'Ретро / 8-bit'},
+] as const;
+
+export default function ElectronicScreen() {
+  const c = useTheme();
+  const [status,setStatus] = useState<NativeAudioStatus>(()=>getNativeAudioStatus());
+  const [waveform,setWaveform] = useState<(typeof WAVEFORMS)[number]['id']>(0);
+  const [activeNotes,setActiveNotes] = useState<Set<number>>(()=>new Set());
+  const [message,setMessage] = useState('');
+  const activeIds = useRef(new Map<number,number>());
+  const nextVoiceId = useRef(1);
+
+  useEffect(() => {
+    let alive = true;
+    const start = () => {
+      const prepared = prepareNativeAudio({sampleRateHz:48000,bufferFrames:128});
+      const current = getNativeAudioStatus();
+      if (alive) {
+        setStatus(current);
+        setMessage(!current.available
+          ? (Platform.OS === 'ios'
+              ? 'AudioUnit для iOS ещё не реализован. Уроки доступны через обычный Expo Audio.'
+              : 'Нативный аудиомодуль отсутствует в этой сборке.')
+          : !prepared || !current.running
+            ? 'Не удалось открыть аудиопоток. Повтори вход в раздел или проверь вывод звука.'
+            : 'Поток готов. Удерживай клавишу, чтобы играть ноту.');
+      }
+    };
+    start();
+    const subscription = AppState.addEventListener('change',(state) => {
+      if (state !== 'active') {
+        stopNativeAudio();
+        activeIds.current.clear();
+        if (alive) {
+          setActiveNotes(new Set());
+          setStatus(getNativeAudioStatus());
+        }
+      } else {
+        start();
+      }
+    });
+    const timer = setInterval(() => {
+      if (alive) setStatus(getNativeAudioStatus());
+    },500);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+      subscription.remove();
+      activeIds.current.clear();
+      stopNativeAudio();
+    };
+  },[]);
+
+  const noteOn = (midi:number) => {
+    const current = getNativeAudioStatus();
+    if (!current.running || !current.sampleRateHz) {
+      setMessage('Аудиодвижок не запущен. Повтори вход в раздел или проверь вывод звука.');
+      return;
+    }
+    const previousId = activeIds.current.get(midi);
+    const startFrame = current.currentFrame + 64;
+    if (previousId !== undefined) releaseNativeTone({startFrame,voiceId:previousId});
+    const voiceId = nextVoiceId.current;
+    nextVoiceId.current = voiceId >= 0xffffffff ? 1 : voiceId + 1;
+    const accepted = scheduleNativeTone({
+      startFrame,voiceId,frequencyHz:midiFreq(midi),gain:0.32,pan:0,waveform,
+    },current.sampleRateHz);
+    if (!accepted) {
+      setMessage('Очередь аудиокоманд заполнена или нота вне диапазона. Отпусти клавиши и повтори.');
+      return;
+    }
+    activeIds.current.set(midi,voiceId);
+    setActiveNotes((previous) => {
+      const next = new Set(previous);
+      next.add(midi);
+      return next;
+    });
+  };
+
+  const noteOff = (midi:number) => {
+    const voiceId = activeIds.current.get(midi);
+    if (voiceId === undefined) return;
+    activeIds.current.delete(midi);
+    const current = getNativeAudioStatus();
+    const accepted = current.running && releaseNativeTone({
+      startFrame:current.currentFrame+64,voiceId,
+    });
+    setActiveNotes((previous) => {
+      const next = new Set(previous);
+      next.delete(midi);
+      return next;
+    });
+    if (!accepted) {
+      stopNativeAudio();
+      activeIds.current.clear();
+      setActiveNotes(new Set());
+      setStatus(getNativeAudioStatus());
+      setMessage('Команда отпускания не прошла. Поток остановлен, чтобы избежать зависшей ноты.');
+    }
+  };
+
+  const blockMs = status.running && status.sampleRateHz > 0
+    ? status.bufferFrames / status.sampleRateHz * 1000 : 0;
+
+  return (
+    <Screen>
+      <View style={{gap:5}}>
+        <T v="eyebrow">Практика с нативным синтезатором</T>
+        <T v="h2" accessibilityRole="header">Электронная клавиатура</T>
+        <T v="small" muted>
+          12 клавиш C4–B4, до 16 одновременных голосов, четыре осциллятора. Нажми и удерживай клавишу; отпусти, чтобы началось затухание.
+        </T>
+      </View>
+      <View style={{borderWidth:1,borderColor:status.running?c.ok:c.line,backgroundColor:c.surface,padding:13,gap:5}}>
+        <T v="eyebrow" style={{color:status.running?c.ok:c.muted}}>
+          {status.running?'НАТИВНЫЙ АУДИОПОТОК АКТИВЕН':status.available?'АУДИОПОТОК НЕ ЗАПУЩЕН':'НАТИВНЫЙ МОДУЛЬ НЕДОСТУПЕН'}
+        </T>
+        <T v="small" muted>
+          {status.running
+            ? `Частота ${status.sampleRateHz} Гц · активных голосов ${status.activeVoices} · буфер ${status.bufferFrames} кадров (${blockMs.toFixed(1)} мс)`
+            : message}
+        </T>
+        {status.running ? <T v="small" muted>Длительность блока не равна измеренной задержке до динамика.</T> : null}
+      </View>
+      <View style={{gap:8}}>
+        <T v="eyebrow">Тембр</T>
+        <View style={{flexDirection:'row',flexWrap:'wrap',gap:6}}>
+          {WAVEFORMS.map((item)=><Chip key={item.id} label={item.label} on={waveform===item.id}
+            onPress={()=>setWaveform(item.id)}/>)}
+        </View>
+        <T v="small" muted>{WAVEFORMS.find((item)=>item.id===waveform)?.description}</T>
+      </View>
+      <View style={{gap:8}}>
+        <T v="eyebrow">Клавиши · C4–B4</T>
+        <View style={{flexDirection:'row',flexWrap:'wrap',gap:7}}>
+          {KEYS.map((note)=>{
+            const active=activeNotes.has(note.midi);
+            return <Pressable key={note.midi} onPressIn={()=>noteOn(note.midi)}
+              onPressOut={()=>noteOff(note.midi)} disabled={!status.running}
+              accessibilityRole="button"
+              accessibilityLabel={`Нота ${note.name}, ${note.label}`}
+              accessibilityState={{selected:active,disabled:!status.running}}
+              style={({pressed})=>({
+                flexBasis:'30%',flexGrow:1,minHeight:76,
+                justifyContent:'center',alignItems:'center',gap:5,
+                borderWidth:1,borderColor:active?c.accent:c.ink,
+                backgroundColor:active?c.accent:c.surface,
+                opacity:!status.running?0.35:pressed?0.78:1,
+              })}>
+              <T v="h3" style={{color:active?c.onInk:c.fg}}>{note.label}</T>
+              <T v="small" style={{color:active?c.onInk:c.muted}}>{note.name}</T>
+            </Pressable>;
+          })}
+        </View>
+      </View>
+      {message && status.running ? <T v="small" muted>{message}</T> : null}
+    </Screen>
+  );
+}

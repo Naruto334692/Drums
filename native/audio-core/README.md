@@ -25,7 +25,7 @@ The realtime engine does not create an operating-system audio stream. It provide
 
 The electronic oscillator engine is designed for low-latency practice, not as a full sample-based piano library. The string model is foundational and is not yet a production guitar/bass preset. Pickup/body modelling, string coupling, velocity layers, per-string controls and native device output remain future work.
 
-**Playback integration status:** this library is not yet connected to app playback. The app still uses its existing TypeScript renderer and Expo audio path. The next integration stage is the React Native 0.88 Turbo Native Module plus Android/iOS low-latency audio backends. The existing renderer remains the fallback until device-level tests pass.
+**Playback integration status:** the Android Oboe callback now mixes the string renderer and electronic synthesizer through the C++ Turbo Native Module. Existing lessons still use Expo Audio while lesson-note scheduling is migrated and physical-device tests are completed. iOS still needs an AudioUnit provider.
 
 ## Build and test
 
@@ -110,3 +110,11 @@ The interactive electronic-keyboard screen is available from the global
 quick-access menu. On iOS, the native AudioUnit provider has not yet been
 implemented; existing lesson playback remains available through the existing
 Expo Audio path.
+
+
+The JavaScript bridge exposes electronic note-on and note-off commands. It
+validates sample-frame positions, voice IDs, pitch, gain, pan and waveform
+before passing commands to native code. PCM buffers do not cross the bridge.
+The Android practice keyboard requests a 48 kHz low-latency stream and tunes
+its buffer around two device bursts. The reported buffer duration is not a
+measurement of end-to-end speaker latency.
