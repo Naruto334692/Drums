@@ -142,7 +142,7 @@ export function AppHeader({ options, route, back, navigation }: HeaderProps) {
     <View style={{ backgroundColor: c.surface, paddingTop: insets.top, borderBottomWidth: 1, borderBottomColor: c.line }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', minHeight: 58, paddingHorizontal: 14, gap: 10 }}>
         {back ? (
-          <Pressable onPress={navigation.goBack} accessibilityRole="button" accessibilityLabel="Назад" hitSlop={8} style={{ width: 36, height: 36, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: c.line }}>
+          <Pressable onPress={navigation.goBack} accessibilityRole="button" accessibilityLabel="Назад" hitSlop={8} style={{ width: 40, height: 40, alignItems: 'center', justifyContent: 'center', borderRadius: 12, borderWidth: 1, borderColor: c.line, backgroundColor: c.band }}>
             <Icon name="back" color={c.ink} size={22} />
           </Pressable>
         ) : (
@@ -168,7 +168,7 @@ export function AppHeader({ options, route, back, navigation }: HeaderProps) {
             opacity: pressed ? 0.7 : 1,
           })}
         >
-          <Icon name="grid" color={c.ink} size={19} />
+          <Icon name="grid" color={pathname === '/quick' ? c.accent : c.muted} size={19} />
         </Pressable>
         <TeacherToggle />
       </View>
