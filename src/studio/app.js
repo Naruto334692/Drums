@@ -687,7 +687,7 @@
     var hot = (r.level || 0) > 0.98;
     $('recLevel').className = 'level' + (hot ? ' hot' : '');
     $('recWarn').hidden = !(r.peak > 0.98);
-    if ($('micInputValue')) $('micInputValue').textContent = (r.level > 0 ? E.toDb(r.level).toFixed(1) : '−∞') + ' dBFS';
+    if ($('micInputValue')) $('micInputValue').textContent = (r.level > 0 ? (20 * Math.log10(r.level)).toFixed(1) : '−∞') + ' dBFS';
     if ($('micInputMeter')) $('micInputMeter').firstChild.style.width = Math.round(Math.min(1, (r.level || 0) * 1.2) * 100) + '%';
   }
   async function stopRec() {
