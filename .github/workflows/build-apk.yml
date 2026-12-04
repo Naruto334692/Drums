@@ -5,6 +5,8 @@ on:
   workflow_dispatch:
   push:
     branches: [main, master]
+  pull_request:
+    branches: [main, master]
 
 permissions:
   contents: write # нужно, чтобы выложить APK в раздел Releases
@@ -111,6 +113,7 @@ jobs:
           retention-days: 30
 
       - name: Выложить APK в Releases
+        if: github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
         run: >

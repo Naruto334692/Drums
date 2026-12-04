@@ -28,6 +28,16 @@ check('common audio extensions map to MIME types',
 check('unknown extensions use generic MIME type',
   getAudioMimeType('recording.unknown') === 'application/octet-stream');
 
+const importSource = fs.readFileSync('src/lib/nativeAudioImport.ts', 'utf8');
+check('zero/unknown picker size is allowed and the file is read to EOF',
+  /const reportedSize = source\.size \?\? 0/.test(importSource) &&
+  /while \(true\)/.test(importSource));
+check('actual streamed bytes are limited independently of picker metadata',
+  /NATIVE_AUDIO_MAX_BYTES - read \+ 1/.test(importSource) &&
+  /read > NATIVE_AUDIO_MAX_BYTES/.test(importSource));
+check('aud-end sends the measured byte count',
+  /t: 'aud-end', id, i: index, size: read/.test(importSource));
+
 class TestFile {
   name: string;
   type: string;
@@ -86,12 +96,34 @@ for (const page of pages) {
   receiver.send({ t: 'aud-start', id: 'valid', name: 'test.wav', mime: 'audio/wav', size: payload.length });
   receiver.send({ t: 'aud-chunk', id: 'valid', i: 0, b: encodeAudioChunk(payload.subarray(0, 2)) });
   receiver.send({ t: 'aud-chunk', id: 'valid', i: 1, b: encodeAudioChunk(payload.subarray(2)) });
-  receiver.send({ t: 'aud-end', id: 'valid', i: 2 });
+  receiver.send({ t: 'aud-end', id: 'valid', i: 2, size: payload.length });
   check(`${page.label}: ordered chunks reconstruct the original file`,
     receiver.loaded.length === 1 &&
     receiver.loaded[0].bytes.equals(Buffer.from(payload)) &&
     receiver.loaded[0].name === 'test.wav' &&
     receiver.loaded[0].type === 'audio/wav');
+
+  const unknownSize = createReceiver(page.html, page.label);
+  unknownSize.send({ t: 'aud-start', id: 'unknown-size', name: 'unknown.wav', mime: 'audio/wav', size: 0 });
+  unknownSize.send({ t: 'aud-chunk', id: 'unknown-size', i: 0, b: encodeAudioChunk(payload.subarray(0, 3)) });
+  unknownSize.send({ t: 'aud-chunk', id: 'unknown-size', i: 1, b: encodeAudioChunk(payload.subarray(3)) });
+  unknownSize.send({ t: 'aud-end', id: 'unknown-size', i: 2, size: payload.length });
+  check(`${page.label}: unknown picker size is accepted when final byte count matches`,
+    unknownSize.loaded.length === 1 &&
+    unknownSize.loaded[0].bytes.equals(Buffer.from(payload)));
+
+  const empty = createReceiver(page.html, page.label);
+  empty.send({ t: 'aud-start', id: 'empty', size: 0 });
+  empty.send({ t: 'aud-end', id: 'empty', i: 0, size: 0 });
+  check(`${page.label}: an empty file is rejected even when start size is unknown`,
+    empty.loaded.length === 0 && empty.statuses.some((s) => s.error));
+
+  const declaredMismatch = createReceiver(page.html, page.label);
+  declaredMismatch.send({ t: 'aud-start', id: 'declared-mismatch', size: payload.length + 1 });
+  declaredMismatch.send({ t: 'aud-chunk', id: 'declared-mismatch', i: 0, b: encodeAudioChunk(payload) });
+  declaredMismatch.send({ t: 'aud-end', id: 'declared-mismatch', i: 1, size: payload.length });
+  check(`${page.label}: a mismatch against a known declared size is rejected`,
+    declaredMismatch.loaded.length === 0 && declaredMismatch.statuses.some((s) => s.error));
 
   const wrongOrder = createReceiver(page.html, page.label);
   wrongOrder.send({ t: 'aud-start', id: 'order', size: 4 });
@@ -110,6 +142,11 @@ for (const page of pages) {
   oversized.send({ t: 'aud-start', id: 'large', size: NATIVE_AUDIO_MAX_BYTES + 1 });
   check(`${page.label}: oversized files are rejected`,
     oversized.loaded.length === 0 && oversized.statuses.some((s) => s.error));
+
+  const fractionalSize = createReceiver(page.html, page.label);
+  fractionalSize.send({ t: 'aud-start', id: 'fractional', size: 1.5 });
+  check(`${page.label}: non-integer declared file sizes are rejected`,
+    fractionalSize.loaded.length === 0 && fractionalSize.statuses.some((s) => s.error));
 }
 
 for (const [path, eventToken] of [

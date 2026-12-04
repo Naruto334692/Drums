@@ -5,16 +5,115 @@ import {
   NATIVE_AUDIO_CHUNK_BYTES,
   NATIVE_AUDIO_MAX_BYTES,
 } from './audioImportProtocol';
-export interface NativeAudioMessage { t:'aud-start'|'aud-chunk'|'aud-end'|'aud-cancel'|'aud-error'; id:string; name?:string; mime?:string; size?:number; i?:number; b?:string; message?:string; }
 
-export async function pickNativeAudioFile(send:(m:NativeAudioMessage)=>void):Promise<void>{
- const id=String(Date.now())+'-'+Math.random().toString(36).slice(2,8);let reader:any=null;
- try{const picked=await File.pickFileAsync({mimeTypes:'audio/*'});if(picked.canceled||!picked.result){send({t:'aud-cancel',id});return;}
- const source=picked.result,name=source.name||'audio-track',size=source.size??0;
- if(!Number.isFinite(size)||size<=0||size>NATIVE_AUDIO_MAX_BYTES)throw new Error('Размер аудиофайла должен быть от 1 байта до 150 МБ.');
- reader=source.open(FileMode.ReadOnly);send({t:'aud-start',id,name,mime:getAudioMimeType(name),size});
- const chunkSize=NATIVE_AUDIO_CHUNK_BYTES;let read=0,index=0;while(read<size){const bytes=await reader.readBytes(Math.min(chunkSize,size-read));if(!bytes.length)break;read+=bytes.length;send({t:'aud-chunk',id,i:index++,b:encodeAudioChunk(bytes)});await new Promise<void>(resolve=>setTimeout(resolve,0));}
- if(read!==size)throw new Error('Аудиофайл прочитан не полностью.');send({t:'aud-end',id,i:index});
- }catch(error){send({t:'aud-error',id,message:error instanceof Error?error.message:'Не удалось прочитать аудиофайл.'});}
- finally{try{reader?.close();}catch{/* already closed */}}
+export interface NativeAudioMessage {
+  t: 'aud-start' | 'aud-chunk' | 'aud-end' | 'aud-cancel' | 'aud-error';
+  id: string;
+  name?: string;
+  mime?: string;
+  size?: number;
+  i?: number;
+  b?: string;
+  message?: string;
+}
+
+/**
+ * Sends a selected document to the embedded Studio/Track page.
+ *
+ * Some document providers report size=0 even though the file is readable.
+ * Treat zero as "unknown", read until EOF, and enforce the byte limit against
+ * the bytes actually read. The final aud-end message carries the measured size.
+ */
+export async function pickNativeAudioFile(
+  send: (message: NativeAudioMessage) => void,
+): Promise<void> {
+  const id = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  let reader: any = null;
+
+  try {
+    const picked = await File.pickFileAsync({ mimeTypes: 'audio/*' });
+    if (picked.canceled || !picked.result) {
+      send({ t: 'aud-cancel', id });
+      return;
+    }
+
+    const source = picked.result;
+    const name = source.name || 'audio-track';
+    const reportedSize = source.size ?? 0;
+
+    if (
+      !Number.isSafeInteger(reportedSize) ||
+      reportedSize < 0 ||
+      reportedSize > NATIVE_AUDIO_MAX_BYTES
+    ) {
+      throw new Error('Размер аудиофайла должен быть не больше 150 МБ.');
+    }
+
+    reader = source.open(FileMode.ReadOnly);
+    send({
+      t: 'aud-start',
+      id,
+      name,
+      mime: getAudioMimeType(name),
+      size: reportedSize, // 0 means the provider did not report a size.
+    });
+
+    let read = 0;
+    let index = 0;
+
+    // Read to EOF instead of trusting provider metadata as the loop boundary.
+    // One extra byte is requested at the limit so oversized files are detected.
+    while (true) {
+      const requested = Math.min(
+        NATIVE_AUDIO_CHUNK_BYTES,
+        NATIVE_AUDIO_MAX_BYTES - read + 1,
+      );
+      const bytes = await reader.readBytes(requested);
+      if (bytes.length === 0) break;
+
+      read += bytes.length;
+      if (read > NATIVE_AUDIO_MAX_BYTES) {
+        throw new Error('Аудиофайл превышает ограничение 150 МБ.');
+      }
+      if (reportedSize > 0 && read > reportedSize) {
+        throw new Error('Размер аудиофайла изменился во время чтения.');
+      }
+
+      send({
+        t: 'aud-chunk',
+        id,
+        i: index++,
+        b: encodeAudioChunk(bytes),
+      });
+      // Yield between chunks so the UI and WebView bridge remain responsive.
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    }
+
+    if (read === 0) {
+      throw new Error('Выбранный аудиофайл пуст.');
+    }
+    if (reportedSize > 0 && read !== reportedSize) {
+      throw new Error('Аудиофайл прочитан не полностью.');
+    }
+
+    send({ t: 'aud-end', id, i: index, size: read });
+  } catch (error) {
+    try {
+      send({
+        t: 'aud-error',
+        id,
+        message: error instanceof Error
+          ? error.message
+          : 'Не удалось прочитать аудиофайл.',
+      });
+    } catch {
+      // The WebView may have been closed while the picker was open.
+    }
+  } finally {
+    try {
+      reader?.close();
+    } catch {
+      // The handle may already have been closed by the platform.
+    }
+  }
 }
