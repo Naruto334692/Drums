@@ -21,9 +21,16 @@ check('Audio mode request is shared only while in flight and reset after success
 check('Both lesson players wait until Expo Audio reports the WAV source loaded',
   player.includes('await waitForAudioPlayerReady(player)') &&
   piecePlayer.includes('await waitForAudioPlayerReady(player)'));
-check('Player readiness has a timeout and load-error path',
+check('Player readiness has timeout, load-error and cancellation paths',
   player.includes('status.isLoaded') && player.includes('status.error') &&
-  player.includes('Истекло время ожидания загрузки аудио урока'));
+  player.includes('Истекло время ожидания загрузки аудио урока') &&
+  player.includes("signal?.addEventListener('abort', onAbort") &&
+  player.includes('signal?.removeEventListener(\'abort\', onAbort)'));
+check('Both lesson players cancel pending readiness waits during teardown',
+  player.includes('readinessAbortRef.current?.abort()') &&
+  piecePlayer.includes('readinessAbortRef.current?.abort()') &&
+  player.includes('10000, readinessController.signal') &&
+  piecePlayer.includes('10000, readinessController.signal'));
 check('Manually created Expo Audio players are released on teardown',
   player.includes('pl.release()') && piecePlayer.includes('pl.release()'));
 check('Player errors are surfaced in both lesson screens',

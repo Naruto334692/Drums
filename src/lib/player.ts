@@ -28,25 +28,31 @@ export function ensureAudioMode(): Promise<void> {
  * Wait until Expo Audio has finished loading the generated WAV before playback.
  * A timeout prevents a lesson from remaining stuck forever in a preparing state.
  */
-export function waitForAudioPlayerReady(player: AudioPlayer, timeoutMs = 10000): Promise<void> {
+export function waitForAudioPlayerReady(player: AudioPlayer, timeoutMs = 10000, signal?: AbortSignal): Promise<void> {
   if (player.isLoaded) return Promise.resolve();
+  if (signal?.aborted) return Promise.reject(new Error('Загрузка аудио отменена'));
   return new Promise<void>((resolve, reject) => {
     let settled = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
+    let subscription: { remove: () => void } | null = null;
+    const onAbort = () => finish(new Error('Загрузка аудио отменена'));
     const finish = (error?: Error) => {
       if (settled) return;
       settled = true;
       if (timer) clearTimeout(timer);
-      subscription.remove();
+      subscription?.remove();
+      signal?.removeEventListener('abort', onAbort);
       if (error) reject(error);
       else resolve();
     };
-    const subscription = player.addListener('playbackStatusUpdate', (status) => {
+    subscription = player.addListener('playbackStatusUpdate', (status) => {
       if (status.error) finish(new Error(status.error));
       else if (status.isLoaded) finish();
     });
+    signal?.addEventListener('abort', onAbort, { once: true });
     timer = setTimeout(() => finish(new Error('Истекло время ожидания загрузки аудио урока')), timeoutMs);
-    if (player.isLoaded) finish();
+    if (signal?.aborted) finish(new Error('Загрузка аудио отменена'));
+    else if (player.isLoaded) finish();
   });
 }
 
@@ -115,11 +121,14 @@ export function usePatternPlayer(pattern: Pattern, bpm: number, metronome: boole
   const storedRef = useRef<Stored | null>(null);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const tokenRef = useRef(0);
+  const readinessAbortRef = useRef<AbortController | null>(null);
   const playingRef = useRef(false);
   const latest = useRef({ pattern, bpm, metronome });
   latest.current = { pattern, bpm, metronome };
 
   const teardown = useCallback(() => {
+    readinessAbortRef.current?.abort();
+    readinessAbortRef.current = null;
     if (timerRef.current) {
       clearInterval(timerRef.current);
       timerRef.current = null;
@@ -181,7 +190,10 @@ export function usePatternPlayer(pattern: Pattern, bpm: number, metronome: boole
           stop();
         }
       });
-      await waitForAudioPlayerReady(player);
+      const readinessController = new AbortController();
+      readinessAbortRef.current = readinessController;
+      await waitForAudioPlayerReady(player, 10000, readinessController.signal);
+      if (readinessAbortRef.current === readinessController) readinessAbortRef.current = null;
       if (my !== tokenRef.current) return;
       player.play();
 

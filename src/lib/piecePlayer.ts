@@ -32,6 +32,7 @@ export function usePiecePlayer(id: string, score: Score, bpm: number, metronome:
   const storedRef = useRef<Stored | null>(null);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const tokenRef = useRef(0);
+  const readinessAbortRef = useRef<AbortController | null>(null);
   const playingRef = useRef(false);
   const seekingRef = useRef(false);
   const previousPositionRef = useRef<number | null>(null);
@@ -39,6 +40,8 @@ export function usePiecePlayer(id: string, score: Score, bpm: number, metronome:
   latest.current = { score, bpm, metronome, timbre, volume, speed, loopStartIndex, loopEndIndex };
 
   const teardown = useCallback(() => {
+    readinessAbortRef.current?.abort();
+    readinessAbortRef.current = null;
     if (timerRef.current) {
       clearInterval(timerRef.current);
       timerRef.current = null;
@@ -109,7 +112,10 @@ export function usePiecePlayer(id: string, score: Score, bpm: number, metronome:
         }
       });
 
-      await waitForAudioPlayerReady(player);
+      const readinessController = new AbortController();
+      readinessAbortRef.current = readinessController;
+      await waitForAudioPlayerReady(player, 10000, readinessController.signal);
+      if (readinessAbortRef.current === readinessController) readinessAbortRef.current = null;
       if (my !== tokenRef.current) return;
 
       const initialRange = getLessonLoopRange(
