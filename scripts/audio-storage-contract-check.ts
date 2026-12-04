@@ -17,6 +17,7 @@ check('Both drum and melodic lessons await WAV persistence',
   (player.match(/await persist\(rendered\.wav\)/g) ?? []).length === 1 &&
   (piecePlayer.match(/await persist\(rendered\.wav\)/g) ?? []).length === 1);
 check('Audio focus is explicitly acquired for lessons', /interruptionMode:\s*'doNotMix'/.test(player));
+check('Audio mode request is shared only while in flight and reset after success or failure', /audioModePromise = request\.finally\(\(\) => \{\s*audioModePromise = null;\s*\}\)/.test(player));
 check('Player errors are surfaced in both lesson screens',
   player.includes('playbackStatusUpdate') && piecePlayer.includes('playbackStatusUpdate') &&
   rhythmScreen.includes('player.error') && pieceScreen.includes('player.error'));

@@ -10,13 +10,15 @@ let audioModePromise: Promise<void> | null = null;
 /** Запрашиваем аудиофокус и ждём завершения настройки сессии до запуска WAV. */
 export function ensureAudioMode(): Promise<void> {
   if (!audioModePromise) {
-    audioModePromise = setAudioModeAsync({
+    // Держим общий Promise только пока настройка выполняется: после остановки/прерывания
+    // следующая попытка воспроизведения должна заново запросить аудиосессию у ОС.
+    const request = setAudioModeAsync({
       playsInSilentMode: true,
       shouldPlayInBackground: false,
       interruptionMode: 'doNotMix',
-    }).catch((error: unknown) => {
+    });
+    audioModePromise = request.finally(() => {
       audioModePromise = null;
-      throw error;
     });
   }
   return audioModePromise;
