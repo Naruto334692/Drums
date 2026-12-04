@@ -32,7 +32,7 @@ async function main() {
 
     const long = new Float32Array(RATE * 4);
     long[0] = 0.25;
-    long[RATE * 2] = -0.5;
+    long[RATE] = -0.5;
     const trimmed = prepareImportedAudioChannel(long, RATE, RATE, 2);
     ok('Audio import: long source is copied only to the 2-second retained segment',
       trimmed.cut && trimmed.samples.length === RATE * 2 &&
