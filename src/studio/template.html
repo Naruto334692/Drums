@@ -249,6 +249,7 @@ td.good { color: var(--ok); }
     </div>
     <input id="projectFile" type="file" accept=".mmproj,application/vnd.music-master.project+json,application/json" hidden>
     <p class="hint">Файл проверяется до замены дорожек. После проверки можно посмотреть состав и подтвердить открытие.</p>
+    <p class="hint">WAV: 44,1 кГц, 16 бит, стерео. На телефоне откроется меню «Поделиться»: можно сохранить в «Файлы» или отправить.</p>
   </section>
   <section id="importPreview" class="card" hidden aria-label="Предпросмотр резервной копии">
     <h2>Предпросмотр проекта</h2>
@@ -261,7 +262,6 @@ td.good { color: var(--ok); }
       <button id="importConfirm" class="primary grow" type="button">Открыть этот проект</button>
     </div>
     <p class="hint">После подтверждения проект атомарно сохраняется в локальную базу. При ошибке записи текущая сессия останется открытой.</p>
-    <p class="hint">WAV: 44,1 кГц, 16 бит, стерео. На телефоне откроется меню «Поделиться»: можно сохранить в «Файлы» или отправить.</p>
   </section>
 </main>
 <script>

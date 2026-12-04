@@ -1520,6 +1520,8 @@
 
   async function confirmImportProject() {
     if (!pendingImportedProject || S.busy || S.rec) return;
+    clearTimeout(S.saveTimer);
+    S.saveTimer = 0;
     S.busy = true;
     $('importConfirm').disabled = true;
     try {
@@ -1663,36 +1665,49 @@
       tracks:tracks.map(storedTrackMeta)
     };
   }
-  function idbCommitProject(meta, tracks) {
-    return idb().then(function (db) {
-      return new Promise(function (resolve, reject) {
-        var tx;
-        try {
-          tx = db.transaction('kv', 'readwrite');
-          var store = tx.objectStore('kv');
-          var keep = Object.create(null);
-          tracks.forEach(function (track) {
-            if (track.L) {
-              var key = 'a:' + track.id;
-              keep[key] = true;
-              store.put({ L:track.L, R:track.R||null }, key);
+  var idbWriteQueue = Promise.resolve();
+  function enqueueIdbWrite(work) {
+    var current = idbWriteQueue.then(work, work);
+    idbWriteQueue = current.then(function () {}, function () {});
+    return current;
+  }
+  function idbWriteProject(meta, audioTracks, pruneAudio) {
+    return enqueueIdbWrite(function () {
+      return idb().then(function (db) {
+        return new Promise(function (resolve, reject) {
+          var tx;
+          try {
+            tx = db.transaction('kv', 'readwrite');
+            var store = tx.objectStore('kv');
+            var keep = Object.create(null);
+            audioTracks.forEach(function (track) {
+              if (track.L) {
+                var key = 'a:' + track.id;
+                keep[key] = true;
+                store.put({ L:track.L, R:track.R||null }, key);
+              }
+            });
+            store.put(meta, 'meta');
+            if (pruneAudio) {
+              var cursorRequest = store.openCursor();
+              cursorRequest.onsuccess = function () {
+                var cursor = cursorRequest.result;
+                if (!cursor) return;
+                if (typeof cursor.key === 'string' && cursor.key.indexOf('a:') === 0 && !keep[cursor.key]) cursor.delete();
+                cursor.continue();
+              };
+              cursorRequest.onerror = function () { try { tx.abort(); } catch (e) { /* already closed */ } };
             }
-          });
-          store.put(storedProjectMeta(meta, tracks), 'meta');
-          var cursorRequest = store.openCursor();
-          cursorRequest.onsuccess = function () {
-            var cursor = cursorRequest.result;
-            if (!cursor) return;
-            if (typeof cursor.key === 'string' && cursor.key.indexOf('a:') === 0 && !keep[cursor.key]) cursor.delete();
-            cursor.continue();
-          };
-          cursorRequest.onerror = function () { try { tx.abort(); } catch (e) { /* already closed */ } };
-          tx.oncomplete = resolve;
-          tx.onerror = function () { reject(tx.error || new Error('Ошибка записи IndexedDB.')); };
-          tx.onabort = function () { reject(tx.error || new Error('Запись проекта отменена хранилищем.')); };
-        } catch (error) { reject(error); }
+            tx.oncomplete = resolve;
+            tx.onerror = function () { reject(tx.error || new Error('Ошибка записи IndexedDB.')); };
+            tx.onabort = function () { reject(tx.error || new Error('Запись проекта отменена хранилищем.')); };
+          } catch (error) { reject(error); }
+        });
       });
     });
+  }
+  function idbCommitProject(meta, tracks) {
+    return idbWriteProject(storedProjectMeta(meta, tracks), tracks, true);
   }
   var pendingAudio = {};
   function saveSoon(audioId) {
@@ -1701,17 +1716,17 @@
     S.saveTimer = setTimeout(saveNow, 1500);
   }
   async function saveNow() {
-    if (S.rec) return;
+    if (S.rec || S.busy) return;
     var ids = Object.keys(pendingAudio);
     pendingAudio = {};
-    for (var i = 0; i < ids.length; i++) {
-      var t = S.tracks.filter(function (x) { return String(x.id) === ids[i]; })[0];
-      if (t && t.L) await idbPut('a:' + t.id, { L: t.L, R: t.R || null });
-    }
-    await idbPut('meta', {
+    var changed = Object.create(null);
+    ids.forEach(function (id) { changed[id] = true; });
+    var audioTracks = S.tracks.filter(function (track) { return changed[String(track.id)] && track.L; });
+    var meta = {
       v:1,bpm:S.bpm,nextId:S.nextId,latency:S.latency,metro:S.metro,countIn:S.countIn,settings:S.settings,preset:S.preset,
       tracks:S.tracks.map(storedTrackMeta)
-    });
+    };
+    await idbWriteProject(meta, audioTracks, false);
   }
   async function restore(meta) {
     if (S.busy) return;
