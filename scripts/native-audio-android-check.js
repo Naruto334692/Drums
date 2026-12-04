@@ -20,7 +20,7 @@ const onLoad = fs.existsSync(onLoadPath) ? fs.readFileSync(onLoadPath, 'utf8') :
 
 check('Expo generated Android app Gradle file exists', gradle.length > 0);
 check('Oboe dependency is enabled', gradle.includes('com.google.oboe:oboe:1.11.0'));
-check('Android Prefab is enabled for Oboe', /prefab\\s+true/.test(gradle));
+check('Android Prefab is enabled for Oboe', /prefab\s+true/.test(gradle));
 check('Android app points to the native audio CMake file', gradle.includes('src/main/jni/CMakeLists.txt'));
 check('native audio CMake file exists', cmake.length > 0);
 check('CMake links Oboe and shared C++ engine', cmake.includes('oboe::oboe') && cmake.includes('realtime_engine.cpp'));
