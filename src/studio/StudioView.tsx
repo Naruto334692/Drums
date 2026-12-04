@@ -1,8 +1,8 @@
 import { useIsFocused } from 'expo-router';
-import { File, FileMode, Paths, type FileHandle } from 'expo-file-system';
+import { Directory, File, FileMode, Paths, type FileHandle } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
 import { useCallback, useEffect, useRef, useState, type ComponentType, type Ref } from 'react';
-import { View } from 'react-native';
+import { Modal, Pressable, TextInput, View } from 'react-native';
 import { WebView } from 'react-native-webview';
 import type { WebViewProps } from 'react-native-webview/lib/WebView';
 import type { ShouldStartLoadRequest, WebViewMessageEvent } from 'react-native-webview/lib/WebViewTypes';
@@ -10,16 +10,10 @@ import { Btn, T } from '../components/ui';
 import { useTheme } from '../lib/theme';
 import { STUDIO_HTML } from './studioHtml';
 
-/**
- * Страница «Студия» (src/studio) внутри приложения. Микрофон и звук работают внутри WebView (getUserMedia и Web Audio),
- * как и в тюнере. Готовый WAV страница передаёт приложению кусками по мосту WebView: приложение пишет файл в кэш и
- * открывает системное меню «Поделиться» (сохранить в «Файлы», отправить в мессенджер).
- */
 interface WebViewHandle {
   injectJavaScript: (code: string) => void;
 }
 const WebViewWithRef = WebView as unknown as ComponentType<WebViewProps & { ref?: Ref<WebViewHandle> }>;
-
 const BASE_URL = 'https://studio.invalid/';
 const ALLOWED = ['https://studio.invalid/*', 'about:*', 'data:*'];
 
@@ -34,7 +28,6 @@ const B64_INDEX = (() => {
   return t;
 })();
 
-/** Base64 в байты (без зависимости от atob, которого может не быть в среде выполнения) */
 export function fromBase64(s: string): Uint8Array {
   let end = s.length;
   while (end > 0 && s.charCodeAt(end - 1) === 61) end--;
@@ -62,6 +55,31 @@ interface Incoming {
   chunks?: number;
   i?: number;
   b?: string;
+  mime?: string;
+  kind?: 'track' | 'project';
+}
+interface PendingExport {
+  file: File;
+  name: string;
+  mimeType: string;
+  kind: 'track' | 'project';
+}
+
+function safeFileName(value: string, fallback: string): string {
+  const name = value.trim().replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').replace(/^\.+/, '').slice(0, 100);
+  return name || fallback;
+}
+
+function safeFolderSegments(value: string): string[] {
+  const parts = value.split(/[\\/]+/).map((part) => part.trim()).filter(Boolean);
+  if (!parts.length) return ['Tracks'];
+  return parts.map((part) => {
+    const safe = part.replace(/[\\:*?"<>|\u0000-\u001f]/g, '_').replace(/^\.+$/, '').slice(0, 48);
+    if (!safe || safe === '.' || safe === '..') {
+      throw new Error('В пути недопустимое имя папки.');
+    }
+    return safe;
+  });
 }
 
 export function StudioView() {
@@ -70,15 +88,26 @@ export function StudioView() {
   const ref = useRef<WebViewHandle>(null);
   const [dead, setDead] = useState(false);
   const [epoch, setEpoch] = useState(0);
+  const [pendingExport, setPendingExport] = useState<PendingExport | null>(null);
+  const [saveName, setSaveName] = useState('');
+  const [saveFolder, setSaveFolder] = useState('Tracks');
+  const [destination, setDestination] = useState<'phone' | 'cloud'>('phone');
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState('');
   const ready = useRef(false);
   const file = useRef<File | null>(null);
   const handle = useRef<FileHandle | null>(null);
   const written = useRef(0);
   const expected = useRef(0);
+  const exportMeta = useRef<{ mimeType: string; kind: 'track' | 'project' } | null>(null);
 
   const run = useCallback((code: string) => {
-    ref.current?.injectJavaScript(`try{${code}}catch(e){}true;`);
+    ref.current?.injectJavaScript('try{' + code + '}catch(e){}true;');
   }, []);
+
+  const reportExport = useCallback((ok: boolean, message: string) => {
+    run('window.__exportDone&&window.__exportDone(' + String(ok) + ',' + JSON.stringify(message) + ');');
+  }, [run]);
 
   const closeFile = useCallback(() => {
     try {
@@ -89,108 +118,226 @@ export function StudioView() {
     handle.current = null;
   }, []);
 
-  useEffect(() => () => closeFile(), [closeFile]);
+  const deleteTemporary = useCallback((target: File | null) => {
+    if (!target) return;
+    try {
+      if (target.exists) target.delete();
+    } catch {
+      /* временный файл уже удалён или занят */
+    }
+  }, []);
 
-  // Ушли с вкладки: пауза, а запись корректно завершается и остаётся дорожкой
+  const cancelExport = useCallback(() => {
+    if (saving) return;
+    deleteTemporary(pendingExport?.file ?? null);
+    setPendingExport(null);
+    setSaveError('');
+    reportExport(false, 'Сохранение отменено. Файл не удалён из постоянного хранилища.');
+  }, [deleteTemporary, pendingExport, reportExport, saving]);
+
+  const copyToDocuments = useCallback(async (folder: string, rawName: string) => {
+    if (!pendingExport) return;
+    const fallback = pendingExport.kind === 'project' ? 'music-master-project.mmproj' : 'music-master-track.wav';
+    const name = safeFileName(rawName, fallback);
+    const segments = safeFolderSegments(folder);
+    const root = new Directory(Paths.document, 'Music Master AI');
+    root.create({ idempotent: true, intermediates: true });
+
+    let targetDirectory = root;
+    for (const segment of segments) {
+      targetDirectory = new Directory(targetDirectory, segment);
+      targetDirectory.create({ idempotent: true, intermediates: true });
+    }
+
+    const destinationFile = new File(targetDirectory, name);
+    await pendingExport.file.copy(destinationFile, { overwrite: true });
+    return { destinationFile, name, segments };
+  }, [pendingExport]);
+
+  const saveOnPhone = useCallback(async () => {
+    if (!pendingExport || saving) return;
+    setSaving(true);
+    setSaveError('');
+    try {
+      const result = await copyToDocuments(saveFolder, saveName);
+      if (!result) return;
+      deleteTemporary(pendingExport.file);
+      setPendingExport(null);
+      reportExport(true, 'Сохранено в Documents/Music Master AI/' + result.segments.join('/') + '/' + result.name);
+    } catch (error) {
+      setSaveError(error instanceof Error ? error.message : 'Не удалось сохранить файл в Documents.');
+    } finally {
+      setSaving(false);
+    }
+  }, [copyToDocuments, deleteTemporary, pendingExport, reportExport, saveFolder, saveName, saving]);
+
+  const saveToCloud = useCallback(async () => {
+    if (!pendingExport || saving) return;
+    setSaving(true);
+    setSaveError('');
+    try {
+      const result = await copyToDocuments('Cloud transfer', saveName);
+      if (!result) return;
+      if (!(await Sharing.isAvailableAsync())) {
+        throw new Error('На устройстве нет системного меню передачи файлов.');
+      }
+      await Sharing.shareAsync(result.destinationFile.uri, {
+        mimeType: pendingExport.mimeType,
+        dialogTitle: 'Передать файл в облачное приложение',
+        UTI: pendingExport.kind === 'project' ? 'public.json' : 'com.microsoft.waveform-audio',
+      });
+      deleteTemporary(pendingExport.file);
+      setPendingExport(null);
+      reportExport(true, 'Файл передан в системное меню. Заверши сохранение в выбранном облачном приложении.');
+    } catch (error) {
+      setSaveError(error instanceof Error ? error.message : 'Не удалось передать файл в облако.');
+    } finally {
+      setSaving(false);
+    }
+  }, [copyToDocuments, deleteTemporary, pendingExport, reportExport, saveName, saving]);
+
+  useEffect(() => () => {
+    closeFile();
+    deleteTemporary(file.current);
+    deleteTemporary(pendingExport?.file ?? null);
+  }, [closeFile, deleteTemporary, pendingExport]);
+
   useEffect(() => {
     if (!focused && ready.current) run('window.StudioApp&&window.StudioApp.pause();');
   }, [focused, run]);
 
-  const onMessage = useCallback(
-    async (e: WebViewMessageEvent) => {
-      let m: Incoming;
-      try {
-        m = JSON.parse(e.nativeEvent.data) as Incoming;
-      } catch {
-        return;
-      }
-      try {
-        if (m.t === 'exp-start') {
-          closeFile();
-          const safe = String(m.name ?? 'music-master.wav').replace(/[^A-Za-z0-9._-]/g, '_');
-          const f = new File(Paths.cache, safe);
-          f.create({ overwrite: true });
-          file.current = f;
-          handle.current = f.open(FileMode.WriteOnly);
-          written.current = 0;
-          expected.current = m.size ?? 0;
-        } else if (m.t === 'exp-chunk' && handle.current && typeof m.b === 'string' && typeof m.i === 'number') {
-          const bytes = fromBase64(m.b);
-          await handle.current.writeBytes(bytes);
-          written.current += bytes.length;
-          run(`window.__ack&&window.__ack(${m.i});`);
-        } else if (m.t === 'exp-end' && file.current) {
-          closeFile();
-          const f = file.current;
-          if (expected.current && written.current !== expected.current) {
-            run(`window.__exportDone&&window.__exportDone(false,'Файл передался не полностью. Попробуй ещё раз.');`);
-            return;
-          }
-          if (!(await Sharing.isAvailableAsync())) {
-            run(`window.__exportDone&&window.__exportDone(false,'На этом устройстве нет меню «Поделиться».');`);
-            return;
-          }
-          await Sharing.shareAsync(f.uri, { mimeType: 'audio/wav', dialogTitle: 'Сохранить запись', UTI: 'com.microsoft.waveform-audio' });
-          run(`window.__exportDone&&window.__exportDone(true,'Файл передан в меню «Поделиться».');`);
-        }
-      } catch (err) {
+  const onMessage = useCallback(async (e: WebViewMessageEvent) => {
+    let m: Incoming;
+    try {
+      m = JSON.parse(e.nativeEvent.data) as Incoming;
+    } catch {
+      return;
+    }
+    try {
+      if (m.t === 'exp-start') {
         closeFile();
-        const msg = (err instanceof Error ? err.message : String(err)).replace(/[^\p{L}\p{N} .,:;()-]/gu, ' ').slice(0, 120);
-        run(`window.__exportDone&&window.__exportDone(false,'Не удалось сохранить файл: ${msg}');`);
+        const kind: 'track' | 'project' = m.kind === 'project' ? 'project' : 'track';
+        const mimeType = m.mime || (kind === 'project' ? 'application/vnd.music-master.project+json' : 'audio/wav');
+        const safe = safeFileName(String(m.name ?? (kind === 'project' ? 'music-master.mmproj' : 'music-master.wav')), 'music-master.wav');
+        const temporaryDirectory = new Directory(Paths.cache, 'MusicMasterAI', 'temporary-exports');
+        temporaryDirectory.create({ idempotent: true, intermediates: true });
+        const f = new File(temporaryDirectory, safe);
+        f.create({ overwrite: true, intermediates: true });
+        file.current = f;
+        handle.current = f.open(FileMode.WriteOnly);
+        written.current = 0;
+        expected.current = m.size ?? 0;
+        exportMeta.current = { mimeType, kind };
+      } else if (m.t === 'exp-chunk' && handle.current && typeof m.b === 'string' && typeof m.i === 'number') {
+        const bytes = fromBase64(m.b);
+        await handle.current.writeBytes(bytes);
+        written.current += bytes.length;
+        run('window.__ack&&window.__ack(' + m.i + ');');
+      } else if (m.t === 'exp-end' && file.current) {
+        closeFile();
+        const f = file.current;
+        file.current = null;
+        if (expected.current && written.current !== expected.current) {
+          deleteTemporary(f);
+          reportExport(false, 'Файл передался не полностью. Попробуй ещё раз.');
+          return;
+        }
+        const meta = exportMeta.current ?? { mimeType: 'audio/wav', kind: 'track' as const };
+        setPendingExport({ file: f, name: f.name, mimeType: meta.mimeType, kind: meta.kind });
+        setSaveName(f.name);
+        setSaveFolder(meta.kind === 'project' ? 'Projects' : 'Tracks');
+        setDestination('phone');
+        setSaveError('');
       }
-    },
-    [closeFile, run],
-  );
+    } catch (error) {
+      closeFile();
+      deleteTemporary(file.current);
+      file.current = null;
+      const message = error instanceof Error ? error.message : String(error);
+      reportExport(false, 'Не удалось подготовить файл к сохранению: ' + message.slice(0, 100));
+    }
+  }, [closeFile, deleteTemporary, reportExport, run]);
 
   if (dead) {
     return (
       <View style={{ flex: 1, padding: 20, gap: 12, justifyContent: 'center', backgroundColor: c.bg }}>
         <T v="h3">Страница студии остановилась</T>
         <T muted>Нажми кнопку, чтобы открыть её заново. Сохранённый проект восстановится.</T>
-        <Btn
-          label="Открыть заново"
-          onPress={() => {
-            ready.current = false;
-            setDead(false);
-            setEpoch((n) => n + 1);
-          }}
-        />
+        <Btn label="Открыть заново" onPress={() => {
+          ready.current = false;
+          setDead(false);
+          setEpoch((n) => n + 1);
+        }} />
       </View>
     );
   }
 
   return (
-    <WebViewWithRef
-      key={epoch}
-      ref={ref}
-      style={{ flex: 1, backgroundColor: c.bg }}
-      source={{ html: STUDIO_HTML, baseUrl: BASE_URL }}
-      originWhitelist={ALLOWED}
-      onShouldStartLoadWithRequest={allow}
-      onLoadEnd={() => {
-        ready.current = true;
-      }}
-      onMessage={onMessage}
-      onContentProcessDidTerminate={() => setDead(true)}
-      onRenderProcessGone={() => setDead(true)}
-      javaScriptEnabled
-      domStorageEnabled
-      mediaPlaybackRequiresUserAction={false}
-      mediaCapturePermissionGrantType="grant"
-      allowsInlineMediaPlayback
-      allowFileAccess={false}
-      allowFileAccessFromFileURLs={false}
-      allowUniversalAccessFromFileURLs={false}
-      mixedContentMode="never"
-      setSupportMultipleWindows={false}
-      javaScriptCanOpenWindowsAutomatically={false}
-      geolocationEnabled={false}
-      allowsLinkPreview={false}
-      setBuiltInZoomControls={false}
-      cacheEnabled={false}
-      bounces={false}
-      overScrollMode="never"
-      accessibilityLabel="Студия"
-    />
+    <>
+      <WebViewWithRef
+        key={epoch}
+        ref={ref}
+        style={{ flex: 1, backgroundColor: c.bg }}
+        source={{ html: STUDIO_HTML, baseUrl: BASE_URL }}
+        originWhitelist={ALLOWED}
+        onShouldStartLoadWithRequest={allow}
+        onLoadEnd={() => { ready.current = true; }}
+        onMessage={onMessage}
+        onContentProcessDidTerminate={() => setDead(true)}
+        onRenderProcessGone={() => setDead(true)}
+        javaScriptEnabled
+        domStorageEnabled
+        mediaPlaybackRequiresUserAction={false}
+        mediaCapturePermissionGrantType="grant"
+        allowsInlineMediaPlayback
+        allowFileAccess={false}
+        allowFileAccessFromFileURLs={false}
+        allowUniversalAccessFromFileURLs={false}
+        mixedContentMode="never"
+        setSupportMultipleWindows={false}
+        javaScriptCanOpenWindowsAutomatically={false}
+        geolocationEnabled={false}
+        allowsLinkPreview={false}
+        setBuiltInZoomControls={false}
+        cacheEnabled={false}
+        bounces={false}
+        overScrollMode="never"
+        accessibilityLabel="Студия"
+      />
+
+      <Modal visible={!!pendingExport} transparent animationType="slide" onRequestClose={cancelExport}>
+        <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.72)' }}>
+          <View style={{ backgroundColor: c.surface, borderTopLeftRadius: 18, borderTopRightRadius: 18, padding: 18, gap: 12, borderWidth: 1, borderColor: c.line }}>
+            <T v="eyebrow">{pendingExport?.kind === 'project' ? 'РЕЗЕРВНАЯ КОПИЯ ПРОЕКТА' : 'ЭКСПОРТ АУДИОДОРОЖКИ'}</T>
+            <T v="h3">{pendingExport?.kind === 'project' ? 'Сохранить проект' : 'Сохранить трек'}</T>
+            <T v="small" muted>{pendingExport?.name} · {pendingExport ? (pendingExport.file.size / (1024 * 1024)).toFixed(2) + ' МБ' : ''}</T>
+            <View style={{ flexDirection: 'row', gap: 8 }}>
+              <Pressable onPress={() => setDestination('phone')} accessibilityRole="button" accessibilityState={{ selected: destination === 'phone' }} style={{ flex: 1, padding: 10, borderWidth: 1, borderColor: destination === 'phone' ? c.accent : c.line, backgroundColor: destination === 'phone' ? c.band : 'transparent', borderRadius: 8 }}>
+                <T textAlign="center" weight="700">На телефоне</T>
+              </Pressable>
+              <Pressable onPress={() => setDestination('cloud')} accessibilityRole="button" accessibilityState={{ selected: destination === 'cloud' }} style={{ flex: 1, padding: 10, borderWidth: 1, borderColor: destination === 'cloud' ? c.accent : c.line, backgroundColor: destination === 'cloud' ? c.band : 'transparent', borderRadius: 8 }}>
+                <T textAlign="center" weight="700">В облако</T>
+              </Pressable>
+            </View>
+            <View style={{ gap: 5 }}>
+              <T v="small">Имя файла</T>
+              <TextInput value={saveName} onChangeText={setSaveName} autoCapitalize="none" autoCorrect={false} selectTextOnFocus style={{ borderWidth: 1, borderColor: c.line, color: c.fg, backgroundColor: c.bg, padding: 11, borderRadius: 8 }} />
+            </View>
+            <View style={{ gap: 5 }}>
+              <T v="small">Папка в Documents / Music Master AI</T>
+              <TextInput value={saveFolder} onChangeText={setSaveFolder} autoCapitalize="none" autoCorrect={false} placeholder="Tracks или Projects" placeholderTextColor={c.muted} style={{ borderWidth: 1, borderColor: c.line, color: c.fg, backgroundColor: c.bg, padding: 11, borderRadius: 8 }} />
+              <T v="small" muted>Можно указать вложенный путь, например Sessions/December. Существующий файл с тем же именем будет заменён только после выбора сохранения.</T>
+            </View>
+            <T v="small" muted>{destination === 'cloud' ? 'Откроется системное меню. Выбери Google Drive, OneDrive или другое облачное приложение и подтверди загрузку там.' : 'Файл будет сохранён в постоянную папку Documents приложения, а не во временный кэш.'}</T>
+            {saveError ? <T v="small" color={c.danger}>{saveError}</T> : null}
+            <View style={{ flexDirection: 'row', gap: 8 }}>
+              <Btn style={{ flex: 1 }} label="Отмена" disabled={saving} onPress={cancelExport} />
+              <Btn style={{ flex: 1 }} kind="ink" label={saving ? 'Сохраняю…' : destination === 'cloud' ? 'Передать в облако' : 'Сохранить на телефон'} disabled={saving || !saveName.trim()} onPress={destination === 'cloud' ? saveToCloud : saveOnPhone} />
+            </View>
+            <T v="small" muted>Проект и аудиозаписи хранятся отдельно от кэша и не удаляются функцией очистки временных файлов.</T>
+          </View>
+        </View>
+      </Modal>
+    </>
   );
 }
