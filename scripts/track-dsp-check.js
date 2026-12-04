@@ -1,0 +1,73 @@
+'use strict';
+const DSP = require('../src/track/dsp.js');
+let failures = 0;
+function check(name, condition, detail) {
+  console.log((condition ? 'OK   ' : 'FAIL ') + name + (detail ? ' — ' + detail : ''));
+  if (!condition) failures++;
+}
+function maxDifference(a, b) {
+  if (a.length !== b.length) return Infinity;
+  let max = 0;
+  for (let i = 0; i < a.length; i++) {
+    const d = Math.abs(a[i] - b[i]);
+    if (d > max) max = d;
+  }
+  return max;
+}
+
+const mono = new Float32Array(4096);
+mono[128] = 0.75;
+check('single-channel Float32 input is reused without a second full-size copy',
+  DSP.toMono([mono]) === mono);
+
+const left = Float32Array.from([1, 0.5, -0.5]);
+const right = Float32Array.from([-1, 0.5, 0.5]);
+const stereoMono = DSP.toMono([left, right]);
+check('stereo downmix still averages channels correctly',
+  stereoMono.length === 3 &&
+  stereoMono[0] === 0 &&
+  stereoMono[1] === 0.5 &&
+  stereoMono[2] === 0);
+
+check('HPSS uses bounded one-minute cores with sufficient overlap',
+  DSP.HPSS_CHUNK_SECONDS === 60 &&
+  DSP.HPSS_GUARD_FRAMES === 64 &&
+  DSP.HPSS_GUARD_FRAMES * DSP.HOP >= 16 * DSP.HOP);
+
+const durationSeconds = 61;
+const input = new Float32Array(durationSeconds * DSP.FS);
+for (let beat = 0; beat < durationSeconds * 2; beat++) {
+  const start = beat * (DSP.FS / 2);
+  for (let n = 0; n < 320 && start + n < input.length; n++) {
+    input[start + n] += (0.8 * Math.exp(-n / 70) * Math.sin((2 * Math.PI * 95 * n) / DSP.FS));
+  }
+  for (let n = 0; n < 1000 && start + 5000 + n < input.length; n++) {
+    input[start + 5000 + n] += 0.04 * Math.sin((2 * Math.PI * 1700 * n) / DSP.FS);
+  }
+}
+const options = { harmHalf: 16, percHalf: 8 };
+const reference = DSP.hpss(input, options);
+const progress = [];
+const chunked = DSP.hpssChunked(input, {
+  harmHalf: 16,
+  percHalf: 8,
+  report: value => progress.push(value),
+});
+const difference = maxDifference(reference.perc, chunked.perc);
+check('chunked HPSS preserves the percussion signal across segment boundaries',
+  Number.isFinite(difference) && difference < 1e-5,
+  'max |Δ|=' + difference.toExponential(2));
+check('chunked HPSS keeps the full signal length',
+  chunked.perc.length === input.length);
+check('chunked HPSS reports monotonic progress from 0 to 1',
+  progress.length > 2 &&
+  progress[0] >= 0 &&
+  progress[progress.length - 1] === 1 &&
+  progress.every((v, i) => i === 0 || v >= progress[i - 1]));
+
+if (failures) {
+  console.error('Track DSP checks failed: ' + failures);
+  process.exitCode = 1;
+} else {
+  console.log('All track DSP checks passed.');
+}

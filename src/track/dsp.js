@@ -22,6 +22,8 @@
   /* ───────── подготовка сигнала ───────── */
 
   function toMono(channels) {
+    // The analysis worker already receives mono Float32 PCM; don't duplicate the whole recording.
+    if (channels.length === 1 && channels[0] instanceof Float32Array) return channels[0];
     var n = channels[0].length;
     var out = new Float32Array(n);
     var c = channels.length;
@@ -278,6 +280,54 @@
     return { perc: perc, flux: flux, fps: FS / HOP };
   }
 
+  // HPSS holds a magnitude spectrogram of roughly (frames × 513) Float32 values.
+  // Limit that working set by processing 60-second cores with 1.024-second context on both sides.
+  var HPSS_CHUNK_SECONDS = 60;
+  var HPSS_GUARD_FRAMES = 64;
+
+  function hpssChunked(x, opts) {
+    opts = opts || {};
+    var report = opts.report || function () {};
+    var coreSamples = Math.floor((HPSS_CHUNK_SECONDS * FS) / HOP) * HOP;
+    if (x.length <= coreSamples) return hpss(x, opts);
+
+    var guardSamples = HPSS_GUARD_FRAMES * HOP;
+    var parts = Math.ceil(x.length / coreSamples);
+    var perc = new Float32Array(x.length);
+    var frameCount = Math.ceil(x.length / HOP) + 1;
+    var flux = new Float32Array(frameCount);
+
+    for (var partIndex = 0; partIndex < parts; partIndex++) {
+      var coreStart = partIndex * coreSamples;
+      var coreEnd = Math.min(x.length, coreStart + coreSamples);
+      // coreStart/coreSamples and guardSamples are HOP-aligned, preserving the FFT frame phase.
+      var chunkStart = Math.max(0, coreStart - guardSamples);
+      var chunkEnd = Math.min(x.length, coreEnd + guardSamples);
+      var local = hpss(x.subarray(chunkStart, chunkEnd), {
+        harmHalf: opts.harmHalf,
+        percHalf: opts.percHalf,
+        report: function (p) {
+          report((partIndex + p) / parts);
+        },
+      });
+
+      var sourceOffset = coreStart - chunkStart;
+      perc.set(local.perc.subarray(sourceOffset, sourceOffset + coreEnd - coreStart), coreStart);
+
+      // Keep the historical flux result shape for callers; tempo currently derives novelty from perc.
+      var globalFrameStart = coreStart / HOP;
+      var globalFrameEnd = Math.min(frameCount, Math.ceil(coreEnd / HOP) + 1);
+      var localFrameStart = chunkStart / HOP;
+      for (var frame = globalFrameStart; frame < globalFrameEnd; frame++) {
+        var localFrame = frame - localFrameStart;
+        if (localFrame >= 0 && localFrame < local.flux.length) flux[frame] = local.flux[localFrame];
+      }
+      local = null;
+    }
+
+    return { perc: perc, flux: flux, fps: FS / HOP };
+  }
+
   /* ───────── огибающие для рисования ───────── */
 
   /** Уровень (RMS) по блокам HOP: полный звук и ударные */
@@ -498,8 +548,10 @@
   function analyze(channels, sampleRate, report) {
     report = report || function () {};
     var mono = toMono(channels);
+    channels = null;
     var x = resample(mono, sampleRate, FS);
-    var h = hpss(x, {
+    mono = null;
+    var h = hpssChunked(x, {
       harmHalf: 16,
       percHalf: 8,
       report: function (p) {
@@ -521,6 +573,9 @@
     resample: resample,
     makeFFT: makeFFT,
     hpss: hpss,
+    hpssChunked: hpssChunked,
+    HPSS_CHUNK_SECONDS: HPSS_CHUNK_SECONDS,
+    HPSS_GUARD_FRAMES: HPSS_GUARD_FRAMES,
     envelopes: envelopes,
     findTempo: findTempo,
     setNovPower: function (v) {
