@@ -388,6 +388,20 @@
     return a[i] * (1 - f) + a[i + 1] * f;
   }
 
+  // Fine novelty is already smoothed over neighbouring 4 ms frames.
+  // Sampling the correlation sum every other frame halves its cost without coarsening lag positions.
+  var ACF_SAMPLE_STRIDE = 2;
+
+  function autocorrelationAtStride(signal, lag, stride) {
+    var sum = 0;
+    var count = 0;
+    for (var t = 0; t + lag < signal.length; t += stride) {
+      sum += signal[t] * signal[t + lag];
+      count++;
+    }
+    return count ? sum / count : 0;
+  }
+
   /**
    * Темп и положение сетки по ударным perc (частота FS). x — весь звук моно (для сильной доли). flux/fps оставлены для совместимости.
    * Возвращает { bpm, offset, conf, downbeat } или null, если трек слишком короткий.
@@ -414,9 +428,7 @@
     var top = 4 * Lmax + 2;
     var acf = new Float64Array(top + 2);
     for (var L = Lmin - 1; L <= top && L < NF - 2; L++) {
-      var s = 0;
-      for (var t = 0; t + L < NF; t++) s += sm[t] * sm[t + L];
-      acf[L] = s / (NF - L);
+      acf[L] = autocorrelationAtStride(sm, L, ACF_SAMPLE_STRIDE);
     }
     // усиленная автокорреляция: доля подтверждается ударом через 2 и 4 доли
     var enh = new Float64Array(Lmax + 2);
@@ -578,6 +590,8 @@
     HPSS_GUARD_FRAMES: HPSS_GUARD_FRAMES,
     envelopes: envelopes,
     findTempo: findTempo,
+    autocorrelationAtStride: autocorrelationAtStride,
+    ACF_SAMPLE_STRIDE: ACF_SAMPLE_STRIDE,
     setNovPower: function (v) {
       NOV_POWER = v;
     },

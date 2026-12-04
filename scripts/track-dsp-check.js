@@ -65,6 +65,35 @@ check('chunked HPSS reports monotonic progress from 0 to 1',
   progress[progress.length - 1] === 1 &&
   progress.every((v, i) => i === 0 || v >= progress[i - 1]));
 
+// Synthetic 123.4 BPM kick/snare-like train verifies the speed-up keeps tempo accurate.
+function makeClickTrain(seconds, bpm) {
+  const samples = new Float32Array(Math.floor(seconds * DSP.FS));
+  const period = DSP.FS * 60 / bpm;
+  for (let beat = 0; beat * period < samples.length; beat++) {
+    const start = Math.round(beat * period);
+    for (let n = 0; n < 1800 && start + n < samples.length; n++) {
+      const t = n / DSP.FS;
+      samples[start + n] +=
+        0.8 * Math.exp(-t / 0.018) * Math.sin(2 * Math.PI * 72 * t) +
+        0.16 * Math.exp(-t / 0.006) * Math.sin(2 * Math.PI * 2100 * t);
+    }
+  }
+  return samples;
+}
+check('tempo autocorrelation uses every other already-smoothed novelty frame',
+  DSP.ACF_SAMPLE_STRIDE === 2);
+const tempoSignal = makeClickTrain(45, 123.4);
+const tempoStarted = Date.now();
+const tempoResult = DSP.findTempo(new Float32Array(0), DSP.FS / DSP.HOP, tempoSignal, null);
+const tempoMs = Date.now() - tempoStarted;
+check('tempo detection stays within 1 BPM on a 123.4 BPM synthetic track',
+  !!tempoResult && Math.abs(tempoResult.bpm - 123.4) <= 1,
+  tempoResult ? 'detected ' + tempoResult.bpm.toFixed(2) + ' BPM' : 'no tempo detected');
+check('tempo detection returns a finite beat offset',
+  !!tempoResult && Number.isFinite(tempoResult.offset) &&
+  tempoResult.offset >= 0 && tempoResult.offset < 60 / tempoResult.bpm,
+  tempoResult ? 'time ' + tempoMs + ' ms' : '');
+
 if (failures) {
   console.error('Track DSP checks failed: ' + failures);
   process.exitCode = 1;
