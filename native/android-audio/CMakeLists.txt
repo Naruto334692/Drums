@@ -22,4 +22,4 @@ target_include_directories(${CMAKE_PROJECT_NAME} PUBLIC
 )
 
 target_compile_features(${CMAKE_PROJECT_NAME} PRIVATE cxx_std_17)
-target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE oboe::oboe)
+target_link_libraries(${CMAKE_PROJECT_NAME} oboe::oboe)
