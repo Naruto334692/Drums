@@ -12,6 +12,7 @@ A platform-independent C++17 audio-rendering core. It is built and tested separa
 - No allocation in render functions; the final mixer/limiter owns headroom management.
 - A deterministic Karplus–Strong plucked-string model with fixed delay-line storage.
 - A fixed-capacity 16-voice plucked-string bank with deterministic oldest-voice stealing.
+- Pitch-compensated Karplus–Strong feedback calibrated to an approximately 2-second -60 dB decay across the supported pitch range.
 - Automatic voice retirement after the complete delay line remains below the silence threshold.
 - A sample-frame realtime engine with a bounded 64-command SPSC queue.
 - Exact block-boundary scheduling; commands submitted during a callback are deferred to the next callback.

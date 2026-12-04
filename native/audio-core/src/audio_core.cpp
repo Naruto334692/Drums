@@ -13,6 +13,8 @@ constexpr float kMinSampleRate = 8000.0F;
 constexpr float kMaxSampleRate = 192000.0F;
 constexpr float kMaxGain = 2.0F;
 constexpr float kVoiceSilenceThreshold = 1.0e-5F;
+constexpr double kDefaultStringDecaySeconds = 2.0;
+constexpr double kDecayTargetAmplitude = 0.001;
 
 bool validPluckedStringParameters(
     float frequencyHz,
@@ -179,7 +181,14 @@ bool startPluckedString(
   voice.quietFrames = 0;
   voice.gain = gain;
   voice.pan = pan;
-  voice.damping = 0.96F;
+  // Keep the -60 dB decay time approximately constant across pitches.
+  // The integer delay changes the actual loop frequency slightly, so calibrate
+  // feedback against the effective (sampleRate / delayLength) pitch.
+  const double effectiveFrequency =
+      static_cast<double>(sampleRate) / static_cast<double>(requestedDelay);
+  voice.damping = static_cast<float>(std::pow(
+      kDecayTargetAmplitude,
+      1.0 / (kDefaultStringDecaySeconds * effectiveFrequency)));
   std::uint32_t randomState = seed == 0 ? 1U : seed;
   for (std::uint32_t i = 0; i < voice.delayLength; ++i) {
     randomState = randomState * 1664525U + 1013904223U;

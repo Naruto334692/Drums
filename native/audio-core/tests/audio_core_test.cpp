@@ -133,6 +133,21 @@ int main() {
     const bool startedB = startPluckedString(voiceB, 110.0F, sampleRate, 0.7F, -1.0F, 42U);
     check("starts valid Karplus-Strong string", startedA && startedB);
     check("string pitch maps to sample delay", voiceA.delayLength == 436U);
+    const double effectiveFrequency =
+        static_cast<double>(sampleRate) / static_cast<double>(voiceA.delayLength);
+    const double decayTime =
+        std::log(0.001) / (effectiveFrequency * std::log(voiceA.damping));
+    PluckedStringVoice highVoice{};
+    const bool highStarted =
+        startPluckedString(highVoice, 440.0F, sampleRate, 0.7F, 0.0F, 42U);
+    const double highEffectiveFrequency =
+        static_cast<double>(sampleRate) / static_cast<double>(highVoice.delayLength);
+    const double highDecayTime =
+        std::log(0.001) / (highEffectiveFrequency * std::log(highVoice.damping));
+    check("calibrates low-note string decay to two seconds", std::abs(decayTime - 2.0) < 0.02);
+    check("compensates feedback for higher pitches",
+          highStarted && highVoice.damping > voiceA.damping &&
+          std::abs(highDecayTime - 2.0) < 0.02);
     const std::uint32_t previousDelayLength = voiceB.delayLength;
     check("invalid retrigger preserves current voice",
           !startPluckedString(voiceB, 5.0F, sampleRate, 0.5F, 0.0F, 1U) &&
