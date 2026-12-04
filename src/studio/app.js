@@ -495,15 +495,32 @@
 
   function persistVoiceInput() { idbPut('voice-input', voiceInput); }
   function renderVoiceInput() {
+    var captureLocked = !!(S && S.rec);
     if ($('micGain')) $('micGain').value = String(voiceInput.gainDb);
     if ($('micGainValue')) $('micGainValue').textContent = (voiceInput.gainDb > 0 ? '+' : '') + voiceInput.gainDb + ' dB';
     if ($('micMonitor')) {
       $('micMonitor').setAttribute('aria-pressed', String(voiceInput.monitor));
       $('micMonitor').textContent = voiceInput.monitor ? 'Мониторинг включён' : 'Мониторинг выключен';
     }
-    if ($('micNoise')) $('micNoise').checked = voiceInput.noiseSuppression;
-    if ($('micEcho')) $('micEcho').checked = voiceInput.echoCancellation;
-    if ($('micAgc')) $('micAgc').checked = voiceInput.autoGainControl;
+    if ($('micNoise')) {
+      $('micNoise').checked = voiceInput.noiseSuppression;
+      $('micNoise').disabled = captureLocked;
+    }
+    if ($('micEcho')) {
+      $('micEcho').checked = voiceInput.echoCancellation;
+      $('micEcho').disabled = captureLocked;
+    }
+    if ($('micAgc')) {
+      $('micAgc').checked = voiceInput.autoGainControl;
+      $('micAgc').disabled = captureLocked;
+    }
+    if ($('micDevice')) $('micDevice').disabled = captureLocked;
+    if ($('micRefresh')) $('micRefresh').disabled = captureLocked;
+    if ($('micConfigStatus')) {
+      $('micConfigStatus').textContent = captureLocked
+        ? 'ИСТОЧНИК И СИСТЕМНЫЕ ФИЛЬТРЫ ЗАФИКСИРОВАНЫ ДО ОКОНЧАНИЯ ДУБЛЯ'
+        : 'Источник и системные фильтры применяются при следующем дубле.';
+    }
   }
   async function refreshMicDevices(showStatus) {
     var select = $('micDevice');
@@ -529,6 +546,11 @@
     }
   }
   function setVoiceInputValue(name, value) {
+    if (S.rec && name !== 'gainDb' && name !== 'monitor') {
+      status('Источник и системные фильтры можно менять после остановки записи.', true);
+      renderVoiceInput();
+      return;
+    }
     voiceInput[name] = value;
     persistVoiceInput();
     renderVoiceInput();
@@ -636,6 +658,7 @@
     }
     r.src = src; r.sink = sink;
     S.rec = r;
+    renderVoiceInput();
     // отсчёт и подложка
     var T0 = ctx.currentTime + 0.2;
     var count = S.countIn ? 4 * beatSec() : 0;
@@ -694,6 +717,7 @@
     var r = S.rec;
     if (!r) return;
     S.rec = null;
+    renderVoiceInput();
     stopSrc();
     S.playing = false;
     if (r.countSrc) { try { r.countSrc.stop(); } catch (e) { /* уже остановлен */ } }
