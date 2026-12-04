@@ -199,8 +199,9 @@ export function StudioView() {
   useEffect(() => () => {
     closeFile();
     deleteTemporary(file.current);
-    deleteTemporary(pendingExport?.file ?? null);
-  }, [closeFile, deleteTemporary, pendingExport]);
+    // A prepared export remains in the temporary-export cache when the user
+    // leaves Studio; the cache review screen will ask before deleting it.
+  }, [closeFile, deleteTemporary]);
 
   useEffect(() => {
     if (!focused && ready.current) run('window.StudioApp&&window.StudioApp.pause();');
@@ -310,13 +311,13 @@ export function StudioView() {
           <View style={{ backgroundColor: c.surface, borderTopLeftRadius: 18, borderTopRightRadius: 18, padding: 18, gap: 12, borderWidth: 1, borderColor: c.line }}>
             <T v="eyebrow">{pendingExport?.kind === 'project' ? 'РЕЗЕРВНАЯ КОПИЯ ПРОЕКТА' : 'ЭКСПОРТ АУДИОДОРОЖКИ'}</T>
             <T v="h3">{pendingExport?.kind === 'project' ? 'Сохранить проект' : 'Сохранить трек'}</T>
-            <T v="small" muted>{pendingExport?.name} · {pendingExport ? (pendingExport.file.size / (1024 * 1024)).toFixed(2) + ' МБ' : ''}</T>
+            <T v="small" muted>{pendingExport?.name} · {pendingExport ? ((pendingExport.file.size ?? 0) / (1024 * 1024)).toFixed(2) + ' МБ' : ''}</T>
             <View style={{ flexDirection: 'row', gap: 8 }}>
               <Pressable onPress={() => setDestination('phone')} accessibilityRole="button" accessibilityState={{ selected: destination === 'phone' }} style={{ flex: 1, padding: 10, borderWidth: 1, borderColor: destination === 'phone' ? c.accent : c.line, backgroundColor: destination === 'phone' ? c.band : 'transparent', borderRadius: 8 }}>
-                <T textAlign="center" weight="700">На телефоне</T>
+                <T style={{ textAlign: 'center', fontWeight: '700' }}>На телефоне</T>
               </Pressable>
               <Pressable onPress={() => setDestination('cloud')} accessibilityRole="button" accessibilityState={{ selected: destination === 'cloud' }} style={{ flex: 1, padding: 10, borderWidth: 1, borderColor: destination === 'cloud' ? c.accent : c.line, backgroundColor: destination === 'cloud' ? c.band : 'transparent', borderRadius: 8 }}>
-                <T textAlign="center" weight="700">В облако</T>
+                <T style={{ textAlign: 'center', fontWeight: '700' }}>В облако</T>
               </Pressable>
             </View>
             <View style={{ gap: 5 }}>
@@ -329,7 +330,7 @@ export function StudioView() {
               <T v="small" muted>Можно указать вложенный путь, например Sessions/December. Существующий файл с тем же именем будет заменён только после выбора сохранения.</T>
             </View>
             <T v="small" muted>{destination === 'cloud' ? 'Откроется системное меню. Выбери Google Drive, OneDrive или другое облачное приложение и подтверди загрузку там.' : 'Файл будет сохранён в постоянную папку Documents приложения, а не во временный кэш.'}</T>
-            {saveError ? <T v="small" color={c.danger}>{saveError}</T> : null}
+            {saveError ? <T v="small" style={{ color: c.danger }}>{saveError}</T> : null}
             <View style={{ flexDirection: 'row', gap: 8 }}>
               <Btn style={{ flex: 1 }} label="Отмена" disabled={saving} onPress={cancelExport} />
               <Btn style={{ flex: 1 }} kind="ink" label={saving ? 'Сохраняю…' : destination === 'cloud' ? 'Передать в облако' : 'Сохранить на телефон'} disabled={saving || !saveName.trim()} onPress={destination === 'cloud' ? saveToCloud : saveOnPhone} />
