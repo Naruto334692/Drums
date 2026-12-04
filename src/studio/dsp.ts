@@ -19,11 +19,21 @@ export interface TrackFxSettings {
   delayTimeMs: number;
   delayFeedback: number;
   reverb: number;
+  /** 5-полосный параметрический EQ: 80 Гц, 250 Гц, 1 кГц, 4 кГц, 12 кГц */
+  eq5b1: number;
+  eq5b2: number;
+  eq5b3: number;
+  eq5b4: number;
+  eq5b5: number;
+  /** Шумовой гейт: порог в дБ, −80 = выкл */
+  gateThreshold: number;
 }
 
 export const DEFAULT_TRACK_FX: Readonly<TrackFxSettings> = Object.freeze({
   low: 0, mid: 0, high: 0, comp: 0,
   delayMix: 0, delayTimeMs: 260, delayFeedback: 30, reverb: 0,
+  eq5b1: 0, eq5b2: 0, eq5b3: 0, eq5b4: 0, eq5b5: 0,
+  gateThreshold: -80,
 });
 
 /** Нормализует пользовательские/загруженные настройки, не пропуская NaN и значения вне диапазона. */
@@ -42,6 +52,12 @@ export function normalizeTrackFx(input?: Partial<TrackFxSettings> | null): Track
     delayTimeMs: value('delayTimeMs', 40, 700),
     delayFeedback: value('delayFeedback', 0, 80),
     reverb: value('reverb', 0, 100),
+    eq5b1: value('eq5b1', -15, 15),
+    eq5b2: value('eq5b2', -15, 15),
+    eq5b3: value('eq5b3', -15, 15),
+    eq5b4: value('eq5b4', -15, 15),
+    eq5b5: value('eq5b5', -15, 15),
+    gateThreshold: value('gateThreshold', -80, -10),
   };
 }
 
