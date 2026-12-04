@@ -8,6 +8,7 @@ import type { WebViewProps } from 'react-native-webview/lib/WebView';
 import type { ShouldStartLoadRequest, WebViewMessageEvent } from 'react-native-webview/lib/WebViewTypes';
 import { Btn, T } from '../components/ui';
 import { useTheme } from '../lib/theme';
+import { pickNativeAudioFile } from '../lib/nativeAudioImport';
 import { STUDIO_HTML } from './studioHtml';
 
 interface WebViewHandle {
@@ -262,7 +263,9 @@ export function StudioView() {
       return;
     }
     try {
-      if (m.t === 'imp-pick') {
+      if (m.t === 'aud-pick') {
+        await pickNativeAudioFile((message) => ref.current?.injectJavaScript('window.__nativeAudioReceive&&window.__nativeAudioReceive(' + JSON.stringify(message) + ');true;'));
+      } else if (m.t === 'imp-pick') {
         await pickProjectFile();
       } else if (m.t === 'exp-start') {
         closeFile();

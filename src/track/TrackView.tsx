@@ -1,6 +1,8 @@
 import { useIsFocused } from 'expo-router';
 import { useCallback, useEffect, useRef, useState, type ComponentType, type Ref } from 'react';
 import { View } from 'react-native';
+import { pickNativeAudioFile } from '../lib/nativeAudioImport';
+import type { WebViewMessageEvent } from 'react-native-webview/lib/WebViewTypes';
 import { WebView } from 'react-native-webview';
 import type { WebViewProps } from 'react-native-webview/lib/WebView';
 import type { ShouldStartLoadRequest } from 'react-native-webview/lib/WebViewTypes';
@@ -17,6 +19,7 @@ import { TRACK_HTML } from './trackHtml';
 /** Типы пакета не описывают ref, хотя у компонента он есть (injectJavaScript и другие команды) */
 interface WebViewHandle {
   injectJavaScript: (code: string) => void;
+  postMessage: (data: string) => void;
 }
 const WebViewWithRef = WebView as unknown as ComponentType<WebViewProps & { ref?: Ref<WebViewHandle> }>;
 
@@ -38,6 +41,12 @@ export function TrackView() {
 
   const run = useCallback((code: string) => {
     ref.current?.injectJavaScript(`try{${code}}catch(e){}true;`);
+  }, []);
+
+  const onMessage = useCallback(async (event: WebViewMessageEvent) => {
+    let message: { t?: string };
+    try { message = JSON.parse(event.nativeEvent.data) as { t?: string }; } catch { return; }
+    if (message.t === 'aud-pick') await pickNativeAudioFile((audioMessage) => ref.current?.injectJavaScript('window.__nativeAudioReceive&&window.__nativeAudioReceive(' + JSON.stringify(audioMessage) + ');true;'));
   }, []);
 
   // Уходим с вкладки: ставим на паузу, иначе метроном продолжит щёлкать за экраном, пока WebView «спит»
@@ -73,6 +82,7 @@ export function TrackView() {
       source={{ html: TRACK_HTML, baseUrl: BASE_URL }}
       originWhitelist={ALLOWED}
       onShouldStartLoadWithRequest={allow}
+      onMessage={onMessage}
       onLoadEnd={() => {
         ready.current = true;
       }}
