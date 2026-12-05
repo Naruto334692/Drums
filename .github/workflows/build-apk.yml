@@ -81,6 +81,9 @@ jobs:
       - name: Проверить асинхронную запись и запуск учебного WAV
         run: npx esbuild scripts/audio-storage-contract-check.ts --bundle --platform=node --format=cjs --outfile=/tmp/audio-storage-contract-check.js && node /tmp/audio-storage-contract-check.js
 
+      - name: Проверить диагностику WebView учебных материалов
+        run: npx esbuild scripts/web-media-diagnostics-check.ts --bundle --platform=node --format=cjs --outfile=/tmp/web-media-diagnostics-check.js && node /tmp/web-media-diagnostics-check.js
+
       - name: Проверить кэш аудиорендера
         run: npx esbuild scripts/audio-performance-check.ts --bundle --platform=node --format=cjs --outfile=/tmp/audio-performance-check.js && node /tmp/audio-performance-check.js
 

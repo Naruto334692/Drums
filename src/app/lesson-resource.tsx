@@ -1,5 +1,10 @@
 import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
+import {
+  describeLessonMediaDiagnostic,
+  LESSON_MEDIA_DIAGNOSTICS_SCRIPT,
+  parseLessonMediaDiagnostic,
+} from '../lib/webMediaDiagnostics';
 import { ActivityIndicator, Alert, Linking, Pressable, View } from 'react-native';
 import { WebView } from 'react-native-webview';
 import { Btn, T } from '../components/ui';
@@ -25,6 +30,7 @@ export default function LessonResourceScreen() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
+  const [mediaStatus, setMediaStatus] = useState('');
 
   const openExternal = async () => {
     if (!url) return;
@@ -48,13 +54,14 @@ export default function LessonResourceScreen() {
       <T v="small" muted>{source}</T>
       <View style={{ flexDirection: 'row', gap: 8 }}>
         <Btn small label="Открыть в браузере" onPress={openExternal} />
-        {error ? <Btn small label="Повторить" onPress={() => { setError(''); setLoading(true); setAttempt((n) => n + 1); }} /> : null}
+        {error ? <Btn small label="Повторить" onPress={() => { setError(''); setMediaStatus(''); setLoading(true); setAttempt((n) => n + 1); }} /> : null}
       </View>
       {loading && !error ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
         <ActivityIndicator color={c.accent} />
         <T v="small" muted>Загружаю учебный материал…</T>
       </View> : null}
       {error ? <T v="small" style={{ color: c.danger }}>{error}</T> : null}
+      {mediaStatus ? <T v="small" muted>{mediaStatus}</T> : null}
     </View>
     <WebView
       key={attempt}
@@ -64,8 +71,19 @@ export default function LessonResourceScreen() {
       domStorageEnabled
       allowsInlineMediaPlayback
       mediaPlaybackRequiresUserAction={false}
+      injectedJavaScript={LESSON_MEDIA_DIAGNOSTICS_SCRIPT}
+      onMessage={(event) => {
+        const diagnostic = parseLessonMediaDiagnostic(event.nativeEvent.data);
+        if (diagnostic) setMediaStatus(describeLessonMediaDiagnostic(diagnostic));
+      }}
+      onRenderProcessGone={(event) => {
+        setLoading(false);
+        setError(event.nativeEvent.didCrash
+          ? 'Встроенный браузер аварийно завершился. Перезагрузи материал или открой его во внешнем браузере.'
+          : 'Android завершил процесс встроенного браузера. Перезагрузи материал.');
+      }}
       setSupportMultipleWindows={false}
-      onLoadStart={() => { setLoading(true); setError(''); }}
+      onLoadStart={() => { setLoading(true); setError(''); setMediaStatus(''); }}
       onLoadEnd={() => setLoading(false)}
       onError={(event) => {
         setLoading(false);
