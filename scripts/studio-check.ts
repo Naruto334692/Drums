@@ -215,8 +215,17 @@ async function main() {
     ok('Сдвиг начала', sh.L[4] === 0 && sh.L[5] === 1);
     const neg = mixdown([{ L: ramp, R: null, gain: 1, pan: -1, offset: -3 / RATE, play: 10 }], 30);
     ok('Отрицательный сдвиг обрезает начало', neg.L[0] === 4);
+    const negativeLoop = mixdown([{ L: ramp, R: null, gain: 1, pan: -1, offset: -3 / RATE, play: 10 }], 8);
+    ok('Отрицательный сдвиг с повтором сохраняет фазу источника',
+      negativeLoop.L[0] === 4 && negativeLoop.L[6] === 10 && negativeLoop.L[7] === 0);
     const st = mixdown([{ L: one, R: new Float32Array(100).fill(0.5), gain: 1, pan: 0.5, offset: 0, play: 100 }], 100);
     ok('Стерео-дорожка: баланс', near(st.L[0], 0.5, 1e-6) && near(st.R[0], 0.5, 1e-6));
+    const staticPan = mixdown([{ L: one, R: new Float32Array(100).fill(0.5), gain: 0.8, pan: 0.3, offset: 0, play: 100 }], 100);
+    const constantAutomation = mixdown([{ L: one, R: new Float32Array(100).fill(0.5), gain: 0.8, pan: 0.3, offset: 0, play: 100,
+      gainAutomation: [{ time: 0, value: 20 * Math.log10(0.8) }],
+      panAutomation: [{ time: 0, value: 0.3 }] }], 100);
+    ok('Оптимизированный статический микс совпадает с постоянной автоматизацией',
+      near(staticPan.L[50], constantAutomation.L[50], 1e-6) && near(staticPan.R[50], constantAutomation.R[50], 1e-6));
     const monoRight = mixdown([{ L: one, R: null, gain: 1, pan: 1, offset: 0, play: 100 }], 100);
     ok('Пан вправо: моно полностью уходит в правый канал', Math.abs(monoRight.L[50]) < 1e-6 && near(monoRight.R[50], 1, 1e-6));
     const stereoLeft = mixdown([{ L: one, R: new Float32Array(100).fill(0.5), gain: 1, pan: -1, offset: 0, play: 100 }], 100);
