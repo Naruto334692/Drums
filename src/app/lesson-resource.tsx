@@ -1,9 +1,8 @@
 import { useFocusEffect, useLocalSearchParams } from 'expo-router';
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useState } from 'react';
 import {
   describeLessonMediaDiagnostic,
   LESSON_MEDIA_DIAGNOSTICS_SCRIPT,
-  LESSON_MEDIA_PAUSE_SCRIPT,
   parseLessonMediaDiagnostic,
 } from '../lib/webMediaDiagnostics';
 import { ActivityIndicator, Alert, Linking, Pressable, View } from 'react-native';
@@ -33,18 +32,20 @@ export default function LessonResourceScreen() {
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
   const [mediaStatus, setMediaStatus] = useState('');
-  const webViewRef = useRef<WebView | null>(null);
+  const [webViewFocused, setWebViewFocused] = useState(true);
 
   // Web lessons use a shared audio session. Stop their in-page media when leaving the screen.
   useFocusEffect(
     useCallback(() => {
       let focused = true;
+      setWebViewFocused(true);
       void ensureAudioMode('mixWithOthers').catch(() => {
         if (focused) setMediaStatus('Не удалось настроить аудиосессию. Попробуй перезагрузить материал.');
       });
       return () => {
         focused = false;
-        webViewRef.current?.injectJavaScript(LESSON_MEDIA_PAUSE_SCRIPT);
+        // Unmount the native WebView so HTML5 media and iframe audio stop together.
+        setWebViewFocused(false);
       };
     }, []),
   );
@@ -80,8 +81,7 @@ export default function LessonResourceScreen() {
       {error ? <T v="small" style={{ color: c.danger }}>{error}</T> : null}
       {mediaStatus ? <T v="small" muted>{mediaStatus}</T> : null}
     </View>
-    <WebView
-      ref={webViewRef}
+    {webViewFocused ? <WebView
       key={attempt}
       source={{ uri: url }}
       style={{ flex: 1, backgroundColor: c.bg }}
@@ -114,6 +114,6 @@ export default function LessonResourceScreen() {
         }
       }}
       allowsBackForwardNavigationGestures
-    />
+    /> : <View style={{ flex: 1 }} />}
   </View>;
 }

@@ -131,17 +131,3 @@ export const LESSON_MEDIA_DIAGNOSTICS_SCRIPT = [
   '})();',
   'true;',
 ].join('\n');
-
-
-/** Pause in-page media when the lesson screen loses navigation focus. */
-export const LESSON_MEDIA_PAUSE_SCRIPT = [
-  '(function () {',
-  '  try {',
-  "    Array.prototype.forEach.call(document.querySelectorAll('audio,video'), function (element) {",
-  '      try { element.pause(); } catch (_) {}',
-  '    });',
-  '  } catch (_) {}',
-  '  return true;',
-  '})();',
-  'true;',
-].join('\n');
