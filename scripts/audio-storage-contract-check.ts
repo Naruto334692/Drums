@@ -40,7 +40,7 @@ check('Both lesson players stop when navigation focus is lost',
   (player.match(/useFocusEffect\(/g) ?? []).length === 1 &&
   (piecePlayer.match(/useFocusEffect\(/g) ?? []).length === 1 &&
   (player.match(/return \(\) => stop\(\);/g) ?? []).length === 1 &&
-  (piecePlayer.match(/return \(\) => stop\(\);/g) ?? []).length === 1));
+  (piecePlayer.match(/return \(\) => stop\(\);/g) ?? []).length === 1);
 check('Manually created Expo Audio players are released on teardown',
   player.includes('pl.release()') && piecePlayer.includes('pl.release()'));
 check('Player errors are surfaced in both lesson screens',
