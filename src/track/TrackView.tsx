@@ -34,6 +34,8 @@ function allow(r: ShouldStartLoadRequest): boolean {
 export function TrackView() {
   const c = useTheme();
   const focused = useIsFocused();
+  const focusedRef = useRef(focused);
+  focusedRef.current = focused;
   const ref = useRef<WebViewHandle>(null);
   const [dead, setDead] = useState(false);
   const [epoch, setEpoch] = useState(0);
@@ -85,6 +87,8 @@ export function TrackView() {
       onMessage={onMessage}
       onLoadEnd={() => {
         ready.current = true;
+        // If navigation blurred before WebView finished loading, pause as soon as it becomes ready.
+        if (!focusedRef.current) run('window.TrackApp&&window.TrackApp.pause();');
       }}
       onContentProcessDidTerminate={() => setDead(true)}
       onRenderProcessGone={() => setDead(true)}
