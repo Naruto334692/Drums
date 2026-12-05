@@ -9,6 +9,8 @@ export function StudioView() {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const ref = useRef<any>(null);
   const focused = useIsFocused();
+  const focusedRef = useRef(focused);
+  focusedRef.current = focused;
   useEffect(() => {
     if (focused) return;
     try {
@@ -22,6 +24,12 @@ export function StudioView() {
     ref,
     title: 'Студия',
     srcDoc: STUDIO_HTML,
+    onLoad: () => {
+      // An iframe may finish loading after the user has left the studio tab.
+      if (!focusedRef.current) {
+        try { ref.current?.contentWindow?.StudioApp?.pause?.(); } catch { /* страница ещё не готова */ }
+      }
+    },
     allow: 'autoplay; microphone',
     style: { border: 0, width: '100%', height: '100%', display: 'block', backgroundColor: c.bg, flex: 1 },
   });

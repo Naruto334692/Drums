@@ -60,6 +60,9 @@ jobs:
       - name: Проверить импорт пользовательских аудиофайлов
         run: npx esbuild scripts/native-audio-import-check.ts --bundle --platform=node --format=cjs --outfile=/tmp/native-audio-import-check.js && node /tmp/native-audio-import-check.js
 
+      - name: Проверить остановку студии при смене вкладки и поздней загрузке
+        run: npx esbuild scripts/studio-view-lifecycle-check.ts --bundle --platform=node --format=cjs --outfile=/tmp/studio-view-lifecycle-check.js && node /tmp/studio-view-lifecycle-check.js
+
       - name: Проверить остановку трека при смене вкладки и поздней загрузке
         run: npx esbuild scripts/track-view-lifecycle-check.ts --bundle --platform=node --format=cjs --outfile=/tmp/track-view-lifecycle-check.js && node /tmp/track-view-lifecycle-check.js
 

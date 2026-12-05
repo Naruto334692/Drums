@@ -88,6 +88,8 @@ function safeFolderSegments(value: string): string[] {
 export function StudioView() {
   const c = useTheme();
   const focused = useIsFocused();
+  const focusedRef = useRef(focused);
+  focusedRef.current = focused;
   const ref = useRef<WebViewHandle>(null);
   const [dead, setDead] = useState(false);
   const [epoch, setEpoch] = useState(0);
@@ -334,7 +336,11 @@ export function StudioView() {
         source={{ html: STUDIO_HTML, baseUrl: BASE_URL }}
         originWhitelist={ALLOWED}
         onShouldStartLoadWithRequest={allow}
-        onLoadEnd={() => { ready.current = true; }}
+        onLoadEnd={() => {
+          ready.current = true;
+          // If the tab blurred before WebView finished loading, stop playback/recording now.
+          if (!focusedRef.current) run('window.StudioApp&&window.StudioApp.pause();');
+        }}
         onMessage={onMessage}
         onContentProcessDidTerminate={() => setDead(true)}
         onRenderProcessGone={() => setDead(true)}
