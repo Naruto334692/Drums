@@ -217,6 +217,17 @@ async function main() {
     ok('Отрицательный сдвиг обрезает начало', neg.L[0] === 4);
     const st = mixdown([{ L: one, R: new Float32Array(100).fill(0.5), gain: 1, pan: 0.5, offset: 0, play: 100 }], 100);
     ok('Стерео-дорожка: баланс', near(st.L[0], 0.5, 1e-6) && near(st.R[0], 0.5, 1e-6));
+    const monoRight = mixdown([{ L: one, R: null, gain: 1, pan: 1, offset: 0, play: 100 }], 100);
+    ok('Пан вправо: моно полностью уходит в правый канал', Math.abs(monoRight.L[50]) < 1e-6 && near(monoRight.R[50], 1, 1e-6));
+    const stereoLeft = mixdown([{ L: one, R: new Float32Array(100).fill(0.5), gain: 1, pan: -1, offset: 0, play: 100 }], 100);
+    ok('Стерео-пан влево: правый канал приглушается без утечки', near(stereoLeft.L[50], 1, 1e-6) && Math.abs(stereoLeft.R[50]) < 1e-6);
+    const summed = mixdown([
+      { L: one, R: null, gain: 0.7, pan: -1, offset: 0, play: 100 },
+      { L: one, R: null, gain: 0.7, pan: -1, offset: 0, play: 100 },
+    ], 100);
+    ok('Одновременные дорожки суммируются до защиты мастер-пика', near(summed.L[50], 1.4, 1e-6));
+    const sumCut = guardPeaks(summed.L, summed.R);
+    ok('Защита общей суммы удерживает пик ниже цифрового максимума', samplePeak([summed.L, summed.R]) <= 0.980001 && sumCut > 3);
     const hot = { L: new Float32Array(10).fill(2), R: new Float32Array(10).fill(1) };
     const red = guardPeaks(hot.L, hot.R);
     ok('Защита от перегруза опускает уровень', near(samplePeak([hot.L, hot.R]), 0.98, 1e-6) && near(red, 6.2, 0.1), red.toFixed(2));
