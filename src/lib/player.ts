@@ -195,7 +195,7 @@ export function usePatternPlayer(pattern: Pattern, bpm: number, metronome: boole
           stop();
           return;
         }
-        if (status.isPlaying) {
+        if (status.playing) {
           playbackWasActive = true;
         } else if (playbackWasActive && playingRef.current) {
           // OS audio focus interruption (call, assistant, headset route change): do not resume unexpectedly.

@@ -44,7 +44,7 @@ check('Both lesson players stop when navigation focus is lost',
 check('Both lesson players detect OS audio interruptions after playback has started',
   (player.match(/let playbackWasActive = false/g) ?? []).length === 1 &&
   (piecePlayer.match(/let playbackWasActive = false/g) ?? []).length === 1 &&
-  player.includes('status.isPlaying') && piecePlayer.includes('status.isPlaying') &&
+  player.includes('status.playing') && piecePlayer.includes('status.playing') &&
   player.includes('Воспроизведение прервано системой') &&
   piecePlayer.includes('Воспроизведение прервано системой'));
 check('Manually created Expo Audio players are released on teardown',
