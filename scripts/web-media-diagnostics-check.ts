@@ -64,7 +64,8 @@ check('injected script sends structured media diagnostics',
   LESSON_MEDIA_DIAGNOSTICS_SCRIPT.includes('sourceOrigin'));
 check('pause script stops both audio and video elements on screen blur',
   LESSON_MEDIA_PAUSE_SCRIPT.includes("querySelectorAll('audio,video')") &&
-  LESSON_MEDIA_PAUSE_SCRIPT.includes('element.pause()'));
+  LESSON_MEDIA_PAUSE_SCRIPT.includes('element.pause()') &&
+  !LESSON_MEDIA_PAUSE_SCRIPT.includes('\\n'));
 check('WebView lesson screen switches to shared audio mode on focus',
   lessonResourceSource.includes("ensureAudioMode('mixWithOthers')") &&
   lessonResourceSource.includes('useFocusEffect('));

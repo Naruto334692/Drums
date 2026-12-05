@@ -144,4 +144,4 @@ export const LESSON_MEDIA_PAUSE_SCRIPT = [
   '  return true;',
   '})();',
   'true;',
-].join('\\n');
+].join('\n');
