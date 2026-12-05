@@ -6,23 +6,24 @@ import { AppState, Platform } from 'react-native';
 import type { Pattern } from '../data/types';
 import { renderLoopCached } from './synth';
 
-let audioModePromise: Promise<void> | null = null;
+type AudioInterruptionMode = 'doNotMix' | 'mixWithOthers';
+let audioModeRequest: { mode: AudioInterruptionMode; promise: Promise<void> } | null = null;
 
-/** Запрашиваем аудиофокус и ждём завершения настройки сессии до запуска WAV. */
-export function ensureAudioMode(): Promise<void> {
-  if (!audioModePromise) {
-    // Держим общий Promise только пока настройка выполняется: после остановки/прерывания
-    // следующая попытка воспроизведения должна заново запросить аудиосессию у ОС.
-    const request = setAudioModeAsync({
-      playsInSilentMode: true,
-      shouldPlayInBackground: false,
-      interruptionMode: 'doNotMix',
-    });
-    audioModePromise = request.finally(() => {
-      audioModePromise = null;
-    });
-  }
-  return audioModePromise;
+/** Запрашиваем нужный режим аудиосессии и объединяем только одинаковые запросы, пока они выполняются. */
+export function ensureAudioMode(mode: AudioInterruptionMode = 'doNotMix'): Promise<void> {
+  if (audioModeRequest?.mode === mode) return audioModeRequest.promise;
+
+  const request = setAudioModeAsync({
+    playsInSilentMode: true,
+    shouldPlayInBackground: false,
+    interruptionMode: mode,
+  });
+  let trackedPromise: Promise<void>;
+  trackedPromise = request.finally(() => {
+    if (audioModeRequest?.promise === trackedPromise) audioModeRequest = null;
+  });
+  audioModeRequest = { mode, promise: trackedPromise };
+  return trackedPromise;
 }
 
 /**

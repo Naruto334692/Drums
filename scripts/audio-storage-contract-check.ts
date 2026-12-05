@@ -16,8 +16,8 @@ check('Written WAV size is checked before playback', /file\.size !== wav\.byteLe
 check('Both drum and melodic lessons await WAV persistence',
   (player.match(/await persist\(rendered\.wav\)/g) ?? []).length === 1 &&
   (piecePlayer.match(/await persist\(rendered\.wav\)/g) ?? []).length === 1);
-check('Audio focus is explicitly acquired for lessons', /interruptionMode:\s*'doNotMix'/.test(player));
-check('Audio mode request is shared only while in flight and reset after success or failure', /audioModePromise = request\.finally\(\(\) => \{\s*audioModePromise = null;\s*\}\)/.test(player));
+check('Instrument lessons request exclusive audio focus while playing', /interruptionMode:\s*mode/.test(player) && /ensureAudioMode\(mode: AudioInterruptionMode = 'doNotMix'\)/.test(player));
+check('Audio mode requests are shared only when their modes match and remain in flight', /audioModeRequest\?\.mode === mode/.test(player) && /audioModeRequest\?\.promise === trackedPromise/.test(player));
 check('Both lesson players wait until Expo Audio reports the WAV source loaded',
   player.includes('await waitForAudioPlayerReady(player, 10000, readinessController.signal)') &&
   piecePlayer.includes('await waitForAudioPlayerReady(player, 10000, readinessController.signal)'));

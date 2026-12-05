@@ -1,8 +1,12 @@
+import fs from 'node:fs';
 import {
   describeLessonMediaDiagnostic,
   LESSON_MEDIA_DIAGNOSTICS_SCRIPT,
+  LESSON_MEDIA_PAUSE_SCRIPT,
   parseLessonMediaDiagnostic,
 } from '../src/lib/webMediaDiagnostics';
+
+const lessonResourceSource = fs.readFileSync('src/app/lesson-resource.tsx', 'utf8');
 
 let failures = 0;
 function check(name: string, value: boolean): void {
@@ -58,6 +62,15 @@ check('injected script listens for media events in capture phase',
 check('injected script sends structured media diagnostics',
   LESSON_MEDIA_DIAGNOSTICS_SCRIPT.includes('window.ReactNativeWebView.postMessage') &&
   LESSON_MEDIA_DIAGNOSTICS_SCRIPT.includes('sourceOrigin'));
+check('pause script stops both audio and video elements on screen blur',
+  LESSON_MEDIA_PAUSE_SCRIPT.includes("querySelectorAll('audio,video')") &&
+  LESSON_MEDIA_PAUSE_SCRIPT.includes('element.pause()'));
+check('WebView lesson screen switches to shared audio mode on focus',
+  lessonResourceSource.includes("ensureAudioMode('mixWithOthers')") &&
+  lessonResourceSource.includes('useFocusEffect('));
+check('WebView lesson screen pauses page media when navigation focus is lost',
+  lessonResourceSource.includes('webViewRef.current?.injectJavaScript(LESSON_MEDIA_PAUSE_SCRIPT)') &&
+  lessonResourceSource.includes('ref={webViewRef}'));
 
 console.log(failures === 0
   ? 'All lesson WebView media diagnostics checks passed.'
