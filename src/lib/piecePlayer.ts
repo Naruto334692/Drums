@@ -3,6 +3,7 @@
  * (music/audio.ts); подсветка ноты берётся из позиции воспроизведения, а не из таймера, поэтому не уезжает от звука.
  */
 import { createAudioPlayer, type AudioPlayer } from 'expo-audio';
+import { useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import { onsetIndexAt, renderPieceCached, type Rendered, type Timbre } from '../music/audio';
@@ -183,6 +184,13 @@ export function usePiecePlayer(id: string, score: Score, bpm: number, metronome:
     if (playingRef.current) stop();
     else void start();
   }, [start, stop]);
+
+  // Stop lesson audio when navigating away, even if the screen remains mounted.
+  useFocusEffect(
+    useCallback(() => {
+      return () => stop();
+    }, [stop]),
+  );
 
   // Другое упражнение: остановить предыдущее
   useEffect(() => {

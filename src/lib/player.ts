@@ -1,5 +1,6 @@
 import { createAudioPlayer, setAudioModeAsync, type AudioPlayer } from 'expo-audio';
 import { Directory, File, Paths } from 'expo-file-system';
+import { useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, Platform } from 'react-native';
 import type { Pattern } from '../data/types';
@@ -220,6 +221,13 @@ export function usePatternPlayer(pattern: Pattern, bpm: number, metronome: boole
     if (playingRef.current) stop();
     else void start();
   }, [start, stop]);
+
+  // Stop lesson audio when navigating away, even if the screen remains mounted.
+  useFocusEffect(
+    useCallback(() => {
+      return () => stop();
+    }, [stop]),
+  );
 
   // Другой ритм: остановить предыдущий
   useEffect(() => {
