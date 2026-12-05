@@ -41,6 +41,12 @@ check('Both lesson players stop when navigation focus is lost',
   (piecePlayer.match(/useFocusEffect\(/g) ?? []).length === 1 &&
   (player.match(/return \(\) => stop\(\);/g) ?? []).length === 1 &&
   (piecePlayer.match(/return \(\) => stop\(\);/g) ?? []).length === 1);
+check('Both lesson players detect OS audio interruptions after playback has started',
+  (player.match(/let playbackWasActive = false/g) ?? []).length === 1 &&
+  (piecePlayer.match(/let playbackWasActive = false/g) ?? []).length === 1 &&
+  player.includes('status.isPlaying') && piecePlayer.includes('status.isPlaying') &&
+  player.includes('Воспроизведение прервано системой') &&
+  piecePlayer.includes('Воспроизведение прервано системой'));
 check('Manually created Expo Audio players are released on teardown',
   player.includes('pl.release()') && piecePlayer.includes('pl.release()'));
 check('Player errors are surfaced in both lesson screens',

@@ -187,9 +187,19 @@ export function usePatternPlayer(pattern: Pattern, bpm: number, metronome: boole
       const player = createAudioPlayer({ uri: stored.uri });
       player.loop = true;
       playerRef.current = player;
+      let playbackWasActive = false;
       player.addListener('playbackStatusUpdate', (status) => {
-        if (status.error && playerRef.current === player) {
+        if (playerRef.current !== player) return;
+        if (status.error) {
           setError(`Ошибка аудиоплеера: ${status.error}`);
+          stop();
+          return;
+        }
+        if (status.isPlaying) {
+          playbackWasActive = true;
+        } else if (playbackWasActive && playingRef.current) {
+          // OS audio focus interruption (call, assistant, headset route change): do not resume unexpectedly.
+          setError('Воспроизведение прервано системой. Нажми «Пуск», чтобы продолжить.');
           stop();
         }
       });
