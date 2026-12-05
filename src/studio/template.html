@@ -17,105 +17,104 @@
 html { -webkit-text-size-adjust: 100%; }
 body {
   margin: 0; background: var(--bg); color: var(--fg);
-  font: 15px/1.42 Inter, "Segoe UI", Roboto, system-ui, sans-serif;
-  --mono: 'JetBrains Mono', var(--mono);
+  font: 14px/1.4 Inter, "Segoe UI", Roboto, system-ui, sans-serif;
+  --mono: 'JetBrains Mono', ui-monospace, Menlo, Consolas, monospace;
   background-image: repeating-linear-gradient(0deg, rgba(252,238,10,.03) 0 1px, transparent 1px 4px);
-  padding-block: 10px calc(20px + env(safe-area-inset-bottom, 0px));
-  padding-left: max(16px, env(safe-area-inset-left, 0px));
-  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 8px calc(16px + env(safe-area-inset-bottom, 0px));
+  padding-left: max(12px, env(safe-area-inset-left, 0px));
+  padding-right: max(12px, env(safe-area-inset-right, 0px));
 }
-main { max-width: 960px; margin: 0 auto; display: flex; flex-direction: column; gap: 10px; }
-h1 { font-size: clamp(26px, 5vw, 32px); line-height: 1.05; margin: 0; text-wrap: balance; text-transform: uppercase; letter-spacing: .04em; color: var(--ink); }
-h2 { font: 750 13px Inter, "Segoe UI", sans-serif; letter-spacing: .1em; text-transform: uppercase; margin: 0; color: var(--ink); }
+main { max-width: 960px; margin: 0 auto; display: flex; flex-direction: column; gap: 7px; }
+h1 { font-size: clamp(20px, 4vw, 26px); line-height: 1.05; margin: 0; text-wrap: balance; text-transform: uppercase; letter-spacing: .04em; color: var(--ink); }
+h2 { font: 750 11px Inter, "Segoe UI", sans-serif; letter-spacing: .12em; text-transform: uppercase; margin: 0; color: var(--ink); }
 h2::before { content: "// "; color: var(--muted); }
 p { margin: 0; }
-.eyebrow { font: 600 12px var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
+.eyebrow { font: 600 11px var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
 .muted { color: var(--muted); }
-.small { font-size: 14px; }
-.card { background: linear-gradient(145deg, #12120d, var(--surface)); border: 1px solid var(--line); border-left: 3px solid var(--ink); border-radius: 12px; padding: 11px; display: flex; flex-direction: column; gap: 9px; min-width: 0; box-shadow: 0 5px 18px rgba(0,0,0,.16); }
-.row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.small { font-size: 13px; }
+.card { background: linear-gradient(145deg, #12120d, var(--surface)); border: 1px solid var(--line); border-left: 3px solid var(--ink); border-radius: 8px; padding: 9px; display: flex; flex-direction: column; gap: 7px; min-width: 0; box-shadow: 0 4px 14px rgba(0,0,0,.14); }
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .row > * { min-width: 0; }
 .grow { flex: 1 1 0; }
 button {
-  font: 650 13px Inter, "Segoe UI", sans-serif; letter-spacing: .025em; text-transform: none;
+  font: 650 12px Inter, "Segoe UI", sans-serif; letter-spacing: .02em; text-transform: none;
   color: var(--fg); background: #17160e; border: 1px solid #49451b;
-  border-radius: 9px; min-height: 40px; padding: 0 12px; cursor: pointer; touch-action: manipulation; transition: background .15s, border-color .15s, transform .15s;
+  border-radius: 7px; min-height: 34px; padding: 0 10px; cursor: pointer; touch-action: manipulation; transition: background .12s, border-color .12s, transform .1s;
 }
 button:active { opacity: .85; transform: scale(.98); }
 button:disabled { opacity: .4; cursor: default; }
-button.primary { background: var(--ink); color: var(--onink); border-color: var(--ink); clip-path: polygon(0 0, 100% 0, 100% calc(100% - 9px), calc(100% - 9px) 100%, 0 100%); }
+button.primary { background: var(--ink); color: var(--onink); border-color: var(--ink); clip-path: polygon(0 0, 100% 0, 100% calc(100% - 7px), calc(100% - 7px) 100%, 0 100%); }
 button.rec { border-color: var(--err); color: var(--err); }
 button.rec[aria-pressed="true"] { background: var(--err); color: #12000a; }
-button.sm { min-height: 34px; padding: 0 9px; font-size: 12px; }
+button.sm { min-height: 28px; padding: 0 7px; font-size: 11px; }
 button[aria-pressed="true"] { background: var(--ink); color: var(--onink); border-color: var(--ink); }
 button.rec[aria-pressed="true"] { background: var(--err); border-color: var(--err); color: #12000a; }
 button.danger { color: var(--err); border-color: #5a2230; }
 button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 input[type="number"], select, input[type="text"] {
-  font: 600 15px var(--mono); min-height: 38px; border-radius: 8px; border: 1px solid var(--line);
-  background: var(--bg); color: var(--fg); padding: 0 8px; min-width: 0;
+  font: 600 13px var(--mono); min-height: 32px; border-radius: 6px; border: 1px solid var(--line);
+  background: var(--bg); color: var(--fg); padding: 0 7px; min-width: 0;
 }
-input[type="range"] { width: 100%; accent-color: var(--ink); min-height: 28px; margin: 0; }
-label { font-size: 13px; color: var(--muted); }
-.time { font: 700 22px var(--mono); font-variant-numeric: tabular-nums; color: var(--ink); }
-.time small { font-size: 14px; color: var(--muted); font-weight: 600; }
-#status { font-size: 14px; min-height: 20px; }
+input[type="range"] { width: 100%; accent-color: var(--ink); min-height: 22px; margin: 0; }
+label { font-size: 12px; color: var(--muted); }
+.time { font: 700 20px var(--mono); font-variant-numeric: tabular-nums; color: var(--ink); }
+.time small { font-size: 13px; color: var(--muted); font-weight: 600; }
+#status { font-size: 13px; min-height: 18px; }
 #status.err { color: var(--err); font-weight: 600; }
-.hint { font-size: 13px; color: var(--muted); }
-.seg { display: flex; gap: 6px; flex-wrap: wrap; }
+.hint { font-size: 12px; color: var(--muted); }
+.seg { display: flex; gap: 5px; flex-wrap: wrap; }
 .seg > button { flex: 1 1 auto; }
-.chips { display: flex; flex-wrap: wrap; gap: 6px; }
-.chips button { min-height: 38px; padding: 0 10px; font-size: 13px; }
-.level { height: 8px; background: var(--band); overflow: hidden; }
+.chips { display: flex; flex-wrap: wrap; gap: 5px; }
+.chips button { min-height: 32px; padding: 0 9px; font-size: 12px; }
+.level { height: 7px; background: var(--band); overflow: hidden; }
 .level > i { display: block; height: 100%; width: 0; background: var(--ink); transition: width .06s linear; }
 .level.hot > i { background: var(--err); }
-.stereo-meter { display:grid; gap:7px; padding:9px; border:1px solid var(--line); border-radius:8px; background:#0b0b08; }
-.meter-row { display:grid; grid-template-columns:18px minmax(0,1fr) 76px; gap:8px; align-items:center; font:700 12px var(--mono); }
-.meter-row .level { height:10px; border-radius:2px; }
+.stereo-meter { display:grid; gap:5px; padding:7px; border:1px solid var(--line); border-radius:7px; background:#0b0b08; }
+.meter-row { display:grid; grid-template-columns:16px minmax(0,1fr) 70px; gap:6px; align-items:center; font:700 11px var(--mono); }
+.meter-row .level { height:9px; border-radius:2px; }
 .meter-row output { text-align:right; color:var(--fg); font-variant-numeric:tabular-nums; }
 #recbar { border-color: var(--err); border-left-color: var(--err); }
 #recbar h2 { color: var(--err); }
-#count { font: 800 54px/1 var(--mono); text-align: center; color: var(--err); }
-.track { border: 1px solid var(--line); border-left: 3px solid var(--tc, var(--ink)); border-radius: 9px; background: #0b0b08; padding: 8px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+#count { font: 800 48px/1 var(--mono); text-align: center; color: var(--err); }
+.track { border: 1px solid var(--line); border-left: 3px solid var(--tc, var(--ink)); border-radius: 7px; background: #0b0b08; padding: 7px; display: flex; flex-direction: column; gap: 5px; min-width: 0; }
 .track.off { opacity: .55; }
-.track .head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.track .name { font-weight: 700; flex: 1 1 120px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.track .kind { font: 600 11px var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--tc, var(--ink)); }
-.lane { position: relative; height: 44px; background: var(--band); border: 1px solid var(--line); overflow: hidden; cursor: pointer; touch-action: pan-y; }
+.track .head { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+.track .name { font-weight: 700; font-size: 13px; flex: 1 1 100px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.track .kind { font: 600 10px var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--tc, var(--ink)); }
+.lane { position: relative; height: 36px; background: var(--band); border: 1px solid var(--line); overflow: hidden; cursor: pointer; touch-action: pan-y; }
 .lane canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .lane .ph { position: absolute; top: 0; bottom: 0; left: 0; width: 2px; background: var(--fg); pointer-events: none; will-change: transform; }
-.automation-curve-wrap { width:100%; height:76px; border:1px solid var(--line); border-radius:7px; overflow:hidden; background:linear-gradient(180deg,rgba(252,238,10,.045),transparent); }
-.automation-curve { display:block; width:100%; height:76px; touch-action:none; cursor:crosshair; }
-.fx-presets { display: grid; gap: 8px; padding: 8px 0 2px; }
-.fx-presets input { flex: 1 1 150px; width: 100%; min-height: 36px; }
-.fx-presets select { flex: 1 1 150px; min-height: 36px; max-width: 100%; }
-.ctl { display: grid; grid-template-columns: 64px 1fr 74px; gap: 8px; align-items: center; font-size: 13px; }
-.ctl output { font: 600 13px var(--mono); text-align: right; color: var(--fg); font-variant-numeric: tabular-nums; }
-.grid16 { display: grid; grid-template-columns: repeat(8, 1fr); gap: 4px; }
-.grid16 button { min-height: 40px; padding: 0; font-size: 12px; }
+.automation-curve-wrap { width:100%; height:60px; border:1px solid var(--line); border-radius:5px; overflow:hidden; background:linear-gradient(180deg,rgba(252,238,10,.045),transparent); }
+.automation-curve { display:block; width:100%; height:60px; touch-action:none; cursor:crosshair; }
+.fx-presets { display: grid; gap: 6px; padding: 5px 0 2px; }
+.fx-presets input { flex: 1 1 140px; width: 100%; min-height: 30px; }
+.fx-presets select { flex: 1 1 140px; min-height: 30px; max-width: 100%; }
+.ctl { display: grid; grid-template-columns: 58px 1fr 68px; gap: 6px; align-items: center; font-size: 12px; }
+.ctl output { font: 600 12px var(--mono); text-align: right; color: var(--fg); font-variant-numeric: tabular-nums; }
+.grid16 { display: grid; grid-template-columns: repeat(8, 1fr); gap: 3px; }
+.grid16 button { min-height: 34px; padding: 0; font-size: 11px; }
 .grid16 button:nth-child(4n+1) { border-color: var(--muted); }
-.panel { border: 1px dashed var(--line); border-radius: 9px; padding: 9px; display: flex; flex-direction: column; gap: 10px; background: var(--bg); }
-table { width: 100%; border-collapse: collapse; font: 600 14px var(--mono); font-variant-numeric: tabular-nums; }
-th, td { padding: 6px 8px; text-align: right; border-bottom: 1px solid var(--line); }
+.panel { border: 1px dashed var(--line); border-radius: 7px; padding: 8px; display: flex; flex-direction: column; gap: 7px; background: var(--bg); }
+table { width: 100%; border-collapse: collapse; font: 600 13px var(--mono); font-variant-numeric: tabular-nums; }
+th, td { padding: 5px 7px; text-align: right; border-bottom: 1px solid var(--line); }
 th:first-child, td:first-child { text-align: left; color: var(--muted); font-weight: 600; }
-th { color: var(--muted); font-size: 12px; letter-spacing: .1em; text-transform: uppercase; }
+th { color: var(--muted); font-size: 11px; letter-spacing: .1em; text-transform: uppercase; }
 td.good { color: var(--ok); }
-.note { border-left: 3px solid var(--err); padding: 6px 10px; background: var(--band); font-size: 14px; }
-.sliders { display: grid; gap: 6px; }
-.historybar { display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
-.historybar button { flex:1 1 54px; min-width:54px; }
-@media (min-width: 760px) { .track { padding: 9px 11px; } .lane { height: 52px; } .card { padding: 13px; } }
-.pill { display: inline-block; padding: 2px 8px; border: 1px solid var(--err); color: var(--err); font: 700 11px var(--mono); letter-spacing: .1em; text-transform: uppercase; }
+.note { border-left: 3px solid var(--err); padding: 5px 9px; background: var(--band); font-size: 13px; }
+.sliders { display: grid; gap: 5px; }
+.historybar { display:flex; flex-wrap:wrap; gap:5px; align-items:center; }
+.historybar button { flex:1 1 44px; min-width:44px; }
+@media (min-width: 760px) { .track { padding: 8px 10px; } .lane { height: 44px; } .card { padding: 11px; } }
+.pill { display: inline-block; padding: 1px 7px; border: 1px solid var(--err); color: var(--err); font: 700 10px var(--mono); letter-spacing: .1em; text-transform: uppercase; }
 .pill.ok { border-color: var(--ok); color: var(--ok); }
 [hidden] { display: none !important; }
 </style>
 </head>
 <body>
 <main>
-  <header style="display:flex;flex-direction:column;gap:6px">
-    <p class="eyebrow">Музыка</p>
+  <header style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap">
     <h1>Студия</h1>
-    <p class="muted small">Записывай голос, добавляй дорожки (инструменты из каталога, барабаны, готовые звуки, свой файл), собирай микс и делай мастеринг. Всё считается на телефоне, ничего не отправляется.</p>
+    <p class="eyebrow muted">Музыка Мастер</p>
   </header>
 
   <section id="restore" class="card" hidden aria-label="Прошлый проект">
@@ -125,8 +124,14 @@ td.good { color: var(--ok); }
   </section>
 
   <section class="card" aria-label="Управление">
-    <div class="row" style="justify-content:space-between;align-items:baseline">
+    <div class="row" style="justify-content:space-between;align-items:center;gap:8px">
       <div class="time"><span id="pos">0:00.0</span> <small>/ <span id="dur">0:04</span></small></div>
+      <div class="row" style="gap:4px;flex-wrap:nowrap">
+        <label for="bpm" class="muted" style="font-size:11px">BPM</label>
+        <button id="bpmDown" class="sm" type="button" aria-label="Темп меньше">−</button>
+        <input id="bpm" type="number" min="40" max="240" value="100" inputmode="numeric" style="width:58px;min-height:28px;font-size:12px">
+        <button id="bpmUp" class="sm" type="button" aria-label="Темп больше">+</button>
+      </div>
       <span id="warn" class="pill" hidden></span>
     </div>
     <input id="seek" type="range" min="0" max="1000" value="0" aria-label="Положение в проекте">
@@ -135,28 +140,19 @@ td.good { color: var(--ok); }
       <button id="play" class="primary grow" type="button">▶ Играть</button>
       <button id="rec" class="rec grow" type="button" aria-pressed="false">● Запись</button>
     </div>
-    <div class="row">
-      <label for="bpm">Темп</label>
-      <button id="bpmDown" class="sm" type="button" aria-label="Темп меньше">−</button>
-      <input id="bpm" type="number" min="40" max="240" value="100" inputmode="numeric" style="width:72px">
-      <button id="bpmUp" class="sm" type="button" aria-label="Темп больше">+</button>
-      <span class="muted small">BPM</span>
+    <div class="row" style="gap:4px">
+      <div class="historybar grow" role="group" aria-label="История действий" style="gap:4px">
+        <button id="undo1" class="sm" type="button" disabled title="Отменить одно действие">↶ 1</button>
+        <button id="undo2" class="sm" type="button" disabled title="Отменить два действия">↶ 2</button>
+        <button id="undo3" class="sm" type="button" disabled title="Отменить три действия">↶ 3</button>
+        <button id="redo1" class="sm" type="button" disabled title="Повторить одно действие">↷ 1</button>
+        <button id="redo2" class="sm" type="button" disabled title="Повторить два действия">↷ 2</button>
+        <button id="redo3" class="sm" type="button" disabled title="Повторить три действия">↷ 3</button>
+      </div>
+      <button id="metro" class="sm" type="button" aria-pressed="true" title="Метроном">♩</button>
+      <button id="countin" class="sm" type="button" aria-pressed="true" title="Отсчёт 4 доли">1234</button>
+      <input id="lat" type="number" min="0" max="500" value="0" inputmode="numeric" style="width:58px;min-height:28px;font-size:12px" title="Задержка микрофона, мс">
     </div>
-    <div class="historybar" role="group" aria-label="История действий">
-      <button id="undo1" class="sm" type="button" disabled title="Отменить одно действие">↶ 1</button>
-      <button id="undo2" class="sm" type="button" disabled title="Отменить два действия">↶ 2</button>
-      <button id="undo3" class="sm" type="button" disabled title="Отменить три действия">↶ 3</button>
-      <button id="redo1" class="sm" type="button" disabled title="Повторить одно действие">↷ 1</button>
-      <button id="redo2" class="sm" type="button" disabled title="Повторить два действия">↷ 2</button>
-      <button id="redo3" class="sm" type="button" disabled title="Повторить три действия">↷ 3</button>
-    </div>
-    <div class="row">
-      <button id="metro" class="sm" type="button" aria-pressed="true">Метроном</button>
-      <button id="countin" class="sm" type="button" aria-pressed="true">Отсчёт 4 доли</button>
-      <label for="lat">Задержка, мс</label>
-      <input id="lat" type="number" min="0" max="500" value="0" inputmode="numeric" style="width:76px">
-    </div>
-    <p class="hint">Для записи надень наушники: иначе микрофон запишет и музыку из динамика. Если запись звучит позже остальных дорожек, увеличь «Задержку», если раньше, уменьши.</p>
     <p id="status" role="status" aria-live="polite"></p>
   </section>
   <section class="card" id="voiceInput" aria-label="Профессиональная запись голоса">
@@ -183,7 +179,6 @@ td.good { color: var(--ok); }
     <p id="micConfigStatus" class="hint">Источник и системные фильтры применяются при следующем дубле.</p>
     <div class="level" id="micInputMeter" aria-label="Уровень микрофона"><i></i></div>
     <div class="row" style="justify-content:space-between"><span id="micStatus" class="hint">Разреши микрофон, затем обнови список устройств.</span><output id="micInputValue">−∞ dBFS</output></div>
-    <p class="hint">Для наиболее чистого исходника оставь системные улучшения выключенными. Источник, шумоподавление, эхоподавление и автоусиление меняются между дублями; входное усиление и мониторинг регулируются во время записи. Выставь пики так, чтобы они не доходили до 0 dBFS. Исходная запись сохраняется на устройстве.</p>
   </section>
 
   <section id="recbar" class="card" hidden aria-label="Идёт запись">
@@ -197,7 +192,7 @@ td.good { color: var(--ok); }
   <section class="card" aria-label="Дорожки">
     <h2>Дорожки</h2>
     <p id="empty" class="muted small">Дорожек пока нет. Нажми «Запись» или добавь инструмент, барабаны, звук или файл ниже.</p>
-    <div id="tracks" style="display:flex;flex-direction:column;gap:10px"></div>
+    <div id="tracks" style="display:flex;flex-direction:column;gap:7px"></div>
   </section>
 
   <section class="card" aria-label="Добавить дорожку">
@@ -214,7 +209,7 @@ td.good { color: var(--ok); }
 
   <section class="card" aria-label="Мастеринг">
     <h2>Мастеринг</h2>
-    <p class="muted small">Подгоняет громкость под выбранный стандарт, выравнивает тембр и не даёт звуку «зашкаливать». Нажми «Обработать», сравни «Микс» и «Мастер» и сохрани файл.</p>
+    <p class="muted small">Подгоняет громкость под стандарт, выравнивает тембр, убирает перегруз.</p>
     <div class="chips" id="presets" role="group" aria-label="Готовые настройки"></div>
     <p id="presetHint" class="hint"></p>
     <div class="sliders" id="msliders"></div>
