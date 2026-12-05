@@ -174,6 +174,7 @@ export function usePatternPlayer(pattern: Pattern, bpm: number, metronome: boole
     const cur = latest.current;
     try {
       await ensureAudioMode();
+      if (my !== tokenRef.current) return;
       const rendered = renderLoopCached(cur.pattern, cur.bpm, cur.metronome);
       const stored = await persist(rendered.wav);
       if (my !== tokenRef.current) {

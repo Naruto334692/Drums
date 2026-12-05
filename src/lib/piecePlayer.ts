@@ -91,6 +91,7 @@ export function usePiecePlayer(id: string, score: Score, bpm: number, metronome:
     const cur = latest.current;
     try {
       await ensureAudioMode();
+      if (my !== tokenRef.current) return;
       const rendered: Rendered = renderPieceCached(cur.score, cur.bpm, cur.metronome, cur.timbre);
       const stored = await persist(rendered.wav);
       if (my !== tokenRef.current) {

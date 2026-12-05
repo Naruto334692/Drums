@@ -31,6 +31,9 @@ check('Both lesson players cancel pending readiness waits during teardown',
   piecePlayer.includes('readinessAbortRef.current?.abort()') &&
   player.includes('10000, readinessController.signal') &&
   piecePlayer.includes('10000, readinessController.signal'));
+check('Cancelled starts skip WAV rendering after audio-session setup',
+  /await ensureAudioMode\(\);\s*if \(my !== tokenRef\.current\) return;\s*const rendered = renderLoopCached/.test(player) &&
+  /await ensureAudioMode\(\);\s*if \(my !== tokenRef\.current\) return;\s*const rendered: Rendered = renderPieceCached/.test(piecePlayer));
 check('Manually created Expo Audio players are released on teardown',
   player.includes('pl.release()') && piecePlayer.includes('pl.release()'));
 check('Player errors are surfaced in both lesson screens',
