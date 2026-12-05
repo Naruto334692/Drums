@@ -27,6 +27,10 @@ export interface TrackFxSettings {
   eq5b5: number;
   /** Шумовой гейт: порог в дБ, −80 = выкл */
   gateThreshold: number;
+  /** Хорус: глубина 0–100, 0 = выкл */
+  chorusDepth: number;
+  /** Дисторшн: насыщение 0–100, 0 = выкл */
+  drive: number;
 }
 
 export const DEFAULT_TRACK_FX: Readonly<TrackFxSettings> = Object.freeze({
@@ -34,6 +38,8 @@ export const DEFAULT_TRACK_FX: Readonly<TrackFxSettings> = Object.freeze({
   delayMix: 0, delayTimeMs: 260, delayFeedback: 30, reverb: 0,
   eq5b1: 0, eq5b2: 0, eq5b3: 0, eq5b4: 0, eq5b5: 0,
   gateThreshold: -80,
+  chorusDepth: 0,
+  drive: 0,
 });
 
 /** Нормализует пользовательские/загруженные настройки, не пропуская NaN и значения вне диапазона. */
@@ -58,6 +64,8 @@ export function normalizeTrackFx(input?: Partial<TrackFxSettings> | null): Track
     eq5b4: value('eq5b4', -15, 15),
     eq5b5: value('eq5b5', -15, 15),
     gateThreshold: value('gateThreshold', -80, -10),
+    chorusDepth: value('chorusDepth', 0, 100),
+    drive: value('drive', 0, 100),
   };
 }
 
@@ -1231,4 +1239,81 @@ export function applyGate(L: Float32Array, R: Float32Array | null, p: GateParams
     L[i] *= g;
     if (R) R[i] *= g;
   }
+}
+
+// ───────── Хорус ─────────────────────────────────────────────────────────────
+
+export interface ChorusParams {
+  /** 0–100: глубина хоруса */
+  depth: number;
+}
+
+/**
+ * Стерео-хорус на основе двух LFO-модулированных линий задержки.
+ * L: 7–14 мс  (LFO 0.9 Гц),  R: 11–22 мс  (LFO 1.2 Гц, сдвиг π).
+ * При depth=0 сигнал не изменяется.
+ */
+export function applyChorus(L: Float32Array, R: Float32Array | null, p: ChorusParams, fs = RATE): void {
+  const mix = Math.min(1, p.depth / 100);
+  if (mix < 0.001) return;
+
+  const maxDelayMs = 22;
+  const bufLen = Math.ceil(fs * maxDelayMs / 1000) + 2;
+
+  // Параметры LFO: [центр мс, глубина мс, скорость Гц, начальная фаза]
+  const lfoL: [number, number, number, number] = [10.5, 3.5, 0.9, 0];
+  const lfoR: [number, number, number, number] = [16.5, 5.5, 1.2, Math.PI];
+
+  function processChannel(ch: Float32Array, lfo: [number, number, number, number]): void {
+    const [cMs, dMs, rate, phase] = lfo;
+    const cSmp = cMs * fs / 1000;
+    const dSmp = dMs * fs / 1000;
+    const dPhase = 2 * Math.PI * rate / fs;
+    const buf = new Float32Array(bufLen);
+    let writePtr = 0;
+    let lfoPhase = phase;
+    for (let i = 0; i < ch.length; i++) {
+      const delaySmp = cSmp + dSmp * Math.sin(lfoPhase);
+      lfoPhase += dPhase;
+      buf[writePtr] = ch[i];
+      const readPos = writePtr - delaySmp;
+      const ri = Math.floor(readPos);
+      const frac = readPos - ri;
+      const a = buf[((ri % bufLen) + bufLen) % bufLen];
+      const b = buf[((ri + 1) % bufLen + bufLen) % bufLen];
+      const wet = a + frac * (b - a);
+      ch[i] = ch[i] * (1 - mix * 0.5) + wet * mix * 0.5;
+      writePtr = (writePtr + 1) % bufLen;
+    }
+  }
+
+  processChannel(L, lfoL);
+  if (R && R.buffer !== L.buffer) processChannel(R, lfoR);
+}
+
+// ───────── Дисторшн / сатурация ──────────────────────────────────────────────
+
+export interface DriveParams {
+  /** 0–100: сила насыщения */
+  drive: number;
+}
+
+/**
+ * Мягкий клиппинг (гиперболический тангенс) с компенсацией уровня.
+ * При drive=0 сигнал не изменяется; при drive=100 — насыщенный перегруз.
+ * Автоматически нормализует выход, чтобы громкость не взлетала.
+ */
+export function applyDrive(L: Float32Array, R: Float32Array | null, p: DriveParams, fs = RATE): void {
+  void fs;
+  if (p.drive < 0.5) return;
+  // gain 1→20 (логарифмическая шкала)
+  const gain = Math.pow(20, p.drive / 100);
+  const compensate = 1 / Math.tanh(gain); // нормализация
+  const process = (ch: Float32Array) => {
+    for (let i = 0; i < ch.length; i++) {
+      ch[i] = Math.tanh(ch[i] * gain) * compensate;
+    }
+  };
+  process(L);
+  if (R && R.buffer !== L.buffer) process(R);
 }

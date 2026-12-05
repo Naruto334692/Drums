@@ -278,6 +278,10 @@
     if (fx.eq5b1 || fx.eq5b2 || fx.eq5b3 || fx.eq5b4 || fx.eq5b5) {
       E.applyEq5(L, R, { b1: fx.eq5b1 || 0, b2: fx.eq5b2 || 0, b3: fx.eq5b3 || 0, b4: fx.eq5b4 || 0, b5: fx.eq5b5 || 0 }, RATE);
     }
+    // Дисторшн / сатурация — до компрессора, после EQ
+    if (fx.drive) {
+      E.applyDrive(L, R, { drive: fx.drive }, RATE);
+    }
     var compPoints = automation.comp || [];
     if (compPoints.length) E.applyTrackCompressorAutomation(L, R, compPoints, fx.comp || 0, t.offset / 1000, RATE);
     else if (fx.comp) E.applyTrackCompressor(L, R, fx.comp);
@@ -306,6 +310,10 @@
         L = reverbed.L; R = reverbed.R;
       }
       play = L.length;
+    }
+    // Хорус — после reverb, последний в цепочке
+    if (fx.chorusDepth) {
+      E.applyChorus(L, R, { depth: fx.chorusDepth }, RATE);
     }
     return { L: L, R: R, play: play };
   }
@@ -1062,6 +1070,9 @@
         h('div', { style: 'font:600 11px var(--mono,monospace);letter-spacing:.1em;text-transform:uppercase;color:var(--muted);padding:4px 0 2px' }, document.createTextNode('// Шумоподавление и динамика')),
         slider('Шумовой гейт (порог)', -80, -10, 1, t.fx.gateThreshold != null ? t.fx.gateThreshold : -80, function (v) { return v <= -79 ? 'выкл' : v + ' дБ'; }, function (v) { t.fx.gateThreshold = v; changed(false); }),
         slider('Компрессор', 0, 100, 5, t.fx.comp, function (v) { return v === 0 ? 'выключен' : v + '%'; }, function (v) { t.fx.comp = v; changed(false); }),
+        h('div', { style: 'font:600 11px var(--mono,monospace);letter-spacing:.1em;text-transform:uppercase;color:var(--muted);padding:4px 0 2px' }, document.createTextNode('// Дисторшн и хорус')),
+        slider('Дисторшн · насыщение', 0, 100, 1, t.fx.drive || 0, function (v) { return v === 0 ? 'выкл' : v + '%'; }, function (v) { t.fx.drive = v; changed(false); }),
+        slider('Хорус · глубина', 0, 100, 1, t.fx.chorusDepth || 0, function (v) { return v === 0 ? 'выкл' : v + '%'; }, function (v) { t.fx.chorusDepth = v; changed(false); }),
         h('div', { style: 'font:600 11px var(--mono,monospace);letter-spacing:.1em;text-transform:uppercase;color:var(--muted);padding:4px 0 2px' }, document.createTextNode('// Delay и Reverb')),
         slider('Delay · уровень эха', 0, 100, 5, t.fx.delayMix, function (v) { return v + '%'; }, function (v) { t.fx.delayMix = v; changed(false); }),
         slider('Delay · время', 40, 700, 10, t.fx.delayTimeMs, function (v) { return Math.round(v) + ' мс'; }, function (v) { t.fx.delayTimeMs = v; changed(false); }),
