@@ -31,6 +31,10 @@ export interface TrackFxSettings {
   chorusDepth: number;
   /** Дисторшн: насыщение 0–100, 0 = выкл */
   drive: number;
+  /** Флэнджер: глубина 0–100, 0 = выкл */
+  flangerDepth: number;
+  /** Транспозиция в полутонах: −12…+12, 0 = без изменений */
+  pitchSemitones: number;
 }
 
 export const DEFAULT_TRACK_FX: Readonly<TrackFxSettings> = Object.freeze({
@@ -40,6 +44,8 @@ export const DEFAULT_TRACK_FX: Readonly<TrackFxSettings> = Object.freeze({
   gateThreshold: -80,
   chorusDepth: 0,
   drive: 0,
+  flangerDepth: 0,
+  pitchSemitones: 0,
 });
 
 /** Нормализует пользовательские/загруженные настройки, не пропуская NaN и значения вне диапазона. */
@@ -66,6 +72,8 @@ export function normalizeTrackFx(input?: Partial<TrackFxSettings> | null): Track
     gateThreshold: value('gateThreshold', -80, -10),
     chorusDepth: value('chorusDepth', 0, 100),
     drive: value('drive', 0, 100),
+    flangerDepth: value('flangerDepth', 0, 100),
+    pitchSemitones: value('pitchSemitones', -12, 12),
   };
 }
 
@@ -1355,4 +1363,86 @@ export function applyDrive(L: Float32Array, R: Float32Array | null, p: DrivePara
   };
   process(L);
   if (R && R.buffer !== L.buffer) process(R);
+}
+
+// ───────── Флэнджер ──────────────────────────────────────────────────────────
+
+export interface FlangerParams {
+  /** 0–100: глубина флэнджера */
+  depth: number;
+}
+
+/**
+ * Флэнджер: LFO-модулированная задержка 0.5–5 мс с обратной связью.
+ * L: LFO 0.5 Гц; R (если есть): LFO 0.5 Гц, сдвиг π (стерео-разбивка).
+ * depth 0 → тихо; depth 100 → выраженный металлический свист.
+ */
+export function applyFlanger(L: Float32Array, R: Float32Array | null, p: FlangerParams, fs = RATE): void {
+  const mix = Math.min(1, p.depth / 100);
+  if (mix < 0.001) return;
+  const feedback = mix * 0.65;
+  const maxDelay = Math.ceil(fs * 0.005) + 2; // 5 мс макс.
+
+  function processChannel(ch: Float32Array, phase: number): void {
+    const buf = new Float32Array(maxDelay);
+    let wp = 0;
+    const dPhase = 2 * Math.PI * 0.5 / fs; // 0.5 Гц LFO
+    let lfoP = phase;
+    for (let i = 0; i < ch.length; i++) {
+      // деlaySmp: 0.5–4.5 мс
+      const delaySmp = (0.5 + 4 * (0.5 + 0.5 * Math.sin(lfoP))) * fs / 1000;
+      lfoP += dPhase;
+      buf[wp] = ch[i] + (buf[(wp - 1 + maxDelay) % maxDelay]) * feedback;
+      const ri = Math.floor(wp - delaySmp);
+      const frac = delaySmp - Math.floor(delaySmp);
+      const a = buf[((ri % maxDelay) + maxDelay) % maxDelay];
+      const b = buf[((ri + 1) % maxDelay + maxDelay) % maxDelay];
+      const wet = a + frac * (b - a);
+      ch[i] = ch[i] * (1 - mix * 0.5) + wet * mix * 0.5;
+      wp = (wp + 1) % maxDelay;
+    }
+  }
+
+  processChannel(L, 0);
+  if (R && R.buffer !== L.buffer) processChannel(R, Math.PI);
+}
+
+// ───────── Транспозиция (pitch shift через ресемплинг) ───────────────────────
+
+export interface PitchShiftResult {
+  L: Float32Array;
+  R: Float32Array | null;
+}
+
+/**
+ * Транспозиция на N полутонов через линейную интерполяцию ресемплинга.
+ * Возвращает новые буферы другой длины (короче при +, длиннее при −).
+ * При semitones=0 возвращает те же буферы без обработки.
+ */
+export function applyPitchShift(
+  L: Float32Array,
+  R: Float32Array | null,
+  semitones: number,
+): PitchShiftResult {
+  if (Math.abs(semitones) < 0.05) return { L, R };
+  const ratio = Math.pow(2, semitones / 12); // >1 → выше (короче), <1 → ниже (длиннее)
+  const outLen = Math.round(L.length / ratio);
+
+  function resample(src: Float32Array): Float32Array {
+    const out = new Float32Array(outLen);
+    for (let i = 0; i < outLen; i++) {
+      const pos = i * ratio;
+      const lo = Math.floor(pos);
+      const frac = pos - lo;
+      const a = lo < src.length ? src[lo] : 0;
+      const b = lo + 1 < src.length ? src[lo + 1] : 0;
+      out[i] = a + frac * (b - a);
+    }
+    return out;
+  }
+
+  return {
+    L: resample(L),
+    R: R && R.buffer !== L.buffer ? resample(R) : null,
+  };
 }
