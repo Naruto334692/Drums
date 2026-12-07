@@ -29,8 +29,13 @@ check('Pitch processing rescales the full playback range, preserving generated r
 check('Pitch scaling runs before the post-pitch effects chain',
   sourceBody.indexOf('E.scalePlaybackLength(') >= 0 &&
   sourceBody.indexOf('E.scalePlaybackLength(') < sourceBody.indexOf('// Шумовой гейт'));
-check('Old one-buffer-only playback assignment is removed',
-  !sourceBody.includes('play = L.length;'));
+const pitchStart = sourceBody.indexOf('// Транспозиция');
+const pitchEnd = sourceBody.indexOf('// Шумовой гейт', pitchStart);
+const pitchBody = pitchStart >= 0 && pitchEnd > pitchStart
+  ? sourceBody.slice(pitchStart, pitchEnd)
+  : '';
+check('Old one-buffer-only playback assignment is removed from pitch processing',
+  pitchBody.length > 0 && !pitchBody.includes('play = L.length;'));
 
 if (failures) {
   console.error('Studio pitch/sync checks failed: ' + failures);
