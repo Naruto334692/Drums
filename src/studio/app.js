@@ -251,7 +251,50 @@
   }
 
   // ---------------------------------------------------------------------------------------------- микс
+  // Кэшируем DSP-результат отдельно на каждую дорожку. Перемещения, громкость,
+  // mute/solo и баланс не меняют обработанный PCM, поэтому не должны запускать DSP заново.
+  var trackAudioCache = new WeakMap();
+  var trackSourceIds = new WeakMap();
+  var nextTrackSourceId = 1;
+  function trackSourceId(buffer) {
+    if (!buffer || (typeof buffer !== 'object' && typeof buffer !== 'function')) return 0;
+    var id = trackSourceIds.get(buffer);
+    if (!id) {
+      id = nextTrackSourceId++;
+      trackSourceIds.set(buffer, id);
+    }
+    return id;
+  }
+  function srcCacheKey(t) {
+    var generated = genKind(t);
+    var automation = t.automation || {};
+    var sourceAutomation = {
+      low: automation.low || [],
+      mid: automation.mid || [],
+      high: automation.high || [],
+      comp: automation.comp || [],
+      delay: automation.delay || [],
+      reverb: automation.reverb || []
+    };
+    var hasTimedSourceAutomation = sourceAutomation.low.length || sourceAutomation.mid.length ||
+      sourceAutomation.high.length || sourceAutomation.comp.length ||
+      sourceAutomation.delay.length || sourceAutomation.reverb.length;
+    return [
+      generated ? 'generated' : 'imported',
+      trackSourceId(generated ? t.unit : t.L),
+      generated ? 0 : trackSourceId(t.R),
+      generated ? S.bpm : 0,
+      generated ? (t.repeats || 1) : 0,
+      t.clean ? 1 : 0,
+      hasTimedSourceAutomation ? t.offset : 0,
+      JSON.stringify(t.fx || {}),
+      JSON.stringify(sourceAutomation)
+    ].join('|');
+  }
   function srcOf(t) {
+    var cacheKey = srcCacheKey(t);
+    var cached = trackAudioCache.get(t);
+    if (cached && cached.key === cacheKey) return cached.value;
     var L, R = null, play;
     var fx = t.fx || {};
     if (genKind(t)) {
@@ -332,7 +375,9 @@
     if (fx.flangerDepth) {
       E.applyFlanger(L, R, { depth: fx.flangerDepth }, RATE);
     }
-    return { L: L, R: R, play: play };
+    var rendered = { L: L, R: R, play: play };
+    trackAudioCache.set(t, { key: cacheKey, value: rendered });
+    return rendered;
   }
   function rebuildMix() {
     clearTimeout(S.mixTimer);

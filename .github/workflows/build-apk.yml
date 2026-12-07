@@ -78,6 +78,9 @@ jobs:
       - name: Проверить синхронизацию транспозиции и циклических дорожек
         run: node scripts/studio-pitch-sync-check.js
 
+      - name: Проверить кэш DSP аудиодорожек
+        run: node scripts/studio-audio-cache-check.js
+
       - name: Проверить импорт и целостность .mmproj
         run: npx esbuild scripts/studio-project-check.ts --bundle --platform=node --format=cjs --outfile=/tmp/studio-project-check.js && node /tmp/studio-project-check.js
 
