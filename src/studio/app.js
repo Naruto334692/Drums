@@ -188,7 +188,12 @@
     return tail;
   }
   function trackDur(t) {
-    var base = genKind(t) ? Math.min(MAXSEC, unitSec(t) * t.repeats) : (t.L ? t.L.length / RATE : 0);
+    var baseSamples = genKind(t)
+      ? Math.min(MAXSEC * RATE, Math.floor((t.unit ? t.unit.length : 0) * (t.repeats || 1)))
+      : (t.L ? t.L.length : 0);
+    var pitchSemitones = t.fx && Number.isFinite(t.fx.pitchSemitones) ? t.fx.pitchSemitones : 0;
+    if (pitchSemitones) baseSamples = E.pitchShiftLength(baseSamples, pitchSemitones);
+    var base = Math.min(MAXSEC, baseSamples / RATE);
     return Math.min(MAXSEC, base + effectTailSec(t));
   }
   function trackEnd(t) { return t.offset / 1000 + trackDur(t); }
@@ -265,11 +270,13 @@
       R = t.R ? Float32Array.from(t.R) : null;
       play = t.L.length;
     }
-    // Транспозиция — самой первой, до любой обработки
+    // Транспозиция — самой первой, до любой обработки. Для циклических дорожек
+    // масштабируем play пропорционально: количество повторов не теряется.
     if (fx.pitchSemitones) {
+      var sourceLengthBeforePitch = L.length;
       var pitched = E.applyPitchShift(L, R, fx.pitchSemitones);
       L = pitched.L; R = pitched.R !== null ? pitched.R : R;
-      play = L.length;
+      play = E.scalePlaybackLength(sourceLengthBeforePitch, play, L.length, MAXSEC * RATE);
     }
     // Шумовой гейт — до EQ, чтобы убирать фоновый шум ещё до обработки
     if (fx.gateThreshold != null && fx.gateThreshold > -79) {

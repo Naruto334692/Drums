@@ -1,7 +1,7 @@
 // Проверка студии: громкость (LUFS), истинный пик, лимитер, мастеринг, микс, чистка голоса, WAV, звуки.
 // Сборка и запуск: npx esbuild scripts/studio-check.ts --bundle --platform=node --format=cjs --outfile=/tmp/studio-check.js && node /tmp/studio-check.js
 import {
-  RATE, loudness, truePeak, samplePeak, toDb, fromDb, meterPercent, limit, compress, master, MASTER_PRESETS, normalizeMasterSettings, DEFAULT_MASTER_SETTINGS, mixdown, guardPeaks, mixAutomationEffect, noiseGateStereo, applyTrackEq, applyTrackEqAutomation, applyTrackCompressor, applyTrackCompressorAutomation, applyTrackDelay, applyTrackReverb, normalizeTrackFx, copyTrackFx, DEFAULT_TRACK_FX, normalizeAutomationPoints, normalizeTrackAutomation, evaluateAutomation,
+  RATE, loudness, truePeak, samplePeak, toDb, fromDb, meterPercent, limit, compress, master, MASTER_PRESETS, normalizeMasterSettings, DEFAULT_MASTER_SETTINGS, mixdown, guardPeaks, mixAutomationEffect, noiseGateStereo, applyTrackEq, applyTrackEqAutomation, applyTrackCompressor, applyTrackCompressorAutomation, applyTrackDelay, applyTrackReverb, normalizeTrackFx, copyTrackFx, DEFAULT_TRACK_FX, normalizeAutomationPoints, normalizeTrackAutomation, evaluateAutomation, pitchShiftLength, scalePlaybackLength, applyPitchShift,
   fitTo, prepareImportedAudioChannel, cleanVoice, encodeWav16, peaksOf, measure,
 } from '../src/studio/dsp';
 import { GROOVES, SOUNDS, renderGroove, renderInstrument, renderSound, pieceInfo, INSTRUMENTS } from '../src/studio/gen';
@@ -199,6 +199,29 @@ async function main() {
     const t1 = Date.now();
     const w = encodeWav16(res.L, res.R);
     ok('WAV 3 минут', w.length === 44 + n * 4, `${Date.now() - t1} мс, ${(w.length / 1048576).toFixed(1)} МБ`);
+  }
+
+  // 6.9 Транспозиция и синхронизация длительности
+  {
+    ok('Pitch shift: +12 полутонов сокращает PCM вдвое', pitchShiftLength(RATE, 12) === RATE / 2);
+    ok('Pitch shift: -12 полутонов удлиняет PCM вдвое', pitchShiftLength(RATE, -12) === RATE * 2);
+    ok('Pitch shift: нулевая/некорректная транспозиция сохраняет длину',
+      pitchShiftLength(RATE, 0) === RATE && pitchShiftLength(RATE, Number.NaN) === RATE);
+    const mono = sine(440, 0.5, 1);
+    const raised = applyPitchShift(mono, null, 12);
+    const lowered = applyPitchShift(mono, null, -12);
+    ok('Pitch shift: фактическая длина буфера совпадает с расчётной',
+      raised.L.length === pitchShiftLength(mono.length, 12) &&
+      lowered.L.length === pitchShiftLength(mono.length, -12));
+    ok('Pitch shift: стереоканалы сохраняют одинаковую длину',
+      applyPitchShift(mono, Float32Array.from(mono), 7).L.length ===
+      applyPitchShift(mono, Float32Array.from(mono), 7).R?.length);
+    ok('Sync: четыре цикла генератора сохраняются после подъёма на октаву',
+      scalePlaybackLength(RATE, RATE * 4, RATE / 2, RATE * 180) === RATE * 2);
+    ok('Sync: импортированный трек масштабируется вместе с новым PCM',
+      scalePlaybackLength(RATE, RATE, RATE * 2, RATE * 180) === RATE * 2);
+    ok('Sync: пересчитанная длительность ограничивается MAXSEC',
+      scalePlaybackLength(RATE, RATE * 4, RATE * 2, RATE * 180) === RATE * 180);
   }
 
   // 7. Микс: панорама, повтор, сдвиг

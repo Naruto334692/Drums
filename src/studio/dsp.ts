@@ -1414,6 +1414,33 @@ export interface PitchShiftResult {
   R: Float32Array | null;
 }
 
+/** Рассчитывает длину PCM после транспозиции, не выделяя буфер. */
+export function pitchShiftLength(inputSamples: number, semitones: number): number {
+  const samples = Number.isFinite(inputSamples) ? Math.max(0, Math.floor(inputSamples)) : 0;
+  if (samples === 0) return 0;
+  const shift = Number.isFinite(semitones) ? Math.max(-12, Math.min(12, semitones)) : 0;
+  if (Math.abs(shift) < 0.05) return samples;
+  return Math.max(1, Math.round(samples / Math.pow(2, shift / 12)));
+}
+
+/**
+ * Пересчитывает длительность воспроизведения после изменения размера исходного буфера.
+ * Сохраняет количество циклов для компактных повторяемых дорожек и ограничивает размер проекта.
+ */
+export function scalePlaybackLength(
+  inputBufferSamples: number,
+  inputPlaySamples: number,
+  outputBufferSamples: number,
+  maxSamples = Number.MAX_SAFE_INTEGER,
+): number {
+  const source = Number.isFinite(inputBufferSamples) ? Math.max(0, Math.floor(inputBufferSamples)) : 0;
+  const play = Number.isFinite(inputPlaySamples) ? Math.max(0, Math.floor(inputPlaySamples)) : 0;
+  const output = Number.isFinite(outputBufferSamples) ? Math.max(0, Math.floor(outputBufferSamples)) : 0;
+  const limit = Number.isFinite(maxSamples) ? Math.max(0, Math.floor(maxSamples)) : Number.MAX_SAFE_INTEGER;
+  if (source === 0 || play === 0 || output === 0 || limit === 0) return 0;
+  return Math.min(limit, Math.round((play * output) / source));
+}
+
 /**
  * Транспозиция на N полутонов через линейную интерполяцию ресемплинга.
  * Возвращает новые буферы другой длины (короче при +, длиннее при −).
@@ -1424,9 +1451,10 @@ export function applyPitchShift(
   R: Float32Array | null,
   semitones: number,
 ): PitchShiftResult {
-  if (Math.abs(semitones) < 0.05) return { L, R };
-  const ratio = Math.pow(2, semitones / 12); // >1 → выше (короче), <1 → ниже (длиннее)
-  const outLen = Math.round(L.length / ratio);
+  const shift = Number.isFinite(semitones) ? Math.max(-12, Math.min(12, semitones)) : 0;
+  if (Math.abs(shift) < 0.05) return { L, R };
+  const ratio = Math.pow(2, shift / 12); // >1 → выше (короче), <1 → ниже (длиннее)
+  const outLen = pitchShiftLength(L.length, shift);
 
   function resample(src: Float32Array): Float32Array {
     const out = new Float32Array(outLen);
