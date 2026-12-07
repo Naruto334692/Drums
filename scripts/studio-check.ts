@@ -221,7 +221,7 @@ async function main() {
     ok('Sync: импортированный трек масштабируется вместе с новым PCM',
       scalePlaybackLength(RATE, RATE, RATE * 2, RATE * 180) === RATE * 2);
     ok('Sync: пересчитанная длительность ограничивается MAXSEC',
-      scalePlaybackLength(RATE, RATE * 4, RATE * 2, RATE * 180) === RATE * 180);
+      scalePlaybackLength(RATE, RATE * 180, RATE * 2, RATE * 180) === RATE * 180);
   }
 
   // 7. Микс: панорама, повтор, сдвиг
