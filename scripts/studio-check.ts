@@ -216,6 +216,20 @@ async function main() {
     ok('Pitch shift: стереоканалы сохраняют одинаковую длину',
       applyPitchShift(mono, Float32Array.from(mono), 7).L.length ===
       applyPitchShift(mono, Float32Array.from(mono), 7).R?.length);
+    const quietRms = (x: Float32Array, edge = 100) => {
+      let energy = 0, count = 0;
+      for (let i = edge; i < x.length - edge; i++) { energy += x[i] * x[i]; count++; }
+      return Math.sqrt(energy / Math.max(1, count));
+    };
+    const passband = applyPitchShift(sine(1000, 0.5, 1), null, 12).L;
+    ok('Pitch shift: sinc-ресемплер сохраняет уровень полезного тона',
+      quietRms(passband) > 0.33 && quietRms(passband) < 0.37);
+    const aboveNyquist = applyPitchShift(sine(15000, 0.5, 1), null, 12).L;
+    ok('Pitch shift: антиалиас-фильтр подавляет высокочастотный алиас',
+      quietRms(aboveNyquist) < 0.005, 'RMS=' + quietRms(aboveNyquist).toFixed(5));
+    const constant = applyPitchShift(new Float32Array(4096).fill(0.25), null, 7).L;
+    ok('Pitch shift: нормировка sinc-ядра сохраняет постоянный уровень',
+      constant.length > 100 && Math.abs(quietRms(constant, 32) - 0.25) < 0.005);
     ok('Sync: четыре цикла генератора сохраняются после подъёма на октаву',
       scalePlaybackLength(RATE, RATE * 4, RATE / 2, RATE * 180) === RATE * 2);
     ok('Sync: импортированный трек масштабируется вместе с новым PCM',

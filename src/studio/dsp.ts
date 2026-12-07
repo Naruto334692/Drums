@@ -1456,15 +1456,47 @@ export function applyPitchShift(
   const ratio = Math.pow(2, shift / 12); // >1 → выше (короче), <1 → ниже (длиннее)
   const outLen = pitchShiftLength(L.length, shift);
 
+  // Оконный sinc-фильтр перед изменением частоты дискретизации подавляет алиасинг
+  // при повышении тона. Таблица фаз общая для L/R: коэффициенты не пересчитываются на каждый отсчёт.
+  const taps = 25;
+  const half = Math.floor(taps / 2);
+  const phaseCount = 128;
+  const cutoff = Math.min(1, 1 / ratio) * 0.94;
+  const kernel = new Float32Array(phaseCount * taps);
+  for (let phase = 0; phase < phaseCount; phase++) {
+    const fraction = phase / phaseCount;
+    let sum = 0;
+    for (let tap = 0; tap < taps; tap++) {
+      const distance = tap - half - fraction;
+      const windowPosition = distance / (half + 1);
+      const window = Math.abs(windowPosition) >= 1
+        ? 0
+        : 0.42 + 0.5 * Math.cos(Math.PI * windowPosition) + 0.08 * Math.cos(2 * Math.PI * windowPosition);
+      const x = cutoff * distance;
+      const sinc = Math.abs(x) < 1e-8 ? 1 : Math.sin(Math.PI * x) / (Math.PI * x);
+      const coefficient = cutoff * sinc * window;
+      kernel[phase * taps + tap] = coefficient;
+      sum += coefficient;
+    }
+    if (Math.abs(sum) > 1e-12) {
+      for (let tap = 0; tap < taps; tap++) kernel[phase * taps + tap] /= sum;
+    }
+  }
+
   function resample(src: Float32Array): Float32Array {
     const out = new Float32Array(outLen);
+    if (!src.length || !outLen) return out;
     for (let i = 0; i < outLen; i++) {
       const pos = i * ratio;
-      const lo = Math.floor(pos);
-      const frac = pos - lo;
-      const a = lo < src.length ? src[lo] : 0;
-      const b = lo + 1 < src.length ? src[lo + 1] : 0;
-      out[i] = a + frac * (b - a);
+      const center = Math.floor(pos);
+      const phase = Math.min(phaseCount - 1, Math.floor((pos - center) * phaseCount));
+      const kernelOffset = phase * taps;
+      let sample = 0;
+      for (let tap = 0; tap < taps; tap++) {
+        const sourceAt = Math.max(0, Math.min(src.length - 1, center + tap - half));
+        sample += src[sourceAt] * kernel[kernelOffset + tap];
+      }
+      out[i] = sample;
     }
     return out;
   }
