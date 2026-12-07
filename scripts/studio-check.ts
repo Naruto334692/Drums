@@ -2,7 +2,7 @@
 // Сборка и запуск: npx esbuild scripts/studio-check.ts --bundle --platform=node --format=cjs --outfile=/tmp/studio-check.js && node /tmp/studio-check.js
 import {
   RATE, loudness, truePeak, samplePeak, toDb, fromDb, meterPercent, limit, compress, master, MASTER_PRESETS, normalizeMasterSettings, DEFAULT_MASTER_SETTINGS, mixdown, guardPeaks, mixAutomationEffect, noiseGateStereo, applyTrackEq, applyTrackEqAutomation, applyTrackCompressor, applyTrackCompressorAutomation, applyTrackDelay, applyTrackReverb, normalizeTrackFx, copyTrackFx, DEFAULT_TRACK_FX, normalizeAutomationPoints, normalizeTrackAutomation, evaluateAutomation, pitchShiftLength, scalePlaybackLength, applyPitchShift,
-  fitTo, collectPcmChunks, prepareImportedAudioChannel, cleanVoice, encodeWav16, peaksOf, measure,
+  fitTo, collectPcmChunks, resamplePcmChunks, prepareImportedAudioChannel, cleanVoice, encodeWav16, peaksOf, measure,
 } from '../src/studio/dsp';
 import { GROOVES, SOUNDS, renderGroove, renderInstrument, renderSound, pieceInfo, INSTRUMENTS } from '../src/studio/gen';
 
@@ -56,6 +56,44 @@ async function main() {
     let mismatchRejected = false;
     try { collectPcmChunks(chunks, 6, 0, 10); } catch { mismatchRejected = true; }
     ok('PCM recording: inconsistent chunk totals are rejected', mismatchRejected);
+  }
+
+  // 0.05 Ресемплинг блоков записи без промежуточного полного PCM
+  {
+    const chunks = [
+      Float32Array.from([0.0, 0.25, 0.5]),
+      Float32Array.from([0.75, 1.0]),
+      Float32Array.from([0.5, 0.25, 0.0]),
+    ];
+    const source = Float32Array.from([0.0, 0.25, 0.5, 0.75, 1.0, 0.5, 0.25, 0.0]);
+    const compare = (actual: Float32Array, expected: Float32Array, label: string) => {
+      const same = actual.length === expected.length &&
+        actual.every((sample, index) => near(sample, expected[index], 1e-6));
+      ok(label, same);
+    };
+    compare(
+      resamplePcmChunks(chunks, source.length, 0, 12, 100),
+      fitTo(source, 12, false),
+      'PCM resampling: chunk output matches standard cubic resampling',
+    );
+    const trimmed = source.subarray(2);
+    compare(
+      resamplePcmChunks(chunks, source.length, 2, 9, 100),
+      fitTo(trimmed, 9, false),
+      'PCM resampling: positive offset trims before resampling',
+    );
+    const padded = new Float32Array(source.length + 2);
+    padded.set(source, 2);
+    compare(
+      resamplePcmChunks(chunks, source.length, -2, 15, 100),
+      fitTo(padded, 15, false),
+      'PCM resampling: negative offset preserves leading silence',
+    );
+    const clipped = resamplePcmChunks(chunks, source.length, 0, 12, 5);
+    ok('PCM resampling: maximum output length is enforced during allocation', clipped.length === 5);
+    let mismatchRejected = false;
+    try { resamplePcmChunks(chunks, source.length + 1, 0, 12, 100); } catch { mismatchRejected = true; }
+    ok('PCM resampling: inconsistent source sample totals are rejected', mismatchRejected);
   }
 
   // 0.1 Подготовка импортируемого PCM с ограничением памяти

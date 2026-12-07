@@ -1139,6 +1139,82 @@ export function collectPcmChunks(
   return output;
 }
 
+/**
+ * Ресемплирует блоки записи напрямую в один итоговый буфер.
+ * Не создаёт дополнительный полный PCM-массив исходной частоты и корректно учитывает
+ * положительное смещение (обрезка), отрицательное смещение (начальная тишина) и лимит.
+ */
+export function resamplePcmChunks(
+  chunks: readonly Float32Array[],
+  totalSamples: number,
+  startIndex: number,
+  targetLength: number,
+  maxSamples: number,
+): Float32Array {
+  if (!Number.isSafeInteger(totalSamples) || totalSamples < 0 ||
+      !Number.isSafeInteger(startIndex) ||
+      !Number.isSafeInteger(targetLength) || targetLength < 0 ||
+      !Number.isSafeInteger(maxSamples) || maxSamples < 1) {
+    throw new RangeError('PCM resampling lengths and offsets must be safe integers.');
+  }
+
+  const starts: number[] = [];
+  const ends: number[] = [];
+  let measuredSamples = 0;
+  for (const chunk of chunks) {
+    if (!(chunk instanceof Float32Array)) {
+      throw new TypeError('PCM chunks must be Float32Array values.');
+    }
+    starts.push(measuredSamples);
+    measuredSamples += chunk.length;
+    if (!Number.isSafeInteger(measuredSamples) || measuredSamples > totalSamples) {
+      throw new RangeError('PCM chunk total does not match the declared sample count.');
+    }
+    ends.push(measuredSamples);
+  }
+  if (measuredSamples !== totalSamples) {
+    throw new RangeError('PCM chunk total does not match the declared sample count.');
+  }
+
+  const skipped = Math.min(totalSamples, Math.max(0, startIndex));
+  const padding = Math.max(0, -startIndex);
+  const virtualLength = padding + totalSamples - skipped;
+  const outputLength = Math.min(maxSamples, targetLength);
+  const output = new Float32Array(outputLength);
+  if (outputLength === 0 || virtualLength === 0 || totalSamples === 0) return output;
+
+  let currentChunk = 0;
+  function sourceSample(index: number): number {
+    const clamped = Math.max(0, Math.min(totalSamples - 1, index));
+    while (currentChunk < chunks.length - 1 && clamped >= ends[currentChunk]) currentChunk++;
+    while (currentChunk > 0 && clamped < starts[currentChunk]) currentChunk--;
+    const chunk = chunks[currentChunk];
+    return chunk && clamped >= starts[currentChunk] && clamped < ends[currentChunk]
+      ? chunk[clamped - starts[currentChunk]]
+      : 0;
+  }
+  function virtualSample(index: number): number {
+    const clamped = Math.max(0, Math.min(virtualLength - 1, index));
+    if (clamped < padding) return 0;
+    return sourceSample(skipped + clamped - padding);
+  }
+
+  const step = virtualLength / outputLength;
+  for (let o = 0; o < outputLength; o++) {
+    const position = o * step;
+    const i = Math.floor(position);
+    const f = position - i;
+    const y0 = virtualSample(i - 1);
+    const y1 = virtualSample(i);
+    const y2 = virtualSample(i + 1);
+    const y3 = virtualSample(i + 2);
+    output[o] = y1 + 0.5 * f * (
+      y2 - y0 + f * (2 * y0 - 5 * y1 + 4 * y2 - y3 + f * (3 * (y1 - y2) + y3 - y0))
+    );
+  }
+  return output;
+}
+
 /** Растягивает или сжимает звук до len отсчётов (кубическая интерполяция); wrap — край зациклен */
 export function fitTo(x: Float32Array, len: number, wrap = true): Float32Array {
   const n = x.length;
