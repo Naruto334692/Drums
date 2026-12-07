@@ -29,7 +29,7 @@ function pcm(samples, stereo) {
     play: 1
   };
 }
-check('Cache factory is present and uses WeakMap for track metadata plus Map for bounded PCM entries',
+check('Cache factory uses WeakMap track metadata and Map PCM entries',
   !!createTrackAudioCache &&
   factorySource.includes('new WeakMap()') &&
   factorySource.includes('new Map()') &&
@@ -42,6 +42,15 @@ check('srcOf checks the key before allocating or processing PCM',
   app.indexOf('if (cached) return cached;') < app.indexOf('var L, R = null, play;'));
 check('Processed PCM is stored with its source key through the bounded cache',
   app.includes('trackAudioCache.set(t, cacheKey, rendered);'));
+const removeStart = app.indexOf('function removeTrack(id)');
+const removeEnd = app.indexOf('\n  }', removeStart);
+check('Removing a track explicitly releases its cached PCM',
+  removeStart >= 0 && removeEnd > removeStart &&
+  app.slice(removeStart, removeEnd).includes('trackAudioCache.delete(removed);'));
+check('History and project replacement clear cached PCM before replacing track objects',
+  app.includes('trackAudioCache.clear();\n    S.tracks=s.tracks.map') &&
+  app.includes('trackAudioCache.clear();\n      S.tracks = pending.tracks;') &&
+  app.includes('trackAudioCache.clear();\n      S.tracks = staged;'));
 
 if (createTrackAudioCache) {
   let cache = createTrackAudioCache(16);
@@ -91,6 +100,24 @@ if (createTrackAudioCache) {
     cache.set(a, 'large', pcm(5, false)) === false &&
     cache.get(a, 'large') === null &&
     cache.stats().bytes === 0);
+
+  cache = createTrackAudioCache(16);
+  cache.set(a, 'delete', pcm(2, false));
+  check('Deleting one track releases its cache entry immediately',
+    cache.delete(a) === true &&
+    cache.delete(a) === false &&
+    cache.stats().bytes === 0 &&
+    cache.stats().entries === 0);
+
+  cache = createTrackAudioCache(16);
+  cache.set(a, 'clear-a', pcm(2, false));
+  cache.set(b, 'clear-b', pcm(2, false));
+  cache.clear();
+  check('Clearing a project releases all cached PCM and resets weak metadata',
+    cache.stats().bytes === 0 &&
+    cache.stats().entries === 0 &&
+    cache.get(a, 'clear-a') === null &&
+    cache.get(b, 'clear-b') === null);
 
   cache = createTrackAudioCache(0);
   check('A zero-byte budget safely disables PCM caching',

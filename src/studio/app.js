@@ -69,6 +69,7 @@
     historyApplying=true;
     S.bpm=s.bpm;S.metro=s.metro;S.countIn=s.countIn;S.latency=s.latency;
     S.settings=Object.assign({},s.settings);S.preset=s.preset;S.nextId=s.nextId;
+    trackAudioCache.clear();
     S.tracks=s.tracks.map(function(t){var c=Object.assign({},t);if(t.params)c.params=Object.assign({},t.params);if(t.fx)c.fx=Object.assign({},t.fx);c.automation={gain:E.normalizeAutomationPoints(t.automation&&t.automation.gain,-40,6),pan:E.normalizeAutomationPoints(t.automation&&t.automation.pan,-1,1),delay:E.normalizeAutomationPoints(t.automation&&t.automation.delay,0,100),reverb:E.normalizeAutomationPoints(t.automation&&t.automation.reverb,0,100),low:E.normalizeAutomationPoints(t.automation&&t.automation.low,-12,12),mid:E.normalizeAutomationPoints(t.automation&&t.automation.mid,-12,12),high:E.normalizeAutomationPoints(t.automation&&t.automation.high,-12,12),comp:E.normalizeAutomationPoints(t.automation&&t.automation.comp,0,100)};if(c.L)pendingAudio[String(c.id)]=true;return c;});
     $('bpm').value=S.bpm;$('lat').value=S.latency;
     $('metro').setAttribute('aria-pressed',String(S.metro));$('countin').setAttribute('aria-pressed',String(S.countIn));
@@ -319,10 +320,15 @@
       drop(track, record);
       return true;
     }
+    function clear() {
+      byTrack = new WeakMap();
+      entries.clear();
+      usedBytes = 0;
+    }
     function stats() {
       return { bytes: usedBytes, entries: entries.size, maxBytes: maxBytes };
     }
-    return { get: get, set: set, delete: remove, stats: stats };
+    return { get: get, set: set, delete: remove, clear: clear, stats: stats };
   }
   var trackAudioCache = createTrackAudioCache(48 * 1024 * 1024);
   var trackSourceIds = new WeakMap();
@@ -1247,6 +1253,8 @@
     updateClock();
   }
   function removeTrack(id) {
+    var removed = S.tracks.filter(function (t) { return t.id === id; })[0];
+    if (removed) trackAudioCache.delete(removed);
     S.tracks = S.tracks.filter(function (t) { return t.id !== id; });
     if (S.panel && S.panel.trackId === id) closePanel();
     idbDel('a:' + id);
@@ -1711,6 +1719,7 @@
       stopSrc();
       S.playing = false;
       S.pos = 0;
+      trackAudioCache.clear();
       S.tracks = pending.tracks;
       S.nextId = pending.meta.nextId;
       S.bpm = pending.meta.bpm;
@@ -1942,6 +1951,7 @@
       stopSrc();
       S.playing = false;
       S.pos = 0;
+      trackAudioCache.clear();
       S.tracks = staged;
       S.nextId = meta.nextId || 1;
       S.latency = meta.latency || 0;
