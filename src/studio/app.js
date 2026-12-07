@@ -253,7 +253,78 @@
   // ---------------------------------------------------------------------------------------------- микс
   // Кэшируем DSP-результат отдельно на каждую дорожку. Перемещения, громкость,
   // mute/solo и баланс не меняют обработанный PCM, поэтому не должны запускать DSP заново.
-  var trackAudioCache = new WeakMap();
+  // Ограниченный LRU-кэш: WeakMap связывает дорожку только с ключом,
+  // а сами PCM-буферы находятся в Map с жёстким лимитом памяти.
+  function createTrackAudioCache(maxBytes) {
+    var byTrack = new WeakMap();
+    var entries = new Map();
+    var usedBytes = 0;
+    var nextId = 1;
+    maxBytes = Number.isFinite(maxBytes) && maxBytes > 0 ? Math.floor(maxBytes) : 0;
+
+    function byteLength(value) {
+      var left = value && value.L && Number.isFinite(value.L.byteLength) ? value.L.byteLength : 0;
+      var right = value && value.R && Number.isFinite(value.R.byteLength) ? value.R.byteLength : 0;
+      return left + right;
+    }
+    function drop(track, record) {
+      var current = record || byTrack.get(track);
+      if (!current) return;
+      var entry = entries.get(current.id);
+      if (entry) {
+        entries.delete(current.id);
+        usedBytes = Math.max(0, usedBytes - entry.bytes);
+      }
+      byTrack.delete(track);
+    }
+    function get(track, key) {
+      var record = byTrack.get(track);
+      if (!record) return null;
+      if (record.key !== key) {
+        drop(track, record);
+        return null;
+      }
+      var entry = entries.get(record.id);
+      if (!entry) {
+        byTrack.delete(track);
+        return null;
+      }
+      // Переносим использованную запись в конец Map — это самая свежая запись LRU.
+      entries.delete(record.id);
+      entries.set(record.id, entry);
+      return entry.value;
+    }
+    function set(track, key, value) {
+      var previous = byTrack.get(track);
+      if (previous) drop(track, previous);
+      var size = byteLength(value);
+      if (size <= 0 || size > maxBytes) return false;
+
+      var id = nextId++;
+      entries.set(id, { value: value, bytes: size });
+      byTrack.set(track, { key: key, id: id });
+      usedBytes += size;
+
+      while (usedBytes > maxBytes && entries.size) {
+        var oldestId = entries.keys().next().value;
+        var oldest = entries.get(oldestId);
+        entries.delete(oldestId);
+        usedBytes = Math.max(0, usedBytes - oldest.bytes);
+      }
+      return entries.has(id);
+    }
+    function remove(track) {
+      var record = byTrack.get(track);
+      if (!record) return false;
+      drop(track, record);
+      return true;
+    }
+    function stats() {
+      return { bytes: usedBytes, entries: entries.size, maxBytes: maxBytes };
+    }
+    return { get: get, set: set, delete: remove, stats: stats };
+  }
+  var trackAudioCache = createTrackAudioCache(48 * 1024 * 1024);
   var trackSourceIds = new WeakMap();
   var nextTrackSourceId = 1;
   function trackSourceId(buffer) {
@@ -293,8 +364,8 @@
   }
   function srcOf(t) {
     var cacheKey = srcCacheKey(t);
-    var cached = trackAudioCache.get(t);
-    if (cached && cached.key === cacheKey) return cached.value;
+    var cached = trackAudioCache.get(t, cacheKey);
+    if (cached) return cached;
     var L, R = null, play;
     var fx = t.fx || {};
     if (genKind(t)) {
@@ -376,7 +447,7 @@
       E.applyFlanger(L, R, { depth: fx.flangerDepth }, RATE);
     }
     var rendered = { L: L, R: R, play: play };
-    trackAudioCache.set(t, { key: cacheKey, value: rendered });
+    trackAudioCache.set(t, cacheKey, rendered);
     return rendered;
   }
   function rebuildMix() {
