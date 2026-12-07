@@ -888,16 +888,33 @@
     $('tracks').style.pointerEvents = '';
     S.pos = r.pos0;
     updatePlayUi();
-    var all = new Float32Array(r.total);
-    var o = 0;
-    r.chunks.forEach(function (d) { all.set(d, o); o += d.length; });
     var startIdx = r.startFrame - (r.frame0 || 0) + Math.round((S.latency / 1000) * r.sr);
-    if (r.cancelled || r.frame0 == null || startIdx >= all.length - 1) { status('Запись отменена.'); changed(true); return; }
-    var data = startIdx > 0 ? all.subarray(startIdx) : all;
-    if (startIdx < 0) { var pad = new Float32Array(data.length - startIdx); pad.set(data, -startIdx); data = pad; }
-    if (r.sr !== RATE) data = E.fitTo(data, Math.round((data.length * RATE) / r.sr), false);
-    else data = Float32Array.from(data);
-    if (data.length > MAXSEC * RATE) data = data.slice(0, MAXSEC * RATE);
+    if (r.cancelled || r.frame0 == null || startIdx >= r.total - 1) {
+      r.chunks.length = 0;
+      status('Запись отменена.');
+      changed(true);
+      return;
+    }
+    var data;
+    if (r.sr === RATE) {
+      // Собираем сразу итоговый моно-буфер: без полного промежуточного массива и второй копии.
+      data = E.collectPcmChunks(r.chunks, r.total, startIdx, MAXSEC * RATE);
+      r.chunks.length = 0;
+    } else {
+      // Для пересчёта частоты нужен исходный непрерывный PCM; освобождаем блоки сразу после сборки.
+      var all = new Float32Array(r.total);
+      var o = 0;
+      r.chunks.forEach(function (d) { all.set(d, o); o += d.length; });
+      r.chunks.length = 0;
+      data = startIdx > 0 ? all.subarray(startIdx) : all;
+      if (startIdx < 0) {
+        var pad = new Float32Array(data.length - startIdx);
+        pad.set(data, -startIdx);
+        data = pad;
+      }
+      data = E.fitTo(data, Math.round((data.length * RATE) / r.sr), false);
+      if (data.length > MAXSEC * RATE) data = data.slice(0, MAXSEC * RATE);
+    }
     if (data.length < RATE * 0.3) { status('Запись слишком короткая, дорожка не создана.', true); changed(true); return; }
     var n = S.tracks.filter(function (t) { return t.kind === 'voice'; }).length + 1;
     var t = addTrack({ kind: 'voice', name: 'Голос ' + n, L: data, R: null, offset: Math.round(r.pos0 * 1000), clean: false });

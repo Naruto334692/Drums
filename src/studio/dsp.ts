@@ -1084,6 +1084,61 @@ export function guardPeaks(L: Float32Array, R: Float32Array): number {
 
 // ------------------------------------------------------------------------------------------------ вспомогательное
 
+/**
+ * Собирает непрерывный PCM из блоков записи сразу в итоговый буфер.
+ * startIndex > 0 отбрасывает начало, startIndex < 0 добавляет тишину перед записью.
+ * maxSamples ограничивает результирующий буфер без промежуточной полной копии.
+ */
+export function collectPcmChunks(
+  chunks: readonly Float32Array[],
+  totalSamples: number,
+  startIndex: number,
+  maxSamples: number,
+): Float32Array {
+  if (!Number.isSafeInteger(totalSamples) || totalSamples < 0 ||
+      !Number.isSafeInteger(startIndex) ||
+      !Number.isSafeInteger(maxSamples) || maxSamples < 1) {
+    throw new RangeError('PCM chunk lengths and offsets must be safe integers.');
+  }
+
+  let measuredSamples = 0;
+  for (const chunk of chunks) {
+    if (!(chunk instanceof Float32Array)) {
+      throw new TypeError('PCM chunks must be Float32Array values.');
+    }
+    measuredSamples += chunk.length;
+    if (!Number.isSafeInteger(measuredSamples) || measuredSamples > totalSamples) {
+      throw new RangeError('PCM chunk total does not match the declared sample count.');
+    }
+  }
+  if (measuredSamples !== totalSamples) {
+    throw new RangeError('PCM chunk total does not match the declared sample count.');
+  }
+
+  const skipped = Math.min(totalSamples, Math.max(0, startIndex));
+  const padding = Math.max(0, -startIndex);
+  const outputLength = Math.min(maxSamples, padding + totalSamples - skipped);
+  const output = new Float32Array(outputLength);
+  let destination = Math.min(padding, outputLength);
+  let remainingSkip = skipped;
+
+  for (const chunk of chunks) {
+    if (destination >= outputLength) break;
+    if (remainingSkip >= chunk.length) {
+      remainingSkip -= chunk.length;
+      continue;
+    }
+    const sourceStart = remainingSkip;
+    remainingSkip = 0;
+    const count = Math.min(chunk.length - sourceStart, outputLength - destination);
+    if (count > 0) {
+      output.set(chunk.subarray(sourceStart, sourceStart + count), destination);
+      destination += count;
+    }
+  }
+  return output;
+}
+
 /** Растягивает или сжимает звук до len отсчётов (кубическая интерполяция); wrap — край зациклен */
 export function fitTo(x: Float32Array, len: number, wrap = true): Float32Array {
   const n = x.length;

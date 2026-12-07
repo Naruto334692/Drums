@@ -2,7 +2,7 @@
 // Сборка и запуск: npx esbuild scripts/studio-check.ts --bundle --platform=node --format=cjs --outfile=/tmp/studio-check.js && node /tmp/studio-check.js
 import {
   RATE, loudness, truePeak, samplePeak, toDb, fromDb, meterPercent, limit, compress, master, MASTER_PRESETS, normalizeMasterSettings, DEFAULT_MASTER_SETTINGS, mixdown, guardPeaks, mixAutomationEffect, noiseGateStereo, applyTrackEq, applyTrackEqAutomation, applyTrackCompressor, applyTrackCompressorAutomation, applyTrackDelay, applyTrackReverb, normalizeTrackFx, copyTrackFx, DEFAULT_TRACK_FX, normalizeAutomationPoints, normalizeTrackAutomation, evaluateAutomation, pitchShiftLength, scalePlaybackLength, applyPitchShift,
-  fitTo, prepareImportedAudioChannel, cleanVoice, encodeWav16, peaksOf, measure,
+  fitTo, collectPcmChunks, prepareImportedAudioChannel, cleanVoice, encodeWav16, peaksOf, measure,
 } from '../src/studio/dsp';
 import { GROOVES, SOUNDS, renderGroove, renderInstrument, renderSound, pieceInfo, INSTRUMENTS } from '../src/studio/gen';
 
@@ -23,7 +23,42 @@ let sd = 12345;
 const rnd = () => ((sd = (sd * 1664525 + 1013904223) >>> 0) / 4294967296) * 2 - 1;
 
 async function main() {
-  // 0.0 Подготовка импортируемого PCM с ограничением памяти
+  // 0.0 Сборка PCM из блоков записи без лишних полноразмерных копий
+  {
+    const chunks = [
+      Float32Array.from([0.1, 0.2]),
+      Float32Array.from([0.3]),
+      Float32Array.from([0.4, 0.5]),
+    ];
+    const joined = collectPcmChunks(chunks, 5, 0, 10);
+    ok('PCM recording: chunks join in original sample order',
+      joined.length === 5 && near(joined[0], 0.1, 1e-7) &&
+      near(joined[2], 0.3, 1e-7) && near(joined[4], 0.5, 1e-7));
+
+    const skipped = collectPcmChunks(chunks, 5, 2, 10);
+    ok('PCM recording: positive start offset skips leading samples across chunk boundaries',
+      skipped.length === 3 && near(skipped[0], 0.3, 1e-7) &&
+      near(skipped[2], 0.5, 1e-7));
+
+    const padded = collectPcmChunks(chunks, 5, -2, 10);
+    ok('PCM recording: negative start offset inserts exact leading silence',
+      padded.length === 7 && padded[0] === 0 && padded[1] === 0 &&
+      near(padded[2], 0.1, 1e-7) && near(padded[6], 0.5, 1e-7));
+
+    const capped = collectPcmChunks(chunks, 5, 0, 3);
+    ok('PCM recording: final buffer is clipped while copying, not after a second allocation',
+      capped.length === 3 && near(capped[2], 0.3, 1e-7));
+
+    const paddingCapped = collectPcmChunks(chunks, 5, -8, 3);
+    ok('PCM recording: maximum output length also caps leading silence',
+      paddingCapped.length === 3 && paddingCapped.every((sample) => sample === 0));
+
+    let mismatchRejected = false;
+    try { collectPcmChunks(chunks, 6, 0, 10); } catch { mismatchRejected = true; }
+    ok('PCM recording: inconsistent chunk totals are rejected', mismatchRejected);
+  }
+
+  // 0.1 Подготовка импортируемого PCM с ограничением памяти
   {
     const source = Float32Array.from([0.1, 0.2, 0.3, 0.4]);
     const direct = prepareImportedAudioChannel(source, RATE, RATE, 1);
