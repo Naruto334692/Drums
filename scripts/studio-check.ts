@@ -309,6 +309,11 @@ async function main() {
       scalePlaybackLength(RATE, RATE, RATE * 2, RATE * 180) === RATE * 2);
     ok('Sync: пересчитанная длительность ограничивается MAXSEC',
       scalePlaybackLength(RATE, RATE * 180, RATE * 2, RATE * 180) === RATE * 180);
+    ok('Sync: четыре цикла сохраняются после понижения на октаву',
+      scalePlaybackLength(RATE, RATE * 4, RATE * 2, RATE * 180) === RATE * 8);
+    ok('Sync: компактный циклический PCM и полная область воспроизведения масштабируются одинаково',
+      scalePlaybackLength(RATE, RATE * 4, RATE / 2, RATE * 180) === RATE * 2 &&
+      scalePlaybackLength(RATE * 4, RATE * 4, RATE * 2, RATE * 180) === RATE * 2);
   }
 
   // 7. Микс: панорама, повтор, сдвиг

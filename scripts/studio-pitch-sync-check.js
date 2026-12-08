@@ -12,11 +12,13 @@ const durationEnd = app.indexOf('function trackEnd(t)', durationStart);
 const durationBody = durationStart >= 0 && durationEnd > durationStart
   ? app.slice(durationStart, durationEnd)
   : '';
-check('Project duration includes pitch-shifted PCM length',
-  durationBody.includes('E.pitchShiftLength(baseSamples, pitchSemitones)'));
-check('Project duration scales generated loops before adding effect tails',
-  durationBody.includes('t.unit ? t.unit.length : 0') &&
-  durationBody.includes('(t.repeats || 1)') &&
+check('Project duration calculates generated repeats and imported PCM in samples',
+  durationBody.includes('var baseSamples = genKind(t)') &&
+  durationBody.includes('(t.unit ? t.unit.length : 0) * (t.repeats || 1)') &&
+  durationBody.includes('(t.L ? t.L.length : 0)'));
+check('Project duration applies pitch-shifted sample length before effect tails',
+  durationBody.includes('E.pitchShiftLength(baseSamples, pitchSemitones)') &&
+  durationBody.includes('pitchedSamples / RATE') &&
   durationBody.includes('base + effectTailSec(t)'));
 
 const sourceStart = app.indexOf('function srcOf(t)');
@@ -24,17 +26,20 @@ const sourceEnd = app.indexOf('function rebuildMix()', sourceStart);
 const sourceBody = sourceStart >= 0 && sourceEnd > sourceStart
   ? app.slice(sourceStart, sourceEnd)
   : '';
-check('Pitch processing rescales the full playback range, preserving generated repeats',
-  sourceBody.includes('E.scalePlaybackLength(sourceLengthBeforePitch, play, L.length, MAXSEC * RATE)'));
-check('Pitch scaling runs before the post-pitch effects chain',
-  sourceBody.indexOf('E.scalePlaybackLength(') >= 0 &&
-  sourceBody.indexOf('E.scalePlaybackLength(') < sourceBody.indexOf('// Шумовой гейт'));
 const pitchStart = sourceBody.indexOf('// Транспозиция');
 const pitchEnd = sourceBody.indexOf('// Шумовой гейт', pitchStart);
 const pitchBody = pitchStart >= 0 && pitchEnd > pitchStart
   ? sourceBody.slice(pitchStart, pitchEnd)
   : '';
-check('Old one-buffer-only playback assignment is removed from pitch processing',
+check('Pitch processing rescales full playback length and preserves generated repeats',
+  pitchBody.includes('var sourceLengthBeforePitch = L.length') &&
+  pitchBody.includes('var playbackLengthBeforePitch = play') &&
+  pitchBody.includes('E.scalePlaybackLength(sourceLengthBeforePitch, playbackLengthBeforePitch, L.length, MAXSEC * RATE)'));
+check('Pitch scaling runs before the post-pitch effects chain',
+  pitchStart >= 0 && pitchEnd > pitchStart &&
+  pitchStart < sourceBody.indexOf('E.applyGate(') &&
+  pitchStart < sourceBody.indexOf('E.applyTrackEqAutomation('));
+check('Pitch scaling no longer collapses playback to a single PCM buffer',
   pitchBody.length > 0 && !pitchBody.includes('play = L.length;'));
 
 if (failures) {
