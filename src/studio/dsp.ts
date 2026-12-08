@@ -1070,16 +1070,18 @@ export function mixdown(srcs: MixSrc[], total: number): { L: Float32Array; R: Fl
   return { L, R };
 }
 
-/** Опускает уровень, если в миксе есть пики выше 0,98: чтобы предпрослушивание не хрипело. Возвращает опускание в дБ */
+/** Опускает уровень по истинному пику (×4), сохраняя запас до 0 dBTP. Возвращает снижение в дБ. */
 export function guardPeaks(L: Float32Array, R: Float32Array): number {
-  const p = samplePeak([L, R]);
-  if (p <= 0.98) return 0;
-  const k = 0.98 / p;
+  // Межсэмпловый выброс может превышать максимальный PCM-отсчёт и вызвать перегруз
+  // при воспроизведении через ЦАП или при последующем преобразовании.
+  const peak = truePeak([L, R]);
+  if (!Number.isFinite(peak) || peak <= 0.98) return 0;
+  const gain = 0.98 / peak;
   for (let i = 0; i < L.length; i++) {
-    L[i] *= k;
-    R[i] *= k;
+    L[i] *= gain;
+    R[i] *= gain;
   }
-  return -toDb(k);
+  return -toDb(gain);
 }
 
 // ------------------------------------------------------------------------------------------------ вспомогательное

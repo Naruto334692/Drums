@@ -176,6 +176,13 @@ async function main() {
     const sp = samplePeak([x]);
     const tp = truePeak([x]);
     ok('Истинный пик выше пика по отсчётам', tp > sp * 1.3 && near(toDb(tp), 0, 0.3), `sample=${toDb(sp).toFixed(2)} dB, true=${toDb(tp).toFixed(2)} dBTP`);
+    const guardLeft = Float32Array.from(x);
+    const guardRight = Float32Array.from(x);
+    const guardedReduction = guardPeaks(guardLeft, guardRight);
+    ok('Защита микса учитывает межсэмпловый true peak',
+      guardedReduction > 0 && truePeak([guardLeft, guardRight]) <= 0.98001 &&
+      samplePeak([guardLeft, guardRight]) <= 0.98001,
+      'снижение ' + guardedReduction.toFixed(2) + ' дБ');
   }
 
   // 3. Лимитер: ни один отсчёт не выше потолка, тихие участки не тронуты
