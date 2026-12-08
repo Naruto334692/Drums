@@ -37,6 +37,8 @@
   var ctx = null;
   var outGain = null;
   var meterL = null, meterR = null, meterDataL = null, meterDataR = null;
+  var specNode = null, specData = null;        // спектральный анализатор
+  var tapTimes = [];                           // тэп-темп
   var workletReady = false;
   var voiceInput = { deviceId: '', gainDb: 0, monitor: false, noiseSuppression: false, echoCancellation: false, autoGainControl: false };
 
@@ -69,7 +71,6 @@
     historyApplying=true;
     S.bpm=s.bpm;S.metro=s.metro;S.countIn=s.countIn;S.latency=s.latency;
     S.settings=Object.assign({},s.settings);S.preset=s.preset;S.nextId=s.nextId;
-    trackAudioCache.clear();
     S.tracks=s.tracks.map(function(t){var c=Object.assign({},t);if(t.params)c.params=Object.assign({},t.params);if(t.fx)c.fx=Object.assign({},t.fx);c.automation={gain:E.normalizeAutomationPoints(t.automation&&t.automation.gain,-40,6),pan:E.normalizeAutomationPoints(t.automation&&t.automation.pan,-1,1),delay:E.normalizeAutomationPoints(t.automation&&t.automation.delay,0,100),reverb:E.normalizeAutomationPoints(t.automation&&t.automation.reverb,0,100),low:E.normalizeAutomationPoints(t.automation&&t.automation.low,-12,12),mid:E.normalizeAutomationPoints(t.automation&&t.automation.mid,-12,12),high:E.normalizeAutomationPoints(t.automation&&t.automation.high,-12,12),comp:E.normalizeAutomationPoints(t.automation&&t.automation.comp,0,100)};if(c.L)pendingAudio[String(c.id)]=true;return c;});
     $('bpm').value=S.bpm;$('lat').value=S.latency;
     $('metro').setAttribute('aria-pressed',String(S.metro));$('countin').setAttribute('aria-pressed',String(S.countIn));
@@ -149,6 +150,12 @@
       meterL.connect(merger, 0, 0);
       meterR.connect(merger, 0, 1);
       merger.connect(ctx.destination);
+      // спектральный анализатор (стерео сумма) для визуализации
+      specNode = ctx.createAnalyser();
+      specNode.fftSize = 2048;
+      specNode.smoothingTimeConstant = 0.72;
+      specData = new Float32Array(specNode.frequencyBinCount);
+      outGain.connect(specNode);
       // задержка по умолчанию — оценка самого браузера, если он её сообщает; подстроить можно вручную
       if (!S.latencySet) {
         var est = Math.round(1000 * ((ctx.baseLatency || 0) + (ctx.outputLatency || 0)));
@@ -189,12 +196,7 @@
     return tail;
   }
   function trackDur(t) {
-    var baseSamples = genKind(t)
-      ? Math.min(MAXSEC * RATE, Math.floor((t.unit ? t.unit.length : 0) * (t.repeats || 1)))
-      : (t.L ? t.L.length : 0);
-    var pitchSemitones = t.fx && Number.isFinite(t.fx.pitchSemitones) ? t.fx.pitchSemitones : 0;
-    if (pitchSemitones) baseSamples = E.pitchShiftLength(baseSamples, pitchSemitones);
-    var base = Math.min(MAXSEC, baseSamples / RATE);
+    var base = genKind(t) ? Math.min(MAXSEC, unitSec(t) * t.repeats) : (t.L ? t.L.length / RATE : 0);
     return Math.min(MAXSEC, base + effectTailSec(t));
   }
   function trackEnd(t) { return t.offset / 1000 + trackDur(t); }
@@ -252,124 +254,7 @@
   }
 
   // ---------------------------------------------------------------------------------------------- микс
-  // Кэшируем DSP-результат отдельно на каждую дорожку. Перемещения, громкость,
-  // mute/solo и баланс не меняют обработанный PCM, поэтому не запускают DSP повторно.
-  // Map хранит сами PCM-буферы с жёстким лимитом; WeakMap не удерживает удалённые дорожки.
-  function createTrackAudioCache(maxBytes) {
-    var byTrack = new WeakMap();
-    var entries = new Map();
-    var usedBytes = 0;
-    var nextId = 1;
-    maxBytes = Number.isFinite(maxBytes) && maxBytes > 0 ? Math.floor(maxBytes) : 0;
-
-    function byteLength(value) {
-      var left = value && value.L && Number.isFinite(value.L.byteLength) ? value.L.byteLength : 0;
-      var right = value && value.R && Number.isFinite(value.R.byteLength) ? value.R.byteLength : 0;
-      return left + right;
-    }
-    function drop(track, record) {
-      var current = record || byTrack.get(track);
-      if (!current) return;
-      var entry = entries.get(current.id);
-      if (entry) {
-        entries.delete(current.id);
-        usedBytes = Math.max(0, usedBytes - entry.bytes);
-      }
-      byTrack.delete(track);
-    }
-    function get(track, key) {
-      var record = byTrack.get(track);
-      if (!record) return null;
-      if (record.key !== key) {
-        drop(track, record);
-        return null;
-      }
-      var entry = entries.get(record.id);
-      if (!entry) {
-        byTrack.delete(track);
-        return null;
-      }
-      // Перенос записи в конец Map обновляет её позицию в LRU.
-      entries.delete(record.id);
-      entries.set(record.id, entry);
-      return entry.value;
-    }
-    function set(track, key, value) {
-      var previous = byTrack.get(track);
-      if (previous) drop(track, previous);
-      var size = byteLength(value);
-      if (size <= 0 || size > maxBytes) return false;
-      var id = nextId++;
-      entries.set(id, { value: value, bytes: size });
-      byTrack.set(track, { key: key, id: id });
-      usedBytes += size;
-      while (usedBytes > maxBytes && entries.size) {
-        var oldestId = entries.keys().next().value;
-        var oldest = entries.get(oldestId);
-        entries.delete(oldestId);
-        usedBytes = Math.max(0, usedBytes - oldest.bytes);
-      }
-      return entries.has(id);
-    }
-    function remove(track) {
-      var record = byTrack.get(track);
-      if (!record) return false;
-      drop(track, record);
-      return true;
-    }
-    function clear() {
-      byTrack = new WeakMap();
-      entries.clear();
-      usedBytes = 0;
-    }
-    function stats() {
-      return { bytes: usedBytes, entries: entries.size, maxBytes: maxBytes };
-    }
-    return { get: get, set: set, delete: remove, clear: clear, stats: stats };
-  }
-  var trackAudioCache = createTrackAudioCache(48 * 1024 * 1024);
-  var trackSourceIds = new WeakMap();
-  var nextTrackSourceId = 1;
-  function trackSourceId(buffer) {
-    if (!buffer || (typeof buffer !== 'object' && typeof buffer !== 'function')) return 0;
-    var id = trackSourceIds.get(buffer);
-    if (!id) {
-      id = nextTrackSourceId++;
-      trackSourceIds.set(buffer, id);
-    }
-    return id;
-  }
-  function srcCacheKey(t) {
-    var generated = genKind(t);
-    var automation = t.automation || {};
-    var sourceAutomation = {
-      low: automation.low || [],
-      mid: automation.mid || [],
-      high: automation.high || [],
-      comp: automation.comp || [],
-      delay: automation.delay || [],
-      reverb: automation.reverb || []
-    };
-    var hasTimedSourceAutomation = sourceAutomation.low.length || sourceAutomation.mid.length ||
-      sourceAutomation.high.length || sourceAutomation.comp.length ||
-      sourceAutomation.delay.length || sourceAutomation.reverb.length;
-    return [
-      generated ? 'generated' : 'imported',
-      trackSourceId(generated ? t.unit : t.L),
-      generated ? 0 : trackSourceId(t.R),
-      generated ? S.bpm : 0,
-      generated ? (t.repeats || 1) : 0,
-      t.clean ? 1 : 0,
-      hasTimedSourceAutomation ? t.offset : 0,
-      JSON.stringify(t.fx || {}),
-      JSON.stringify(sourceAutomation)
-    ].join('|');
-  }
-
   function srcOf(t) {
-    var cacheKey = srcCacheKey(t);
-    var cached = trackAudioCache.get(t, cacheKey);
-    if (cached) return cached;
     var L, R = null, play;
     var fx = t.fx || {};
     if (genKind(t)) {
@@ -388,13 +273,11 @@
       R = t.R ? Float32Array.from(t.R) : null;
       play = t.L.length;
     }
-    // Транспозиция — самой первой, до любой обработки. Для циклических дорожек
-    // масштабируем весь диапазон повтора вместе с длиной одного PCM-цикла.
+    // Транспозиция — самой первой, до любой обработки
     if (fx.pitchSemitones) {
-      var sourceLengthBeforePitch = L.length;
       var pitched = E.applyPitchShift(L, R, fx.pitchSemitones);
       L = pitched.L; R = pitched.R !== null ? pitched.R : R;
-      play = E.scalePlaybackLength(sourceLengthBeforePitch, play, L.length, MAXSEC * RATE);
+      play = L.length;
     }
     // Шумовой гейт — до EQ, чтобы убирать фоновый шум ещё до обработки
     if (fx.gateThreshold != null && fx.gateThreshold > -79) {
@@ -450,9 +333,7 @@
     if (fx.flangerDepth) {
       E.applyFlanger(L, R, { depth: fx.flangerDepth }, RATE);
     }
-    var rendered = { L: L, R: R, play: play };
-    trackAudioCache.set(t, cacheKey, rendered);
-    return rendered;
+    return { L: L, R: R, play: play };
   }
   function rebuildMix() {
     clearTimeout(S.mixTimer);
@@ -607,6 +488,44 @@
     paint(meterDataL, 'masterMeterLFill', 'masterMeterLValue');
     paint(meterDataR, 'masterMeterRFill', 'masterMeterRValue');
   }
+  function drawSpectrum() {
+    var cv = $('specCanvas');
+    if (!cv || !specNode || !specData) return;
+    // синхронизируем физический размер с CSS-размером
+    var rect = cv.getBoundingClientRect();
+    var dpr = Math.min(window.devicePixelRatio || 1, 2);
+    var cw = Math.round(rect.width * dpr), ch = Math.round(rect.height * dpr);
+    if (cv.width !== cw || cv.height !== ch) { cv.width = cw; cv.height = ch; }
+    specNode.getFloatFrequencyData(specData);
+    var w = cv.width, h = cv.height;
+    var g = cv.getContext('2d');
+    g.clearRect(0, 0, w, h);
+    var bins = specData.length;
+    var barW = Math.max(1, Math.floor(w / 64));
+    var barCount = Math.floor(w / (barW + 1));
+    // логарифмический маппинг частот: 20 Гц — 20 кГц
+    var nyq = RATE / 2;
+    var logMin = Math.log10(20), logMax = Math.log10(nyq);
+    for (var i = 0; i < barCount; i++) {
+      var t = i / barCount;
+      var freq = Math.pow(10, logMin + t * (logMax - logMin));
+      var bin = Math.round((freq / nyq) * bins);
+      if (bin >= bins) bin = bins - 1;
+      var db = specData[bin];  // -Infinity ... 0 dBFS
+      var norm = Math.max(0, (db + 90) / 90);  // 0..1 (нижняя граница -90 дБ)
+      var barH = Math.round(norm * h);
+      var x = i * (barW + 1);
+      // цвет: лайм на низах, желтый выше
+      var hue = t < 0.4 ? 'rgba(168,255,0,' : 'rgba(252,238,10,';
+      g.fillStyle = hue + (0.3 + norm * 0.7).toFixed(2) + ')';
+      g.fillRect(x, h - barH, barW, barH);
+      // неоновый блик сверху
+      if (barH > 2) {
+        g.fillStyle = t < 0.4 ? 'rgba(200,255,100,0.9)' : 'rgba(255,248,80,0.9)';
+        g.fillRect(x, h - barH, barW, 2);
+      }
+    }
+  }
   function updateClock() {
     var dur = projDur();
     var pos = S.playing ? curPos() : S.pos;
@@ -621,6 +540,7 @@
     }
     if (S.rec) updateRecUi();
     updateOutputMeter();
+    drawSpectrum();
   }
 
   // ---------------------------------------------------------------------------------------------- предпрослушивание
@@ -886,24 +806,16 @@
     $('tracks').style.pointerEvents = '';
     S.pos = r.pos0;
     updatePlayUi();
+    var all = new Float32Array(r.total);
+    var o = 0;
+    r.chunks.forEach(function (d) { all.set(d, o); o += d.length; });
     var startIdx = r.startFrame - (r.frame0 || 0) + Math.round((S.latency / 1000) * r.sr);
-    if (r.cancelled || r.frame0 == null || startIdx >= r.total - 1) {
-      r.chunks.length = 0;
-      status('Запись отменена.');
-      changed(true);
-      return;
-    }
-    var data;
-    if (r.sr === RATE) {
-      // При совпадающей частоте собираем сразу готовый буфер, без полной копии промежуточного PCM.
-      data = E.collectPcmChunks(r.chunks, r.total, startIdx, MAXSEC * RATE);
-    } else {
-      // Ресемплинг читает из исходных блоков напрямую и создаёт только итоговый PCM-буфер.
-      var targetLength = Math.round((Math.max(0, startIdx < 0 ? r.total - startIdx : r.total - startIdx) * RATE) / r.sr);
-      data = E.resamplePcmChunks(r.chunks, r.total, startIdx, targetLength, MAXSEC * RATE);
-    }
-    // Блоки AudioWorklet больше не нужны после сборки итогового буфера.
-    r.chunks.length = 0;
+    if (r.cancelled || r.frame0 == null || startIdx >= all.length - 1) { status('Запись отменена.'); changed(true); return; }
+    var data = startIdx > 0 ? all.subarray(startIdx) : all;
+    if (startIdx < 0) { var pad = new Float32Array(data.length - startIdx); pad.set(data, -startIdx); data = pad; }
+    if (r.sr !== RATE) data = E.fitTo(data, Math.round((data.length * RATE) / r.sr), false);
+    else data = Float32Array.from(data);
+    if (data.length > MAXSEC * RATE) data = data.slice(0, MAXSEC * RATE);
     if (data.length < RATE * 0.3) { status('Запись слишком короткая, дорожка не создана.', true); changed(true); return; }
     var n = S.tracks.filter(function (t) { return t.kind === 'voice'; }).length + 1;
     var t = addTrack({ kind: 'voice', name: 'Голос ' + n, L: data, R: null, offset: Math.round(r.pos0 * 1000), clean: false });
@@ -1259,8 +1171,6 @@
     updateClock();
   }
   function removeTrack(id) {
-    var removed = S.tracks.filter(function (t) { return t.id === id; })[0];
-    if (removed) trackAudioCache.delete(removed);
     S.tracks = S.tracks.filter(function (t) { return t.id !== id; });
     if (S.panel && S.panel.trackId === id) closePanel();
     idbDel('a:' + id);
@@ -1578,6 +1488,22 @@
     status('Файл «' + name + '» отправлен на скачивание. Если ничего не скачалось, открой студию в приложении.');
   }
 
+  function exportWav(which) {
+    if (S.busy) { status('Дождись конца обработки.', true); return; }
+    if (!S.tracks.length) { status('Нет дорожек для экспорта.', true); return; }
+    status('Собираю ' + (which === 'master' ? 'мастер' : 'микс') + '…');
+    var buf = (which === 'master' && masterFresh()) ? S.master.buf : mixFresh().buf;
+    var L = buf.getChannelData(0);
+    var R = buf.getChannelData(1);
+    var bytes = E.encodeWav16(L, R, RATE);
+    var date = new Date();
+    var stamp = date.getFullYear() + '-' + String(date.getMonth() + 1).padStart(2, '0') + '-' + String(date.getDate()).padStart(2, '0');
+    var label = which === 'master' ? 'master' : 'mix';
+    var name = 'music-master-' + label + '-' + stamp + '.wav';
+    if (window.ReactNativeWebView) sendNative(name, bytes, 'audio/wav', label);
+    else downloadBlob(name, bytes, 'audio/wav');
+  }
+
   function projectMeta() {
     return {
       v:1,bpm:S.bpm,nextId:S.nextId,latency:S.latency,metro:S.metro,countIn:S.countIn,
@@ -1725,7 +1651,6 @@
       stopSrc();
       S.playing = false;
       S.pos = 0;
-      trackAudioCache.clear();
       S.tracks = pending.tracks;
       S.nextId = pending.meta.nextId;
       S.bpm = pending.meta.bpm;
@@ -1957,7 +1882,6 @@
       stopSrc();
       S.playing = false;
       S.pos = 0;
-      trackAudioCache.clear();
       S.tracks = staged;
       S.nextId = meta.nextId || 1;
       S.latency = meta.latency || 0;
@@ -2186,6 +2110,45 @@
       file.text().then(importProjectText).catch(function () { status('Не удалось прочитать выбранный проект.', true); });
     });
     window.addEventListener('resize', function () { S.tracks.forEach(function () { /* перерисуем ниже */ }); renderTracks(); });
+
+    // ─── Клавиатурные сокращения ─────────────────────────────────────
+    document.addEventListener('keydown', function (e) {
+      var tag = (document.activeElement || {}).tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.code === 'Space') {
+        e.preventDefault();
+        if (S.rec) stopRec();
+        else if (S.playing) pausePlay();
+        else startSrc(S.pos);
+      } else if (e.code === 'KeyR' || e.code === 'Home') {
+        e.preventDefault();
+        seek(0);
+      } else if (e.code === 'KeyT') {
+        e.preventDefault();
+        tapTempo();
+      } else if (e.code === 'KeyM' && S.rec) {
+        e.preventDefault();
+        stopRec();
+      }
+    });
+
+    // ─── Тэп-темп ─────────────────────────────────────────────────────
+    function tapTempo() {
+      var now = performance.now();
+      tapTimes = tapTimes.filter(function (t) { return now - t < 3000; });
+      tapTimes.push(now);
+      if (tapTimes.length < 2) { status('Тэп ещё раз…'); return; }
+      var intervals = [];
+      for (var i = 1; i < tapTimes.length; i++) intervals.push(tapTimes[i] - tapTimes[i - 1]);
+      var avg = intervals.reduce(function (a, b) { return a + b; }, 0) / intervals.length;
+      var newBpm = Math.round(60000 / avg);
+      newBpm = Math.max(40, Math.min(240, newBpm));
+      $('bpm').value = newBpm;
+      var ev = new Event('change'); $('bpm').dispatchEvent(ev);
+      status('BPM: ' + newBpm + ' (тэп ×' + tapTimes.length + ')');
+    }
+    $('tapTempo').addEventListener('click', tapTempo);
     idbGet('fx-presets').then(function (presets) {
       if (Array.isArray(presets)) {
         S.fxPresets = presets.slice(0, 30).filter(function (p) {
