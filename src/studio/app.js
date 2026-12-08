@@ -39,6 +39,7 @@
   var meterL = null, meterR = null, meterDataL = null, meterDataR = null;
   var specNode = null, specData = null;        // спектральный анализатор
   var tapTimes = [];                           // тэп-темп
+  var masterVolDb = 0;                         // громкость мастер-шины, дБ
   var workletReady = false;
   var voiceInput = { deviceId: '', gainDb: 0, monitor: false, noiseSuppression: false, echoCancellation: false, autoGainControl: false };
 
@@ -135,6 +136,7 @@
       var AC = window.AudioContext || window.webkitAudioContext;
       try { ctx = new AC({ sampleRate: RATE }); } catch (e) { ctx = new AC(); }
       outGain = ctx.createGain();
+      outGain.gain.value = E.fromDb(masterVolDb);
       // Разделяем стереосигнал на два анализатора и собираем его обратно без изменения аудио.
       var splitter = ctx.createChannelSplitter(2);
       var merger = ctx.createChannelMerger(2);
@@ -541,6 +543,20 @@
     if (S.rec) updateRecUi();
     updateOutputMeter();
     drawSpectrum();
+    updateBeatLed(pos);
+  }
+  var lastBeatNum = -1;
+  function updateBeatLed(pos) {
+    var led = $('beatLed');
+    if (!led) return;
+    if (!S.playing && !S.rec) { led.className = 'beat-led'; return; }
+    var beatSecs = beatSec();
+    var beatNum = Math.floor(pos / beatSecs);
+    var phase = (pos % beatSecs) / beatSecs; // 0..1 внутри такта
+    var isDown = phase < 0.18;
+    var isFirst = (beatNum % 4) === 0;
+    led.className = 'beat-led' + (isDown ? (isFirst ? ' beat-led-1' : ' beat-led-n') : '');
+    lastBeatNum = beatNum;
   }
 
   // ---------------------------------------------------------------------------------------------- предпрослушивание
@@ -843,6 +859,16 @@
     }
     return m;
   }
+  // Преобразует #rrggbb → [r,g,b]
+  function hexRgb(hex) {
+    var v = parseInt(hex.slice(1), 16);
+    return [(v >> 16) & 255, (v >> 8) & 255, v & 255];
+  }
+  function hexAlpha(hex, a) {
+    var c = hexRgb(hex);
+    return 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',' + a + ')';
+  }
+
   function drawLane(t, cv) {
     var dpr = Math.min(2, window.devicePixelRatio || 1);
     var w = cv.clientWidth, hh = cv.clientHeight;
@@ -852,22 +878,47 @@
     var g = cv.getContext('2d');
     g.scale(dpr, dpr);
     var dur = projDur(), pps = w / dur, color = KINDS[t.kind].color;
+
+    // фоновая полоска дорожки с цветом трека
+    var bgGrad = g.createLinearGradient(0, 0, 0, hh);
+    bgGrad.addColorStop(0, hexAlpha(color, 0.04));
+    bgGrad.addColorStop(0.5, hexAlpha(color, 0.10));
+    bgGrad.addColorStop(1, hexAlpha(color, 0.04));
+    g.fillStyle = bgGrad;
+    g.fillRect(0, 0, w, hh);
+
     // линии тактов
-    g.fillStyle = 'rgba(252,238,10,0.10)';
+    g.fillStyle = hexAlpha(color, 0.14);
     var bar = beatSec() * 4;
     for (var b = 0; b * bar < dur; b++) g.fillRect(Math.round(b * bar * pps), 0, 1, hh);
+
     var x0 = (t.offset / 1000) * pps, x1 = trackEnd(t) * pps;
     var a = Math.max(0, Math.floor(x0)), z = Math.min(w, Math.ceil(x1));
-    g.globalAlpha = 0.16;
-    g.fillStyle = color;
-    g.fillRect(a, 2, z - a, hh - 4);
-    g.globalAlpha = t.mute ? 0.35 : 1;
+    g.globalAlpha = t.mute ? 0.30 : 1;
     var mid = hh / 2;
+
+    // неоновая форма волны — градиент + glow
+    var waveGrad = g.createLinearGradient(0, 0, 0, hh);
+    waveGrad.addColorStop(0,   hexAlpha(color, 0.08));
+    waveGrad.addColorStop(0.3, hexAlpha(color, 0.65));
+    waveGrad.addColorStop(0.5, color);
+    waveGrad.addColorStop(0.7, hexAlpha(color, 0.65));
+    waveGrad.addColorStop(1,   hexAlpha(color, 0.08));
+
+    g.shadowColor = color;
+    g.shadowBlur = 4 * dpr;
+    g.fillStyle = waveGrad;
     for (var x = a; x < z; x++) {
       var p = peakRange(t, (x - x0) / pps, (x + 1 - x0) / pps);
-      var amp = Math.min(1, p * E.fromDb(t.gainDb)) * (mid - 3);
+      var amp = Math.min(1, p * E.fromDb(t.gainDb)) * (mid - 2);
       g.fillRect(x, mid - amp, 1, Math.max(1, amp * 2));
     }
+    g.shadowBlur = 0;
+
+    // центральная линия
+    g.globalAlpha = 0.18;
+    g.fillStyle = color;
+    g.fillRect(a, mid - 1, z - a, 1);
     g.globalAlpha = 1;
   }
   function slider(label, min, max, step, value, fmtFn, onInput) {
@@ -2090,6 +2141,11 @@
     $('doMaster').addEventListener('click', doMaster);
     $('listenMix').addEventListener('click', function () { listen('mix'); });
     $('listenMaster').addEventListener('click', function () { listen('master'); });
+    $('masterVolSlider').addEventListener('input', function () {
+      masterVolDb = parseFloat(this.value);
+      $('masterVolOut').textContent = (masterVolDb > 0 ? '+' : '') + masterVolDb.toFixed(1) + ' дБ';
+      if (outGain) outGain.gain.value = E.fromDb(masterVolDb);
+    });
     $('expMix').addEventListener('click', function () { exportWav('mix'); });
     $('expMaster').addEventListener('click', function () { if (masterFresh()) exportWav('master'); });
     $('expProject').addEventListener('click', exportProject);

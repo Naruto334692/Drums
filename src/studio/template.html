@@ -243,6 +243,21 @@ td.good { color: var(--lime); text-shadow: 0 0 8px rgba(168,255,0,.5); }
   box-shadow: inset 0 0 20px rgba(0,0,0,.8);
 }
 .spec-canvas { display: block; width: 100%; height: 60px; }
+/* ─── Beat LED ─────────────────────────────────────────────────────── */
+.beat-led {
+  width: 14px; height: 14px; border-radius: 50%; flex-shrink: 0;
+  background: rgba(252,238,10,.12);
+  border: 1px solid rgba(252,238,10,.22);
+  transition: background .04s, box-shadow .04s;
+}
+.beat-led-1 {
+  background: var(--ink);
+  box-shadow: 0 0 6px var(--ink), 0 0 18px var(--ink), 0 0 36px rgba(252,238,10,.5);
+}
+.beat-led-n {
+  background: rgba(252,238,10,.55);
+  box-shadow: 0 0 5px var(--ink), 0 0 12px rgba(252,238,10,.4);
+}
 /* ─── Тэп-темп ────────────────────────────────────────────────────── */
 #tapTempo {
   letter-spacing: .06em; font-size: 10px;
@@ -288,6 +303,7 @@ td.good { color: var(--lime); text-shadow: 0 0 8px rgba(168,255,0,.5); }
     <div class="row">
       <button id="toStart" type="button" aria-label="В начало" title="В начало (R / Home)">⏮</button>
       <button id="play" class="primary grow" type="button" title="Играть / Пауза (Пробел)">▶ Играть</button>
+      <div id="beatLed" class="beat-led" aria-hidden="true" title="Метроном"></div>
       <button id="rec" class="rec grow" type="button" aria-pressed="false" title="Запись (● / Пробел)">● Запись</button>
     </div>
     <div class="row" style="gap:4px">
@@ -365,6 +381,11 @@ td.good { color: var(--lime); text-shadow: 0 0 8px rgba(168,255,0,.5); }
     <div class="sliders" id="msliders"></div>
     <div class="row"><button id="doMaster" class="primary grow" type="button">Обработать</button></div>
     <p id="mstatus" class="small" aria-live="polite"></p>
+    <div class="ctl" style="margin-bottom:2px">
+      <span>Громкость</span>
+      <input id="masterVolSlider" type="range" min="-40" max="6" step="0.5" value="0" aria-label="Громкость мастер-шины">
+      <output id="masterVolOut">0.0 дБ</output>
+    </div>
     <div class="spec-wrap" aria-hidden="true">
       <canvas id="specCanvas" class="spec-canvas" width="512" height="60"></canvas>
     </div>
