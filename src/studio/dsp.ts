@@ -490,12 +490,20 @@ export function truePeak(chs: Float32Array[]): number {
     for (let i = 0; i < n - 1; i++) {
       // между двумя тихими отсчётами выброса не бывает: считаем только там, где рядом есть громкие
       if (Math.abs(x[i]) < gate && Math.abs(x[i + 1]) < gate) continue;
+      const interior = i >= 3 && i + 4 < n;
       for (let p = 0; p < 3; p++) {
         const c = TP_COEF[p];
         let acc = 0;
-        for (let k = -3; k <= 4; k++) {
-          const j = i + k;
-          if (j >= 0 && j < n) acc += x[j] * c[k + 3];
+        if (interior) {
+          // На основной части сигнала — быстрый путь без проверки границ для каждого tap.
+          for (let k = -3; k <= 4; k++) acc += x[i + k] * c[k + 3];
+        } else {
+          // На краях продолжаем сигнал крайним отсчётом, а не неявной тишиной.
+          // Это предотвращает искусственный импульс для постоянного уровня у начала/конца файла.
+          for (let k = -3; k <= 4; k++) {
+            const j = Math.max(0, Math.min(n - 1, i + k));
+            acc += x[j] * c[k + 3];
+          }
         }
         const a = Math.abs(acc);
         if (a > tp) tp = a;
