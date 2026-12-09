@@ -1647,40 +1647,104 @@
 
   // ---------------------------------------------------------------------------------------------- экспорт
   var ackWait = null;
-  window.__ack = function (i) { if (ackWait && ackWait.i === i) { var r = ackWait.res; ackWait = null; r(); } };
+  var nativeExportBusy = false;
+  window.__ack = function (i) {
+    if (ackWait && ackWait.i === i) {
+      var pending = ackWait;
+      ackWait = null;
+      clearTimeout(pending.timer);
+      pending.resolve();
+    }
+  };
+  window.__exportError = function (msg) {
+    var message = String(msg || 'Ошибка передачи файла.');
+    if (ackWait) {
+      var pending = ackWait;
+      ackWait = null;
+      clearTimeout(pending.timer);
+      pending.reject(new Error(message));
+    } else {
+      status(message, true);
+    }
+  };
   window.__exportDone = function (ok, msg) { status(msg || (ok ? 'Готово.' : 'Не получилось сохранить файл.'), !ok); };
   function b64(u8) {
     var s = '';
     for (var i = 0; i < u8.length; i += 8192) s += String.fromCharCode.apply(null, u8.subarray(i, i + 8192));
     return btoa(s);
   }
+  function waitNativeAck(index, send) {
+    return new Promise(function (resolve, reject) {
+      if (ackWait) {
+        reject(new Error('Предыдущая операция экспорта ещё ожидается.'));
+        return;
+      }
+      var pending = { i: index, resolve: resolve, reject: reject, timer: 0 };
+      ackWait = pending;
+      pending.timer = setTimeout(function () {
+        if (ackWait === pending) {
+          ackWait = null;
+          reject(new Error(index === -1 ? 'телефон не подготовил файл' : 'телефон не ответил'));
+        }
+      }, 20000);
+      try {
+        send();
+      } catch (error) {
+        if (ackWait === pending) {
+          ackWait = null;
+          clearTimeout(pending.timer);
+        }
+        reject(error instanceof Error ? error : new Error(String(error)));
+      }
+    });
+  }
   async function sendNative(name, bytes, mimeType, kind, totalBytes, totalChunks) {
-    var CH = 96 * 1024;
-    var streaming = bytes && typeof bytes.next === 'function';
-    var size = Number.isSafeInteger(totalBytes) ? totalBytes : bytes.length;
-    var n = Number.isSafeInteger(totalChunks) ? totalChunks : Math.ceil(size / CH);
-    post({ t: 'exp-start', name: name, size: size, chunks: n, mime: mimeType || 'audio/wav', kind: kind || 'track' });
-    var sent = 0, sentBytes = 0;
-    async function sendChunk(chunk, index) {
-      var p = new Promise(function (res, rej) {
-        ackWait = { i: index, res: res };
-        setTimeout(function () { if (ackWait && ackWait.i === index) { ackWait = null; rej(new Error('телефон не ответил')); } }, 20000);
+    if (nativeExportBusy) throw new Error('Уже выполняется другой экспорт.');
+    nativeExportBusy = true;
+    try {
+      var CH = 96 * 1024;
+      var MAX_BYTES = 0xFFFFFFFF + 8;
+      var streaming = bytes && typeof bytes.next === 'function';
+      var size = Number.isSafeInteger(totalBytes) ? totalBytes : bytes.length;
+      var n = Number.isSafeInteger(totalChunks) ? totalChunks : Math.ceil(size / CH);
+      if (!Number.isSafeInteger(size) || size <= 0 || size > MAX_BYTES ||
+          !Number.isSafeInteger(n) || n <= 0 || n !== Math.ceil(size / CH)) {
+        throw new Error('Некорректный размер файла или число блоков экспорта.');
+      }
+      await waitNativeAck(-1, function () {
+        post({ t: 'exp-start', name: name, size: size, chunks: n, mime: mimeType || 'audio/wav', kind: kind || 'track' });
       });
-      post({ t: 'exp-chunk', i: index, b: b64(chunk) });
-      await p;
-      sent++;
-      sentBytes += chunk.length;
-      if (index % 8 === 0) status('Передаю файл: ' + Math.round((sent / n) * 100) + ' %');
+      var sent = 0, sentBytes = 0;
+      async function sendChunk(chunk, index) {
+        var requiredBytes = Math.min(CH, size - index * CH);
+        if (!(chunk instanceof Uint8Array) || chunk.length !== requiredBytes) {
+          throw new Error('Размер блока экспорта не совпадает с ожидаемым.');
+        }
+        await waitNativeAck(index, function () {
+          post({ t: 'exp-chunk', i: index, b: b64(chunk) });
+        });
+        sent++;
+        sentBytes += chunk.length;
+        if (index % 8 === 0) status('Передаю файл: ' + Math.round((sent / n) * 100) + ' %');
+      }
+      if (streaming) {
+        var item;
+        while (!(item = bytes.next()).done) await sendChunk(item.value, sent);
+      } else {
+        for (var i = 0; i < n; i++) await sendChunk(bytes.subarray(i * CH, Math.min(size, (i + 1) * CH)), i);
+      }
+      if (sent !== n || sentBytes !== size) throw new Error('Размер или число частей файла не совпадает с объявленным.');
+      await waitNativeAck(-2, function () { post({ t: 'exp-end' }); });
+      status('Файл готов. Выбери, куда его сохранить или отправить.');
+    } finally {
+      nativeExportBusy = false;
+      if (ackWait) {
+        var pending = ackWait;
+        ackWait = null;
+        clearTimeout(pending.timer);
+        pending.reject(new Error('Передача файла прервана.'));
+      }
     }
-    if (streaming) {
-      var item;
-      while (!(item = bytes.next()).done) await sendChunk(item.value, sent);
-    } else {
-      for (var i = 0; i < n; i++) await sendChunk(bytes.subarray(i * CH, Math.min(size, (i + 1) * CH)), i);
-    }
-    if (sent !== n || sentBytes !== size) throw new Error('Размер или число частей WAV не совпадает с объявленным.');
-    post({ t: 'exp-end' });
-    status('Файл готов. Выбери, куда его сохранить или отправить.');
   }
   function downloadBlob(name, bytes, mimeType) {
     var parts = Array.isArray(bytes) ? bytes : [bytes];

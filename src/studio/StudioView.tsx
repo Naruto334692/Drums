@@ -10,6 +10,7 @@ import { Btn, T } from '../components/ui';
 import { useTheme } from '../lib/theme';
 import { pickNativeAudioFile } from '../lib/nativeAudioImport';
 import { STUDIO_HTML } from './studioHtml';
+import { assertExportTransfer, expectedExportChunkLength } from './exportTransfer';
 
 interface WebViewHandle {
   injectJavaScript: (code: string) => void;
@@ -31,6 +32,9 @@ const B64_INDEX = (() => {
 })();
 
 export function fromBase64(s: string): Uint8Array {
+  if (!s.length || s.length % 4 !== 0 || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(s)) {
+    throw new Error('Получен повреждённый блок Base64.');
+  }
   let end = s.length;
   while (end > 0 && s.charCodeAt(end - 1) === 61) end--;
   const out = new Uint8Array(Math.floor((end * 3) / 4));
@@ -104,6 +108,8 @@ export function StudioView() {
   const handle = useRef<FileHandle | null>(null);
   const written = useRef(0);
   const expected = useRef(0);
+  const expectedChunks = useRef(0);
+  const receivedChunks = useRef(0);
   const exportMeta = useRef<{ mimeType: string; kind: 'track' | 'project' } | null>(null);
 
   const run = useCallback((code: string) => {
@@ -270,7 +276,10 @@ export function StudioView() {
       } else if (m.t === 'imp-pick') {
         await pickProjectFile();
       } else if (m.t === 'exp-start') {
-        closeFile();
+        if (file.current || handle.current) {
+          throw new Error('Предыдущая передача файла ещё не завершена.');
+        }
+        assertExportTransfer(m.size ?? Number.NaN, m.chunks ?? Number.NaN);
         const kind: 'track' | 'project' = m.kind === 'project' ? 'project' : 'track';
         const mimeType = m.mime || (kind === 'project' ? 'application/vnd.music-master.project+json' : 'audio/wav');
         const safe = safeFileName(String(m.name ?? (kind === 'project' ? 'music-master.mmproj' : 'music-master.wav')), 'music-master.wav');
@@ -281,35 +290,61 @@ export function StudioView() {
         file.current = f;
         handle.current = f.open(FileMode.WriteOnly);
         written.current = 0;
-        expected.current = m.size ?? 0;
+        expected.current = m.size!;
+        expectedChunks.current = m.chunks!;
+        receivedChunks.current = 0;
         exportMeta.current = { mimeType, kind };
-      } else if (m.t === 'exp-chunk' && handle.current && typeof m.b === 'string' && typeof m.i === 'number') {
+        run('window.__ack&&window.__ack(-1);');
+      } else if (m.t === 'exp-chunk') {
+        if (!handle.current || !file.current || typeof m.i !== 'number' ||
+            !Number.isSafeInteger(m.i) || m.i !== receivedChunks.current || typeof m.b !== 'string') {
+          throw new Error('Нарушен порядок блоков при передаче файла.');
+        }
         const bytes = fromBase64(m.b);
+        const requiredBytes = expectedExportChunkLength(expected.current, m.i);
+        if (bytes.length !== requiredBytes) {
+          throw new Error('Размер блока не совпадает с ожидаемым.');
+        }
         await handle.current.writeBytes(bytes);
         written.current += bytes.length;
+        receivedChunks.current += 1;
         run('window.__ack&&window.__ack(' + m.i + ');');
-      } else if (m.t === 'exp-end' && file.current) {
+      } else if (m.t === 'exp-end') {
+        if (!handle.current || !file.current) {
+          throw new Error('Передача файла не была начата.');
+        }
+        if (written.current !== expected.current || receivedChunks.current !== expectedChunks.current) {
+          throw new Error('Файл передался не полностью: количество или размер блоков не совпадает.');
+        }
         closeFile();
         const f = file.current;
         file.current = null;
-        if (expected.current && written.current !== expected.current) {
-          deleteTemporary(f);
-          reportExport(false, 'Файл передался не полностью. Попробуй ещё раз.');
-          return;
-        }
         const meta = exportMeta.current ?? { mimeType: 'audio/wav', kind: 'track' as const };
         setPendingExport({ file: f, name: f.name, mimeType: meta.mimeType, kind: meta.kind });
         setSaveName(f.name);
         setSaveFolder(meta.kind === 'project' ? 'Projects' : 'Tracks');
         setDestination('phone');
         setSaveError('');
+        expected.current = 0;
+        expectedChunks.current = 0;
+        receivedChunks.current = 0;
+        exportMeta.current = null;
+        run('window.__ack&&window.__ack(-2);');
       }
     } catch (error) {
       closeFile();
       deleteTemporary(file.current);
       file.current = null;
       const message = error instanceof Error ? error.message : String(error);
-      reportExport(false, 'Не удалось подготовить файл к сохранению: ' + message.slice(0, 100));
+      if (m.t === 'exp-start' || m.t === 'exp-chunk' || m.t === 'exp-end') {
+        expected.current = 0;
+        expectedChunks.current = 0;
+        receivedChunks.current = 0;
+        exportMeta.current = null;
+        const failure = 'Не удалось подготовить файл к сохранению: ' + message.slice(0, 100);
+        run('window.__exportError&&window.__exportError(' + JSON.stringify(failure) + ');');
+        reportExport(false, failure);
+      }
     }
   }, [closeFile, deleteTemporary, pickProjectFile, reportExport, run]);
 

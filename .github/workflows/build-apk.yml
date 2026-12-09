@@ -75,6 +75,9 @@ jobs:
       - name: Проверить DSP и звуковые тесты
         run: npx esbuild scripts/studio-check.ts --bundle --platform=node --format=cjs --outfile=/tmp/studio-check.js && node /tmp/studio-check.js
 
+      - name: Проверить чанковый протокол экспорта студии
+        run: npx esbuild scripts/studio-export-transfer-check.ts --bundle --platform=node --format=cjs --outfile=/tmp/studio-export-transfer-check.js && node /tmp/studio-export-transfer-check.js
+
       - name: Проверить синхронизацию транспозиции и циклических дорожек
         run: node scripts/studio-pitch-sync-check.js
 
