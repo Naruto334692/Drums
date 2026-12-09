@@ -2,7 +2,7 @@
 // Сборка и запуск: npx esbuild scripts/studio-check.ts --bundle --platform=node --format=cjs --outfile=/tmp/studio-check.js && node /tmp/studio-check.js
 import {
   RATE, loudness, truePeak, samplePeak, toDb, fromDb, meterPercent, limit, compress, master, MASTER_PRESETS, normalizeMasterSettings, DEFAULT_MASTER_SETTINGS, mixdown, guardPeaks, mixAutomationEffect, noiseGateStereo, applyTrackEq, applyTrackEqAutomation, applyTrackCompressor, applyTrackCompressorAutomation, applyTrackDelay, applyTrackReverb, normalizeTrackFx, copyTrackFx, DEFAULT_TRACK_FX, normalizeAutomationPoints, normalizeTrackAutomation, evaluateAutomation, pitchShiftLength, scalePlaybackLength, applyPitchShift,
-  fitTo, collectPcmChunks, resamplePcmChunks, prepareImportedAudioChannel, cleanVoice, encodeWav16, peaksOf, measure,
+  fitTo, collectPcmChunks, resamplePcmChunks, prepareImportedAudioChannel, cleanVoice, encodeWav16, encodeWav16Chunks, peaksOf, measure,
 } from '../src/studio/dsp';
 import { GROOVES, SOUNDS, renderGroove, renderInstrument, renderSound, pieceInfo, INSTRUMENTS } from '../src/studio/gen';
 
@@ -599,6 +599,24 @@ async function main() {
     const dv = new DataView(w.buffer);
     ok('WAV: заголовок', String.fromCharCode(...w.slice(0, 4)) === 'RIFF' && dv.getUint16(22, true) === 2 && dv.getUint32(24, true) === RATE && dv.getUint16(34, true) === 16);
     ok('WAV: значения', near(dv.getInt16(44 + 4, true), 16384, 2) && near(dv.getInt16(44 + 8, true), -16384, 2) && dv.getInt16(44 + 20, true) === 32767);
+    const streamed = Array.from(encodeWav16Chunks(l, Float32Array.from(l), RATE, 64));
+    const streamedBytes = new Uint8Array(streamed.reduce((sum, part) => sum + part.length, 0));
+    let streamedOffset = 0;
+    for (const part of streamed) { streamedBytes.set(part, streamedOffset); streamedOffset += part.length; }
+    const streamedView = new DataView(streamedBytes.buffer);
+    ok('WAV: потоковые части собираются в полный RIFF-файл',
+      streamedBytes.length === w.length && streamedBytes.length === 44 + l.length * 4 &&
+      String.fromCharCode(...streamedBytes.slice(0, 4)) === 'RIFF' &&
+      streamedView.getUint32(40, true) === l.length * 4);
+    ok('WAV: потоковые части соблюдают ограничение размера',
+      streamed.length > 1 && streamed.every((part) => part.length <= 64));
+    ok('WAV: порционный PCM совпадает с обычным кодированием с точностью дизеринга',
+      [0, 1, 2, 3, 4, 5].every((index) =>
+        Math.abs(streamedView.getInt16(44 + index * 2, true) - dv.getInt16(44 + index * 2, true)) <= 2));
+    let channelMismatchRejected = false;
+    try { Array.from(encodeWav16Chunks(l, new Float32Array(l.length - 1), RATE)); }
+    catch { channelMismatchRejected = true; }
+    ok('WAV: разные длины каналов отклоняются до экспорта', channelMismatchRejected);
   }
 
   console.log(fails ? `\nПровалено проверок: ${fails}` : '\nВсе проверки пройдены');

@@ -1654,23 +1654,37 @@
     for (var i = 0; i < u8.length; i += 8192) s += String.fromCharCode.apply(null, u8.subarray(i, i + 8192));
     return btoa(s);
   }
-  async function sendNative(name, bytes, mimeType, kind) {
-    var CH = 96 * 1024, n = Math.ceil(bytes.length / CH);
-    post({ t: 'exp-start', name: name, size: bytes.length, chunks: n, mime: mimeType || 'audio/wav', kind: kind || 'track' });
-    for (var i = 0; i < n; i++) {
+  async function sendNative(name, bytes, mimeType, kind, totalBytes, totalChunks) {
+    var CH = 96 * 1024;
+    var streaming = bytes && typeof bytes.next === 'function';
+    var size = Number.isSafeInteger(totalBytes) ? totalBytes : bytes.length;
+    var n = Number.isSafeInteger(totalChunks) ? totalChunks : Math.ceil(size / CH);
+    post({ t: 'exp-start', name: name, size: size, chunks: n, mime: mimeType || 'audio/wav', kind: kind || 'track' });
+    var sent = 0, sentBytes = 0;
+    async function sendChunk(chunk, index) {
       var p = new Promise(function (res, rej) {
-        ackWait = { i: i, res: res };
-        setTimeout(function () { if (ackWait && ackWait.i === i) { ackWait = null; rej(new Error('телефон не ответил')); } }, 20000);
+        ackWait = { i: index, res: res };
+        setTimeout(function () { if (ackWait && ackWait.i === index) { ackWait = null; rej(new Error('телефон не ответил')); } }, 20000);
       });
-      post({ t: 'exp-chunk', i: i, b: b64(bytes.subarray(i * CH, (i + 1) * CH)) });
+      post({ t: 'exp-chunk', i: index, b: b64(chunk) });
       await p;
-      if (i % 8 === 0) status('Передаю файл: ' + Math.round(((i + 1) / n) * 100) + ' %');
+      sent++;
+      sentBytes += chunk.length;
+      if (index % 8 === 0) status('Передаю файл: ' + Math.round((sent / n) * 100) + ' %');
     }
+    if (streaming) {
+      var item;
+      while (!(item = bytes.next()).done) await sendChunk(item.value, sent);
+    } else {
+      for (var i = 0; i < n; i++) await sendChunk(bytes.subarray(i * CH, Math.min(size, (i + 1) * CH)), i);
+    }
+    if (sent !== n || sentBytes !== size) throw new Error('Размер или число частей WAV не совпадает с объявленным.');
     post({ t: 'exp-end' });
     status('Файл готов. Выбери, куда его сохранить или отправить.');
   }
   function downloadBlob(name, bytes, mimeType) {
-    var url = URL.createObjectURL(new Blob([bytes], { type: mimeType || 'audio/wav' }));
+    var parts = Array.isArray(bytes) ? bytes : [bytes];
+    var url = URL.createObjectURL(new Blob(parts, { type: mimeType || 'audio/wav' }));
     var a = h('a', { href: url, download: name });
     document.body.appendChild(a);
     a.click();
@@ -1685,13 +1699,22 @@
     var buf = (which === 'master' && masterFresh()) ? S.master.buf : mixFresh().buf;
     var L = buf.getChannelData(0);
     var R = buf.getChannelData(1);
-    var bytes = E.encodeWav16(L, R, RATE);
     var date = new Date();
     var stamp = date.getFullYear() + '-' + String(date.getMonth() + 1).padStart(2, '0') + '-' + String(date.getDate()).padStart(2, '0');
     var label = which === 'master' ? 'master' : 'mix';
     var name = 'music-master-' + label + '-' + stamp + '.wav';
-    if (window.ReactNativeWebView) sendNative(name, bytes, 'audio/wav', label);
-    else downloadBlob(name, bytes, 'audio/wav');
+    var chunkBytes = 96 * 1024;
+    var firstFrames = Math.floor((chunkBytes - 44) / 4);
+    var nextFrames = Math.floor(chunkBytes / 4);
+    var totalBytes = 44 + L.length * 4;
+    var totalChunks = 1 + Math.ceil(Math.max(0, L.length - firstFrames) / nextFrames);
+    var wavChunks = E.encodeWav16Chunks(L, R, RATE, chunkBytes);
+    if (window.ReactNativeWebView) {
+      sendNative(name, wavChunks, 'audio/wav', label, totalBytes, totalChunks)
+        .catch(function (error) { status('Ошибка экспорта WAV: ' + (error && error.message ? error.message : String(error)), true); });
+    } else {
+      downloadBlob(name, Array.from(wavChunks), 'audio/wav');
+    }
   }
 
   function projectMeta() {

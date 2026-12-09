@@ -1340,37 +1340,94 @@ const rnd = () => {
   return (seed >>> 0) / 4294967296;
 };
 
-/** WAV, 16 бит, стерео, с шумом дизеринга (TPDF) при округлении */
-export function encodeWav16(L: Float32Array, R: Float32Array, fs = RATE): Uint8Array {
+/** Создаёт RIFF/WAVE PCM 16-bit stereo порциями, не выделяя весь файл одним буфером. */
+export function* encodeWav16Chunks(
+  L: Float32Array,
+  R: Float32Array,
+  fs = RATE,
+  chunkBytes = 96 * 1024,
+): Generator<Uint8Array, void, void> {
   const n = L.length;
-  const bytes = n * 4;
-  const out = new Uint8Array(44 + bytes);
-  const dv = new DataView(out.buffer);
-  const ascii = (o: number, s: string) => {
-    for (let i = 0; i < s.length; i++) dv.setUint8(o + i, s.charCodeAt(i));
-  };
-  ascii(0, 'RIFF');
-  dv.setUint32(4, 36 + bytes, true);
-  ascii(8, 'WAVE');
-  ascii(12, 'fmt ');
-  dv.setUint32(16, 16, true);
-  dv.setUint16(20, 1, true);
-  dv.setUint16(22, 2, true);
-  dv.setUint32(24, fs, true);
-  dv.setUint32(28, fs * 4, true);
-  dv.setUint16(32, 4, true);
-  dv.setUint16(34, 16, true);
-  ascii(36, 'data');
-  dv.setUint32(40, bytes, true);
-  let o = 44;
-  for (let i = 0; i < n; i++) {
-    const l = Math.round(L[i] * 32767 + (rnd() - rnd()));
-    const r = Math.round(R[i] * 32767 + (rnd() - rnd()));
-    dv.setInt16(o, l > 32767 ? 32767 : l < -32768 ? -32768 : l, true);
-    dv.setInt16(o + 2, r > 32767 ? 32767 : r < -32768 ? -32768 : r, true);
-    o += 4;
+  if (R.length !== n) throw new RangeError('Stereo PCM channels must have equal lengths.');
+  if (!Number.isSafeInteger(fs) || fs < 1 || fs > Math.floor(0xffffffff / 4)) {
+    throw new RangeError('WAV sample rate is outside the PCM header range.');
   }
-  return out;
+  if (!Number.isSafeInteger(chunkBytes) || chunkBytes < 64) {
+    throw new RangeError('WAV chunk size must be an integer of at least 64 bytes.');
+  }
+  const payloadBytes = n * 4;
+  if (!Number.isSafeInteger(payloadBytes) || payloadBytes > 0xffffffff - 36) {
+    throw new RangeError('WAV exceeds the RIFF 32-bit file-size limit.');
+  }
+
+  const maxChunkBytes = Math.floor(chunkBytes / 4) * 4;
+  const firstCapacity = Math.floor((maxChunkBytes - 44) / 4);
+  const nextCapacity = Math.floor(maxChunkBytes / 4);
+  if (firstCapacity < 1 || nextCapacity < 1) {
+    throw new RangeError('WAV chunk size is too small for PCM frames.');
+  }
+
+  function writeHeader(target: Uint8Array): void {
+    const view = new DataView(target.buffer, target.byteOffset, target.byteLength);
+    const ascii = (offset: number, value: string) => {
+      for (let i = 0; i < value.length; i++) view.setUint8(offset + i, value.charCodeAt(i));
+    };
+    ascii(0, 'RIFF');
+    view.setUint32(4, 36 + payloadBytes, true);
+    ascii(8, 'WAVE');
+    ascii(12, 'fmt ');
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true);
+    view.setUint16(22, 2, true);
+    view.setUint32(24, fs, true);
+    view.setUint32(28, fs * 4, true);
+    view.setUint16(32, 4, true);
+    view.setUint16(34, 16, true);
+    ascii(36, 'data');
+    view.setUint32(40, payloadBytes, true);
+  }
+
+  function writeFrames(target: Uint8Array, startFrame: number, frameCount: number, byteOffset: number): void {
+    const view = new DataView(target.buffer, target.byteOffset, target.byteLength);
+    let offset = byteOffset;
+    for (let i = startFrame; i < startFrame + frameCount; i++) {
+      const left = Number.isFinite(L[i]) ? L[i] : 0;
+      const right = Number.isFinite(R[i]) ? R[i] : 0;
+      const l = Math.round(left * 32767 + (rnd() - rnd()));
+      const r = Math.round(right * 32767 + (rnd() - rnd()));
+      view.setInt16(offset, l > 32767 ? 32767 : l < -32768 ? -32768 : l, true);
+      view.setInt16(offset + 2, r > 32767 ? 32767 : r < -32768 ? -32768 : r, true);
+      offset += 4;
+    }
+  }
+
+  const firstFrames = Math.min(n, firstCapacity);
+  const first = new Uint8Array(44 + firstFrames * 4);
+  writeHeader(first);
+  writeFrames(first, 0, firstFrames, 44);
+  yield first;
+
+  for (let start = firstFrames; start < n; start += nextCapacity) {
+    const frames = Math.min(nextCapacity, n - start);
+    const chunk = new Uint8Array(frames * 4);
+    writeFrames(chunk, start, frames, 0);
+    yield chunk;
+  }
+}
+
+/** WAV 16 бит, стерео. Совместимый вариант, собирающий порции в один Uint8Array. */
+export function encodeWav16(L: Float32Array, R: Float32Array, fs = RATE): Uint8Array {
+  const totalBytes = 44 + L.length * 4;
+  if (!Number.isSafeInteger(totalBytes) || totalBytes > 0xffffffff) {
+    throw new RangeError('WAV exceeds the RIFF 32-bit file-size limit.');
+  }
+  const output = new Uint8Array(totalBytes);
+  let offset = 0;
+  for (const chunk of encodeWav16Chunks(L, R, fs)) {
+    output.set(chunk, offset);
+    offset += chunk.length;
+  }
+  return output;
 }
 
 // ───────── 5-полосный параметрический EQ ─────────────────────────────────────
