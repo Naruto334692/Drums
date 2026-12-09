@@ -175,6 +175,8 @@ async function main() {
     const x = sine(RATE / 4, 1, 1, Math.PI / 4);
     const sp = samplePeak([x]);
     const tp = truePeak([x]);
+  const dc = new Float32Array(RATE / 2).fill(0.25);
+    ok('Истинный пик сохраняет уровень постоянного сигнала', near(truePeak([dc]), 0.25, 1e-6));
     ok('Истинный пик выше пика по отсчётам', tp > sp * 1.3 && near(toDb(tp), 0, 0.3), `sample=${toDb(sp).toFixed(2)} dB, true=${toDb(tp).toFixed(2)} dBTP`);
     const guardLeft = Float32Array.from(x);
     const guardRight = Float32Array.from(x);

@@ -462,11 +462,19 @@ export function samplePeak(chs: Float32Array[]): number {
 const TP_TAPS = 8;
 const TP_COEF: Float64Array[] = [0.25, 0.5, 0.75].map((f) => {
   const c = new Float64Array(TP_TAPS);
+  let sum = 0;
   for (let k = -3; k <= 4; k++) {
     const d = k - f;
     const sinc = Math.sin(Math.PI * d) / (Math.PI * d);
     const win = 0.5 + 0.5 * Math.cos((Math.PI * d) / 4);
-    c[k + 3] = sinc * win;
+    const coefficient = sinc * win;
+    c[k + 3] = coefficient;
+    sum += coefficient;
+  }
+  // Нормировка гарантирует единичное усиление на постоянном сигнале (DC),
+  // чтобы true-peak не завышал уровень из-за усечения конечного sinc-ядра.
+  if (Math.abs(sum) > 1e-12) {
+    for (let i = 0; i < TP_TAPS; i++) c[i] /= sum;
   }
   return c;
 });
