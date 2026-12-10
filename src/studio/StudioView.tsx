@@ -10,7 +10,7 @@ import { Btn, T } from '../components/ui';
 import { useTheme } from '../lib/theme';
 import { pickNativeAudioFile } from '../lib/nativeAudioImport';
 import { STUDIO_HTML } from './studioHtml';
-import { assertExportTransfer, expectedExportChunkLength } from './exportTransfer';
+import { assertExportTransfer, assertExportTransferId, expectedExportChunkLength } from './exportTransfer';
 
 interface WebViewHandle {
   injectJavaScript: (code: string) => void;
@@ -64,6 +64,7 @@ interface Incoming {
   mime?: string;
   kind?: 'track' | 'project';
   message?: string;
+  id?: string;
 }
 interface PendingExport {
   file: File;
@@ -110,6 +111,9 @@ export function StudioView() {
   const expected = useRef(0);
   const expectedChunks = useRef(0);
   const receivedChunks = useRef(0);
+  const exportId = useRef<string | null>(null);
+  const writeInFlight = useRef<Promise<void> | null>(null);
+  const exportCancelCleanup = useRef<Promise<void> | null>(null);
   const exportMeta = useRef<{ mimeType: string; kind: 'track' | 'project' } | null>(null);
 
   const run = useCallback((code: string) => {
@@ -275,11 +279,37 @@ export function StudioView() {
         await pickNativeAudioFile((message) => ref.current?.injectJavaScript('window.__nativeAudioReceive&&window.__nativeAudioReceive(' + JSON.stringify(message) + ');true;'));
       } else if (m.t === 'imp-pick') {
         await pickProjectFile();
+      } else if (m.t === 'exp-cancel') {
+        if (typeof m.id !== 'string' || m.id !== exportId.current) return;
+        exportId.current = null;
+        const pendingWrite = writeInFlight.current;
+        const cleanup = (async () => {
+          if (pendingWrite) {
+            try { await pendingWrite; } catch { /* отменяем и удаляем неполный файл */ }
+          }
+          closeFile();
+          deleteTemporary(file.current);
+          file.current = null;
+          written.current = 0;
+          expected.current = 0;
+          expectedChunks.current = 0;
+          receivedChunks.current = 0;
+          exportMeta.current = null;
+        })();
+        exportCancelCleanup.current = cleanup;
+        try {
+          await cleanup;
+        } finally {
+          if (exportCancelCleanup.current === cleanup) exportCancelCleanup.current = null;
+        }
       } else if (m.t === 'exp-start') {
-        if (file.current || handle.current) {
+        if (exportCancelCleanup.current) await exportCancelCleanup.current;
+        if (file.current || handle.current || exportId.current) {
           throw new Error('Предыдущая передача файла ещё не завершена.');
         }
         assertExportTransfer(m.size ?? Number.NaN, m.chunks ?? Number.NaN);
+        assertExportTransferId(m.id);
+        exportId.current = m.id;
         const kind: 'track' | 'project' = m.kind === 'project' ? 'project' : 'track';
         const mimeType = m.mime || (kind === 'project' ? 'application/vnd.music-master.project+json' : 'audio/wav');
         const safe = safeFileName(String(m.name ?? (kind === 'project' ? 'music-master.mmproj' : 'music-master.wav')), 'music-master.wav');
@@ -296,6 +326,7 @@ export function StudioView() {
         exportMeta.current = { mimeType, kind };
         run('window.__ack&&window.__ack(-1);');
       } else if (m.t === 'exp-chunk') {
+        if (typeof m.id !== 'string' || m.id !== exportId.current) return;
         if (!handle.current || !file.current || typeof m.i !== 'number' ||
             !Number.isSafeInteger(m.i) || m.i !== receivedChunks.current || typeof m.b !== 'string') {
           throw new Error('Нарушен порядок блоков при передаче файла.');
@@ -305,11 +336,20 @@ export function StudioView() {
         if (bytes.length !== requiredBytes) {
           throw new Error('Размер блока не совпадает с ожидаемым.');
         }
-        await handle.current.writeBytes(bytes);
+        const activeId = exportId.current;
+        const write = handle.current.writeBytes(bytes);
+        writeInFlight.current = write;
+        try {
+          await write;
+        } finally {
+          if (writeInFlight.current === write) writeInFlight.current = null;
+        }
+        if (activeId !== exportId.current) return;
         written.current += bytes.length;
         receivedChunks.current += 1;
         run('window.__ack&&window.__ack(' + m.i + ');');
       } else if (m.t === 'exp-end') {
+        if (typeof m.id !== 'string' || m.id !== exportId.current) return;
         if (!handle.current || !file.current) {
           throw new Error('Передача файла не была начата.');
         }
@@ -319,6 +359,7 @@ export function StudioView() {
         closeFile();
         const f = file.current;
         file.current = null;
+        exportId.current = null;
         const meta = exportMeta.current ?? { mimeType: 'audio/wav', kind: 'track' as const };
         setPendingExport({ file: f, name: f.name, mimeType: meta.mimeType, kind: meta.kind });
         setSaveName(f.name);
@@ -337,6 +378,8 @@ export function StudioView() {
       file.current = null;
       const message = error instanceof Error ? error.message : String(error);
       if (m.t === 'exp-start' || m.t === 'exp-chunk' || m.t === 'exp-end') {
+        if (typeof m.id !== 'string' || m.id !== exportId.current) return;
+        exportId.current = null;
         expected.current = 0;
         expectedChunks.current = 0;
         receivedChunks.current = 0;

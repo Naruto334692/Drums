@@ -1,6 +1,7 @@
 import {
   assertExportTransfer,
   expectedExportChunkLength,
+  assertExportTransferId,
   EXPORT_TRANSFER_CHUNK_BYTES,
   MAX_EXPORT_TRANSFER_BYTES,
 } from '../src/studio/exportTransfer';
@@ -36,6 +37,12 @@ check('unsafe numeric sizes are rejected', rejects(() => assertExportTransfer(Nu
 check('mismatched chunk count is rejected', rejects(() => assertExportTransfer(size, 2)));
 check('negative chunk indices are rejected', rejects(() => expectedExportChunkLength(size, -1)));
 check('indices after final chunk are rejected', rejects(() => expectedExportChunkLength(size, 3)));
+check('valid transfer ids accept generated time/sequence tokens', (() => {
+  assertExportTransferId('m2k3f0aa-17');
+  return true;
+})());
+check('empty transfer ids are rejected', rejects(() => assertExportTransferId('')));
+check('transfer ids reject protocol punctuation', rejects(() => assertExportTransferId('session/../file')));
 
 if (failures) process.exitCode = 1;
 else console.log('All studio export transfer checks passed.');

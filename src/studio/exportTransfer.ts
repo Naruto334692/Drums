@@ -1,5 +1,12 @@
 export const EXPORT_TRANSFER_CHUNK_BYTES = 96 * 1024;
 export const MAX_EXPORT_TRANSFER_BYTES = 0xFFFFFFFF + 8;
+const EXPORT_TRANSFER_ID_PATTERN = /^[a-z0-9-]{1,80}$/i;
+
+export function assertExportTransferId(value: unknown): asserts value is string {
+  if (typeof value !== 'string' || !EXPORT_TRANSFER_ID_PATTERN.test(value)) {
+    throw new Error('Недопустимый идентификатор передачи файла.');
+  }
+}
 
 export function assertExportTransfer(size: number, chunks: number): void {
   if (!Number.isSafeInteger(size) || size <= 0 || size > MAX_EXPORT_TRANSFER_BYTES) {

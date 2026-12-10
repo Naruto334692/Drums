@@ -14,6 +14,12 @@ check('native studio tracks focus while WebView is loading',
   native.includes('const focusedRef = useRef(focused)') && native.includes('focusedRef.current = focused'));
 check('native studio pauses immediately after late WebView load',
   native.includes('onLoadEnd={() => {') && native.includes("if (!focusedRef.current) run('window.StudioApp&&window.StudioApp.pause();')"));
+check('native export uses transfer-scoped ids and can request cancellation',
+  native.includes("m.t === 'exp-cancel'") && native.includes('exportId.current') &&
+  native.includes("m.t === 'exp-start'") && native.includes("m.t === 'exp-end'"));
+check('native export waits for an in-flight write before deleting a partial file',
+  native.includes('writeInFlight.current') && native.includes('await pendingWrite') &&
+  native.includes('deleteTemporary(file.current)'));
 check('web studio pauses on navigation blur',
   web.includes('ref.current?.contentWindow?.StudioApp?.pause?.()'));
 check('web studio pauses after iframe loads while blurred',

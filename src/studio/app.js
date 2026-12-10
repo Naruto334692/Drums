@@ -1648,6 +1648,7 @@
   // ---------------------------------------------------------------------------------------------- экспорт
   var ackWait = null;
   var nativeExportBusy = false;
+  var nativeExportSequence = 0;
   window.__ack = function (i) {
     if (ackWait && ackWait.i === i) {
       var pending = ackWait;
@@ -1701,6 +1702,8 @@
   async function sendNative(name, bytes, mimeType, kind, totalBytes, totalChunks) {
     if (nativeExportBusy) throw new Error('Уже выполняется другой экспорт.');
     nativeExportBusy = true;
+    var transferId = Date.now().toString(36) + '-' + (++nativeExportSequence).toString(36);
+    var started = false, completed = false;
     try {
       var CH = 96 * 1024;
       var MAX_BYTES = 0xFFFFFFFF + 8;
@@ -1711,8 +1714,9 @@
           !Number.isSafeInteger(n) || n <= 0 || n !== Math.ceil(size / CH)) {
         throw new Error('Некорректный размер файла или число блоков экспорта.');
       }
+      started = true;
       await waitNativeAck(-1, function () {
-        post({ t: 'exp-start', name: name, size: size, chunks: n, mime: mimeType || 'audio/wav', kind: kind || 'track' });
+        post({ t: 'exp-start', id: transferId, name: name, size: size, chunks: n, mime: mimeType || 'audio/wav', kind: kind || 'track' });
       });
       var sent = 0, sentBytes = 0;
       async function sendChunk(chunk, index) {
@@ -1721,7 +1725,7 @@
           throw new Error('Размер блока экспорта не совпадает с ожидаемым.');
         }
         await waitNativeAck(index, function () {
-          post({ t: 'exp-chunk', i: index, b: b64(chunk) });
+          post({ t: 'exp-chunk', id: transferId, i: index, b: b64(chunk) });
         });
         sent++;
         sentBytes += chunk.length;
@@ -1734,9 +1738,13 @@
         for (var i = 0; i < n; i++) await sendChunk(bytes.subarray(i * CH, Math.min(size, (i + 1) * CH)), i);
       }
       if (sent !== n || sentBytes !== size) throw new Error('Размер или число частей файла не совпадает с объявленным.');
-      await waitNativeAck(-2, function () { post({ t: 'exp-end' }); });
+      await waitNativeAck(-2, function () { post({ t: 'exp-end', id: transferId }); });
+      completed = true;
       status('Файл готов. Выбери, куда его сохранить или отправить.');
     } finally {
+      if (started && !completed) {
+        try { post({ t: 'exp-cancel', id: transferId }); } catch (_) { /* WebView уже закрыт */ }
+      }
       nativeExportBusy = false;
       if (ackWait) {
         var pending = ackWait;
