@@ -373,12 +373,13 @@ export function StudioView() {
         run('window.__ack&&window.__ack(-2);');
       }
     } catch (error) {
+      const isTransferMessage = m.t === 'exp-start' || m.t === 'exp-chunk' || m.t === 'exp-end';
+      if (isTransferMessage && (typeof m.id !== 'string' || m.id !== exportId.current)) return;
       closeFile();
       deleteTemporary(file.current);
       file.current = null;
       const message = error instanceof Error ? error.message : String(error);
-      if (m.t === 'exp-start' || m.t === 'exp-chunk' || m.t === 'exp-end') {
-        if (typeof m.id !== 'string' || m.id !== exportId.current) return;
+      if (isTransferMessage) {
         exportId.current = null;
         expected.current = 0;
         expectedChunks.current = 0;

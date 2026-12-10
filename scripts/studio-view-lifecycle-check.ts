@@ -20,6 +20,9 @@ check('native export uses transfer-scoped ids and can request cancellation',
 check('native export waits for an in-flight write before deleting a partial file',
   native.includes('writeInFlight.current') && native.includes('await pendingWrite') &&
   native.includes('deleteTemporary(file.current)'));
+check('stale export errors cannot close another transfer',
+  native.includes('if (isTransferMessage && (typeof m.id !== \'string\' || m.id !== exportId.current)) return;') &&
+  native.indexOf('if (isTransferMessage &&') < native.indexOf('closeFile();', native.indexOf('} catch (error) {')));
 check('web studio pauses on navigation blur',
   web.includes('ref.current?.contentWindow?.StudioApp?.pause?.()'));
 check('web studio pauses after iframe loads while blurred',
