@@ -70,9 +70,12 @@ const badBits = makeWav();
 new DataView(badBits.buffer).setUint16(34, 24, true);
 rejects('rejects unsupported sample depth', badBits);
 
-const partialFrame = makeWav();
-new DataView(partialFrame.buffer).setUint32(40, 3, true);
-rejects('rejects partial stereo frames', partialFrame);
+const partialFrame = new Uint8Array(47);
+partialFrame.set(makeWav().subarray(0, 44));
+const partialFrameView = new DataView(partialFrame.buffer);
+partialFrameView.setUint32(4, partialFrame.length - 8, true);
+partialFrameView.setUint32(40, 3, true);
+rejects('rejects partial stereo frames with otherwise consistent RIFF length', partialFrame);
 
 const truncated = makeWav().subarray(0, 50);
 rejects('rejects truncated PCM payload', truncated);
