@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, Platform } from 'react-native';
 import type { Pattern } from '../data/types';
 import { renderLoopCached } from './synth';
+import { inspectPcmWav } from '../music/wav';
 
 type AudioInterruptionMode = 'doNotMix' | 'mixWithOthers';
 let audioModeRequest: { mode: AudioInterruptionMode; promise: Promise<void> } | null = null;
@@ -67,17 +68,7 @@ let seq = 0;
 
 /** Сохраняет WAV так, чтобы плеер мог его открыть: файл в кэше на телефоне, Blob на вебе */
 export async function persist(wav: Uint8Array): Promise<Stored> {
-  if (wav.byteLength < 44) throw new Error('WAV-файл короче заголовка');
-  const view = new DataView(wav.buffer, wav.byteOffset, wav.byteLength);
-  const tag = (offset: number, value: string) => value.split('').every((ch, i) => view.getUint8(offset + i) === ch.charCodeAt(0));
-  const channels = view.getUint16(22, true);
-  const bits = view.getUint16(34, true);
-  const dataBytes = view.getUint32(40, true);
-  if (!tag(0, 'RIFF') || !tag(8, 'WAVE') || !tag(12, 'fmt ') || !tag(36, 'data') ||
-      view.getUint16(20, true) !== 1 || (channels !== 1 && channels !== 2) || bits !== 16 ||
-      dataBytes === 0 || dataBytes + 44 !== wav.byteLength) {
-    throw new Error('Некорректный PCM WAV учебного материала');
-  }
+  inspectPcmWav(wav);
   if (Platform.OS === 'web') {
     const url = URL.createObjectURL(new Blob([wav as BlobPart], { type: 'audio/wav' }));
     return { uri: url, dispose: () => URL.revokeObjectURL(url) };

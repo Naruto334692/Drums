@@ -10,6 +10,8 @@ function check(name: string, ok: boolean): void {
   if (!ok) process.exitCode = 1;
 }
 
+check('WAV persistence validates the complete PCM container before storing it',
+  player.includes("import { inspectPcmWav } from '../music/wav'") && player.includes('inspectPcmWav(wav);'));
 check('WAV persistence is asynchronous', /export async function persist\(wav: Uint8Array\): Promise<Stored>/.test(player));
 check('Native WAV write is awaited before returning a playable URI', /await file\.write\(wav\)/.test(player));
 check('Written WAV size is checked before playback', /file\.size !== wav\.byteLength/.test(player));
