@@ -64,7 +64,7 @@ check('rejects malformed JSON', parseLessonMediaDiagnostic('{broken') === null);
 check('rejects messages from unrelated page scripts',
   parseLessonMediaDiagnostic(JSON.stringify({ kind: 'arbitrary', event: 'playing' })) === null);
 check('rejects unknown event names', parseLessonMediaDiagnostic(JSON.stringify({
-  kind: 'lesson-media', event: 'timeupdate', media: 'audio',
+  kind: 'lesson-media', event: 'ended', media: 'audio',
   readyState: 4, networkState: 1, errorCode: 0,
 })) === null);
 check('rejects out-of-range media state values', parseLessonMediaDiagnostic(JSON.stringify({
