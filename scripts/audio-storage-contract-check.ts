@@ -23,6 +23,10 @@ check('Global audio mode changes are serialized through a shared queue',
   player.includes("import { createAudioModeQueue } from '../music/audioModeQueue'") &&
   player.includes('const requestAudioMode = createAudioModeQueue<AudioInterruptionMode>') &&
   player.includes('return requestAudioMode(mode);'));
+check('Both lesson players wait for native playback to become active after play()',
+  player.includes('await waitForPlaybackStart(') && piecePlayer.includes('await waitForPlaybackStart(') &&
+  player.includes('() => player.playing') && piecePlayer.includes('() => player.playing') &&
+  player.includes('readinessController.signal') && piecePlayer.includes('readinessController.signal'));
 check('Both lesson players wait until Expo Audio reports the WAV source loaded',
   player.includes('await waitForAudioPlayerReady(player, 10000, readinessController.signal)') &&
   piecePlayer.includes('await waitForAudioPlayerReady(player, 10000, readinessController.signal)'));

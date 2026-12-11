@@ -10,6 +10,7 @@ import { onsetIndexAt, renderPieceCached, type Rendered, type Timbre } from '../
 import type { Score } from '../music/core';
 import { clampLessonSpeed, clampLessonVolume, getLessonLoopRange } from '../music/playback';
 import { ensureAudioMode, persist, waitForAudioPlayerReady, type Stored } from './player';
+import { waitForPlaybackStart } from '../music/audioPlaybackGate';
 
 export interface PiecePlayer {
   playing: boolean;
@@ -127,7 +128,6 @@ export function usePiecePlayer(id: string, score: Score, bpm: number, metronome:
       const readinessController = new AbortController();
       readinessAbortRef.current = readinessController;
       await waitForAudioPlayerReady(player, 10000, readinessController.signal);
-      if (readinessAbortRef.current === readinessController) readinessAbortRef.current = null;
       if (my !== tokenRef.current) return;
 
       const initialRange = getLessonLoopRange(
@@ -142,6 +142,14 @@ export function usePiecePlayer(id: string, score: Score, bpm: number, metronome:
       if (my !== tokenRef.current) return;
 
       player.play();
+      await waitForPlaybackStart(
+        () => player.playing,
+        (listener) => player.addListener('playbackStatusUpdate', listener),
+        5000,
+        readinessController.signal,
+      );
+      if (readinessAbortRef.current === readinessController) readinessAbortRef.current = null;
+      if (my !== tokenRef.current) return;
       setPreparing(false);
       previousPositionRef.current = initialRange?.startSec ?? 0;
       timerRef.current = setInterval(() => {
