@@ -1,4 +1,5 @@
 import { renderPieceCached, type Rendered, type Timbre } from '../src/music/audio';
+import { inspectPcmWav } from '../src/music/wav';
 import type { Score } from '../src/music/core';
 import { patterns } from '../src/data/course';
 import { renderLoopCached } from '../src/lib/synth';
@@ -39,6 +40,39 @@ if (drumFirst.value !== drumReplay.value) {
 }
 const drumChanged = renderLoopCached(pattern, 101, true);
 if (drumChanged === drumFirst.value) throw new Error('Кэш барабанов не учитывает изменение BPM');
+
+function inspectSignal(rendered: Rendered, label: string, expectedChannels: 1 | 2): void {
+  const info = inspectPcmWav(rendered.wav);
+  if (info.channels !== expectedChannels || info.sampleRate !== 32_000) {
+    throw new Error(`${label}: unexpected WAV format ${info.channels}ch @${info.sampleRate}Hz`);
+  }
+  if (info.durationSeconds < 10) {
+    throw new Error(`${label}: generated lesson is too short (${info.durationSeconds.toFixed(2)}s)`);
+  }
+
+  const view = new DataView(rendered.wav.buffer, rendered.wav.byteOffset, rendered.wav.byteLength);
+  let peak = 0;
+  let sumSquares = 0;
+  const samples = info.dataBytes / 2;
+  for (let index = 0; index < samples; index++) {
+    const sample = view.getInt16(44 + index * 2, true);
+    const magnitude = Math.abs(sample);
+    if (magnitude > peak) peak = magnitude;
+    const normalized = sample / 32768;
+    sumSquares += normalized * normalized;
+  }
+  const rms = Math.sqrt(sumSquares / samples);
+  if (peak < 512 || rms < 0.0005) {
+    throw new Error(`${label}: rendered WAV is silent or nearly silent (peak ${peak}, RMS ${rms})`);
+  }
+  if (peak >= 32767) {
+    throw new Error(`${label}: generated samples are clipped`);
+  }
+  console.log(`OK lesson signal: ${label}, ${info.durationSeconds.toFixed(2)}s, peak ${peak}, RMS ${rms.toFixed(4)}`);
+}
+
+inspectSignal(pieceFirst.value, 'melodic instrument lesson', 2);
+inspectSignal(drumFirst.value, 'drum rhythm lesson', 1);
 
 const bytes = (rendered: Rendered) => rendered.wav.length;
 console.log(
