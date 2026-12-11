@@ -6,7 +6,7 @@ import { AppState, Platform } from 'react-native';
 import type { Pattern } from '../data/types';
 import { renderLoopCached } from './synth';
 import { inspectPcmWav } from '../music/wav';
-import { waitForPlaybackStart } from '../music/audioPlaybackGate';
+import { waitForPlaybackProgress, waitForPlaybackStart } from '../music/audioPlaybackGate';
 import { createAudioModeQueue } from '../music/audioModeQueue';
 
 type AudioInterruptionMode = 'doNotMix' | 'mixWithOthers';
@@ -171,7 +171,7 @@ export function usePatternPlayer(pattern: Pattern, bpm: number, metronome: boole
         return;
       }
       storedRef.current = stored;
-      const player = createAudioPlayer({ uri: stored.uri });
+      const player = createAudioPlayer({ uri: stored.uri }, { updateInterval: 200 });
       player.loop = true;
       playerRef.current = player;
       let playbackWasActive = false;
@@ -199,6 +199,13 @@ export function usePatternPlayer(pattern: Pattern, bpm: number, metronome: boole
         () => player.playing,
         (listener) => player.addListener('playbackStatusUpdate', listener),
         5000,
+        readinessController.signal,
+      );
+      await waitForPlaybackProgress(
+        () => player.currentTime,
+        (listener) => player.addListener('playbackStatusUpdate', listener),
+        3000,
+        0.02,
         readinessController.signal,
       );
       if (readinessAbortRef.current === readinessController) readinessAbortRef.current = null;

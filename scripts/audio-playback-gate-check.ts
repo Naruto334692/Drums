@@ -1,4 +1,4 @@
-import { waitForPlaybackStart, type AudioPlaybackSubscription } from '../src/music/audioPlaybackGate';
+import { waitForPlaybackProgress, waitForPlaybackStart, type AudioPlaybackSubscription } from '../src/music/audioPlaybackGate';
 
 type Listener = () => void;
 function makeEmitter() {
@@ -62,6 +62,47 @@ async function main(): Promise<void> {
   }
   check('navigation cancellation rejects a pending playback-start wait', abortRejected);
   check('cancellation removes the playback listener', abortedEmitter.count === 0);
+
+  const progress = makeEmitter();
+  let time = 0;
+  let progressResolved = false;
+  const progressWait = waitForPlaybackProgress(() => time, progress.subscribe, 1000, 0.02)
+    .then(() => { progressResolved = true; });
+  check('timeline progress registers a status listener', progress.count === 1);
+  progress.emit();
+  await flush();
+  check('a stationary timeline is not reported as progressing', !progressResolved);
+  time = 0.05;
+  progress.emit();
+  await progressWait;
+  check('advancing timeline confirms audio progress', progressResolved);
+  check('progress listener is removed after success', progress.count === 0);
+
+  const stalled = makeEmitter();
+  let stalledError = '';
+  try {
+    await waitForPlaybackProgress(() => 2, stalled.subscribe, 15, 0.02);
+  } catch (error) {
+    stalledError = error instanceof Error ? error.message : String(error);
+  }
+  check('a stationary playback timeline produces a clear timeout', stalledError.includes('позиция аудио не изменилась'));
+  check('stalled timeline listener is removed after timeout', stalled.count === 0);
+
+  const wrapped = makeEmitter();
+  let wrappedTime = 19.99;
+  const loopProgress = waitForPlaybackProgress(() => wrappedTime, wrapped.subscribe, 1000, 0.02);
+  wrappedTime = 0.03;
+  wrapped.emit();
+  await loopProgress;
+  check('loop wrap counts as real timeline progress', wrapped.count === 0);
+
+  const progressAbort = new AbortController();
+  const progressAbortedEmitter = makeEmitter();
+  const progressAborted = waitForPlaybackProgress(() => 0, progressAbortedEmitter.subscribe, 1000, 0.02, progressAbort.signal);
+  progressAbort.abort();
+  let progressAbortRejected = false;
+  try { await progressAborted; } catch { progressAbortRejected = true; }
+  check('timeline wait is cancelled on navigation', progressAbortRejected && progressAbortedEmitter.count === 0);
 
   const alreadyAborted = new AbortController();
   alreadyAborted.abort();

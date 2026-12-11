@@ -10,7 +10,7 @@ import { onsetIndexAt, renderPieceCached, type Rendered, type Timbre } from '../
 import type { Score } from '../music/core';
 import { clampLessonSpeed, clampLessonVolume, getLessonLoopRange } from '../music/playback';
 import { ensureAudioMode, persist, waitForAudioPlayerReady, type Stored } from './player';
-import { waitForPlaybackStart } from '../music/audioPlaybackGate';
+import { waitForPlaybackProgress, waitForPlaybackStart } from '../music/audioPlaybackGate';
 
 export interface PiecePlayer {
   playing: boolean;
@@ -101,7 +101,7 @@ export function usePiecePlayer(id: string, score: Score, bpm: number, metronome:
         return;
       }
       storedRef.current = stored;
-      const player = createAudioPlayer({ uri: stored.uri });
+      const player = createAudioPlayer({ uri: stored.uri }, { updateInterval: 200 });
       player.loop = true;
       player.volume = clampLessonVolume(cur.volume);
       // Expo Audio supports pitch correction for playback-rate changes on Android, iOS and web.
@@ -146,6 +146,13 @@ export function usePiecePlayer(id: string, score: Score, bpm: number, metronome:
         () => player.playing,
         (listener) => player.addListener('playbackStatusUpdate', listener),
         5000,
+        readinessController.signal,
+      );
+      await waitForPlaybackProgress(
+        () => player.currentTime,
+        (listener) => player.addListener('playbackStatusUpdate', listener),
+        3000,
+        0.02,
         readinessController.signal,
       );
       if (readinessAbortRef.current === readinessController) readinessAbortRef.current = null;

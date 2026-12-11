@@ -23,6 +23,12 @@ check('Global audio mode changes are serialized through a shared queue',
   player.includes("import { createAudioModeQueue } from '../music/audioModeQueue'") &&
   player.includes('const requestAudioMode = createAudioModeQueue<AudioInterruptionMode>') &&
   player.includes('return requestAudioMode(mode);'));
+check('Both lesson players configure regular native playback status updates',
+  player.includes('createAudioPlayer({ uri: stored.uri }, { updateInterval: 200 })') &&
+  piecePlayer.includes('createAudioPlayer({ uri: stored.uri }, { updateInterval: 200 })'));
+check('Both lesson players wait until the playback timeline advances',
+  player.includes('await waitForPlaybackProgress(') && piecePlayer.includes('await waitForPlaybackProgress(') &&
+  player.includes('() => player.currentTime') && piecePlayer.includes('() => player.currentTime'));
 check('Both lesson players wait for native playback to become active after play()',
   player.includes('await waitForPlaybackStart(') && piecePlayer.includes('await waitForPlaybackStart(') &&
   player.includes('() => player.playing') && piecePlayer.includes('() => player.playing') &&
