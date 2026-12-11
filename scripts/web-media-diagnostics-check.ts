@@ -14,13 +14,30 @@ function check(name: string, value: boolean): void {
 }
 const playing = parseLessonMediaDiagnostic(JSON.stringify({
   kind: 'lesson-media', event: 'playing', media: 'audio',
-  readyState: 4, networkState: 1, errorCode: 0,
+  readyState: 4, networkState: 1, errorCode: 0, currentTime: 0, duration: 0,
   sourceOrigin: 'https://cdn.example.test/path/file.mp3?token=hidden',
 }));
 check('accepts a valid audio playback event', !!playing && playing.event === 'playing');
 check('normalizes media URL to its origin only', !!playing && playing.sourceOrigin === 'https://cdn.example.test');
 check('formats successful playback status in Russian',
   !!playing && describeLessonMediaDiagnostic(playing).includes('воспроизведение началось'));
+
+const progress = parseLessonMediaDiagnostic(JSON.stringify({
+  kind: 'lesson-media', event: 'timeupdate', media: 'audio',
+  readyState: 4, networkState: 1, errorCode: 0,
+  currentTime: 65.8, duration: 125.1, sourceOrigin: 'https://cdn.example.test',
+}));
+check('accepts a bounded HTML5 playback-progress event',
+  !!progress && progress.event === 'timeupdate' && progress.currentTime === 65.8 && progress.duration === 125.1);
+check('formats HTML5 playback position as mm:ss',
+  !!progress && describeLessonMediaDiagnostic(progress).includes('01:05 / 02:05'));
+const invalidTimes = parseLessonMediaDiagnostic(JSON.stringify({
+  kind: 'lesson-media', event: 'timeupdate', media: 'video',
+  readyState: 4, networkState: 1, errorCode: 0,
+  currentTime: Number.POSITIVE_INFINITY, duration: -1,
+}));
+check('invalid playback times are clamped to safe zero values',
+  !!invalidTimes && invalidTimes.currentTime === 0 && invalidTimes.duration === 0);
 
 const decodeError = parseLessonMediaDiagnostic(JSON.stringify({
   kind: 'lesson-media', event: 'error', media: 'video',
@@ -58,6 +75,12 @@ check('rejects oversized page messages', parseLessonMediaDiagnostic('x'.repeat(1
 check('injected script listens for media events in capture phase',
   LESSON_MEDIA_DIAGNOSTICS_SCRIPT.includes('document.addEventListener(eventName') &&
   LESSON_MEDIA_DIAGNOSTICS_SCRIPT.includes('}, true);'));
+check('injected script throttles progress telemetry to one update per second',
+  LESSON_MEDIA_DIAGNOSTICS_SCRIPT.includes("eventName === 'timeupdate'") &&
+  LESSON_MEDIA_DIAGNOSTICS_SCRIPT.includes('now - last < 1000'));
+check('injected script reports media timeline and duration',
+  LESSON_MEDIA_DIAGNOSTICS_SCRIPT.includes('currentTime:') &&
+  LESSON_MEDIA_DIAGNOSTICS_SCRIPT.includes('duration:'));
 check('injected script sends structured media diagnostics',
   LESSON_MEDIA_DIAGNOSTICS_SCRIPT.includes('window.ReactNativeWebView.postMessage') &&
   LESSON_MEDIA_DIAGNOSTICS_SCRIPT.includes('sourceOrigin'));

@@ -1,5 +1,5 @@
 export type LessonMediaEvent =
-  | 'loadstart' | 'loadedmetadata' | 'canplay' | 'play' | 'playing'
+  | 'loadstart' | 'loadedmetadata' | 'canplay' | 'play' | 'playing' | 'timeupdate'
   | 'pause' | 'waiting' | 'stalled' | 'suspend' | 'emptied' | 'error';
 
 export interface LessonMediaDiagnostic {
@@ -8,11 +8,13 @@ export interface LessonMediaDiagnostic {
   readyState: number;
   networkState: number;
   errorCode: number;
+  currentTime: number;
+  duration: number;
   sourceOrigin: string;
 }
 
 const MEDIA_EVENTS: readonly LessonMediaEvent[] = [
-  'loadstart', 'loadedmetadata', 'canplay', 'play', 'playing',
+  'loadstart', 'loadedmetadata', 'canplay', 'play', 'playing', 'timeupdate',
   'pause', 'waiting', 'stalled', 'suspend', 'emptied', 'error',
 ];
 
@@ -43,6 +45,13 @@ export function parseLessonMediaDiagnostic(raw: string): LessonMediaDiagnostic |
   const errorCode = boundedInteger(item.errorCode, 0, 4);
   if (readyState === null || networkState === null || errorCode === null) return null;
 
+  const boundedSeconds = (input: unknown): number =>
+    typeof input === 'number' && Number.isFinite(input) && input >= 0 && input <= 86_400
+      ? input
+      : 0;
+  const currentTime = boundedSeconds(item.currentTime);
+  const duration = boundedSeconds(item.duration);
+
   let sourceOrigin = '';
   if (typeof item.sourceOrigin === 'string' && item.sourceOrigin.length <= 512) {
     try {
@@ -59,6 +68,8 @@ export function parseLessonMediaDiagnostic(raw: string): LessonMediaDiagnostic |
     readyState,
     networkState,
     errorCode,
+    currentTime,
+    duration,
     sourceOrigin,
   };
 }
@@ -79,6 +90,19 @@ export function describeLessonMediaDiagnostic(diagnostic: LessonMediaDiagnostic)
     return name + ': ' + (reason[diagnostic.errorCode] ?? 'источник сообщил об ошибке воспроизведения') + '.' + origin;
   }
   if (diagnostic.event === 'playing') return name + ': воспроизведение началось.' + origin;
+  if (diagnostic.event === 'timeupdate') {
+    const clock = (seconds: number) => {
+      const total = Math.floor(seconds);
+      const hours = Math.floor(total / 3600);
+      const minutes = Math.floor((total % 3600) / 60);
+      const secs = total % 60;
+      const mm = String(minutes).padStart(2, '0');
+      const ss = String(secs).padStart(2, '0');
+      return hours > 0 ? hours + ':' + mm + ':' + ss : mm + ':' + ss;
+    };
+    const total = diagnostic.duration > 0 ? clock(diagnostic.duration) : '—';
+    return name + ': воспроизведение идёт ' + clock(diagnostic.currentTime) + ' / ' + total + '.' + origin;
+  }
   if (diagnostic.event === 'waiting' || diagnostic.event === 'stalled') {
     return name + ': ожидание данных от источника. Проверь интернет или открой материал в браузере.' + origin;
   }
@@ -96,8 +120,15 @@ export const LESSON_MEDIA_DIAGNOSTICS_SCRIPT = [
   '  try {',
   '    if (window.__musicMasterLessonMediaDiagnostics) return true;',
   '    window.__musicMasterLessonMediaDiagnostics = true;',
-  "    var eventNames = ['loadstart','loadedmetadata','canplay','play','playing','pause','waiting','stalled','suspend','emptied','error'];",
+  "    var eventNames = ['loadstart','loadedmetadata','canplay','play','playing','timeupdate','pause','waiting','stalled','suspend','emptied','error'];",
+  '    var lastProgressSent = new WeakMap();',
   '    function sendMediaState(element, eventName) {',
+  "      if (eventName === 'timeupdate') {",
+  "        var now = Date.now();",
+  "        var last = lastProgressSent.get(element) || 0;",
+  "        if (now - last < 1000) return;",
+  "        lastProgressSent.set(element, now);",
+  '      }',
   "      var sourceOrigin = '';",
   '      try {',
   "        var source = element.currentSrc || element.src || '';",
@@ -109,6 +140,8 @@ export const LESSON_MEDIA_DIAGNOSTICS_SCRIPT = [
   '        readyState: Number(element.readyState) || 0,',
   '        networkState: Number(element.networkState) || 0,',
   '        errorCode: element.error ? (Number(element.error.code) || 0) : 0,',
+  '        currentTime: Number.isFinite(element.currentTime) && element.currentTime >= 0 ? Math.min(86400, element.currentTime) : 0,',
+  '        duration: Number.isFinite(element.duration) && element.duration > 0 ? Math.min(86400, element.duration) : 0,',
   '        sourceOrigin: sourceOrigin',
   '      };',
   '      if (window.ReactNativeWebView && typeof window.ReactNativeWebView.postMessage === "function") {',
