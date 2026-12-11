@@ -63,10 +63,13 @@ check('explains buffering or stalled media', !!waiting &&
 check('rejects malformed JSON', parseLessonMediaDiagnostic('{broken') === null);
 check('rejects messages from unrelated page scripts',
   parseLessonMediaDiagnostic(JSON.stringify({ kind: 'arbitrary', event: 'playing' })) === null);
-check('rejects unknown event names', parseLessonMediaDiagnostic(JSON.stringify({
-  kind: 'lesson-media', event: 'ended', media: 'audio',
+const unknownEvent = (event: string) => parseLessonMediaDiagnostic(JSON.stringify({
+  kind: 'lesson-media', event, media: 'audio',
   readyState: 4, networkState: 1, errorCode: 0,
-})) === null);
+  currentTime: 0, duration: 10, sourceOrigin: 'https://cdn.example.test',
+}));
+check('rejects unknown event names with otherwise valid media state',
+  unknownEvent('ended') === null && unknownEvent('made-up-event') === null);
 check('rejects out-of-range media state values', parseLessonMediaDiagnostic(JSON.stringify({
   kind: 'lesson-media', event: 'error', media: 'audio',
   readyState: 8, networkState: 1, errorCode: 3,
