@@ -92,6 +92,8 @@ jobs:
 
       - name: Проверить настройки проигрывателя уроков
         run: npx esbuild scripts/lesson-player-check.ts --bundle --platform=node --format=cjs --outfile=/tmp/lesson-player-check.js && node /tmp/lesson-player-check.js
+      - name: Проверить очередь глобальной аудиосессии
+        run: npx esbuild scripts/audio-mode-queue-check.ts --bundle --platform=node --format=cjs --outfile=/tmp/audio-mode-queue-check.js && node /tmp/audio-mode-queue-check.js
       - name: Проверить контейнер учебного WAV
         run: npx esbuild scripts/wav-container-check.ts --bundle --platform=node --format=cjs --outfile=/tmp/wav-container-check.js && node /tmp/wav-container-check.js
 

@@ -6,25 +6,20 @@ import { AppState, Platform } from 'react-native';
 import type { Pattern } from '../data/types';
 import { renderLoopCached } from './synth';
 import { inspectPcmWav } from '../music/wav';
+import { createAudioModeQueue } from '../music/audioModeQueue';
 
 type AudioInterruptionMode = 'doNotMix' | 'mixWithOthers';
-let audioModeRequest: { mode: AudioInterruptionMode; promise: Promise<void> } | null = null;
-
-/** Запрашиваем нужный режим аудиосессии и объединяем только одинаковые запросы, пока они выполняются. */
-export function ensureAudioMode(mode: AudioInterruptionMode = 'doNotMix'): Promise<void> {
-  if (audioModeRequest?.mode === mode) return audioModeRequest.promise;
-
-  const request = setAudioModeAsync({
+const requestAudioMode = createAudioModeQueue<AudioInterruptionMode>((mode) =>
+  setAudioModeAsync({
     playsInSilentMode: true,
     shouldPlayInBackground: false,
     interruptionMode: mode,
-  });
-  let trackedPromise: Promise<void>;
-  trackedPromise = request.finally(() => {
-    if (audioModeRequest?.promise === trackedPromise) audioModeRequest = null;
-  });
-  audioModeRequest = { mode, promise: trackedPromise };
-  return trackedPromise;
+  }),
+);
+
+/** Глобальные изменения аудиосессии выполняются по очереди; одинаковые ожидающие запросы объединяются. */
+export function ensureAudioMode(mode: AudioInterruptionMode = 'doNotMix'): Promise<void> {
+  return requestAudioMode(mode);
 }
 
 /**
