@@ -41,8 +41,8 @@ if (drumFirst.value !== drumReplay.value) {
 const drumChanged = renderLoopCached(pattern, 101, true);
 if (drumChanged === drumFirst.value) throw new Error('Кэш барабанов не учитывает изменение BPM');
 
-function inspectSignal(rendered: Rendered, label: string, expectedChannels: 1 | 2): void {
-  const info = inspectPcmWav(rendered.wav);
+function inspectSignal(wav: Uint8Array, label: string, expectedChannels: 1 | 2): void {
+  const info = inspectPcmWav(wav);
   if (info.channels !== expectedChannels || info.sampleRate !== 32_000) {
     throw new Error(`${label}: unexpected WAV format ${info.channels}ch @${info.sampleRate}Hz`);
   }
@@ -50,7 +50,7 @@ function inspectSignal(rendered: Rendered, label: string, expectedChannels: 1 | 
     throw new Error(`${label}: generated lesson is too short (${info.durationSeconds.toFixed(2)}s)`);
   }
 
-  const view = new DataView(rendered.wav.buffer, rendered.wav.byteOffset, rendered.wav.byteLength);
+  const view = new DataView(wav.buffer, wav.byteOffset, wav.byteLength);
   let peak = 0;
   let sumSquares = 0;
   const samples = info.dataBytes / 2;
@@ -71,8 +71,8 @@ function inspectSignal(rendered: Rendered, label: string, expectedChannels: 1 | 
   console.log(`OK lesson signal: ${label}, ${info.durationSeconds.toFixed(2)}s, peak ${peak}, RMS ${rms.toFixed(4)}`);
 }
 
-inspectSignal(pieceFirst.value, 'melodic instrument lesson', 2);
-inspectSignal(drumFirst.value, 'drum rhythm lesson', 1);
+inspectSignal(pieceFirst.value.wav, 'melodic instrument lesson', 2);
+inspectSignal(drumFirst.value.wav, 'drum rhythm lesson', 1);
 
 const bytes = (rendered: Rendered) => rendered.wav.length;
 console.log(
