@@ -228,6 +228,7 @@ export const LESSON_MEDIA_DIAGNOSTICS_SCRIPT = [
   "        sendPageState(document.querySelector('iframe') ? 'iframe-only' : 'no-media');",
   "      }, 5000);",
   "    }",
+  '  } catch (_) {}',
   '  return true;',
   '})();',
   'true;',

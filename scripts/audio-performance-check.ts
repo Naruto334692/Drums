@@ -2,6 +2,7 @@ import { renderPieceCached, type Rendered, type Timbre } from '../src/music/audi
 import { inspectPcmWav } from '../src/music/wav';
 import type { Score } from '../src/music/core';
 import { patterns } from '../src/data/course';
+import { getPiece } from '../src/music/catalog';
 import { renderLoopCached } from '../src/lib/synth';
 
 const score: Score = {
@@ -72,6 +73,19 @@ function inspectSignal(wav: Uint8Array, label: string, expectedChannels: 1 | 2):
 }
 
 inspectSignal(pieceFirst.value.wav, 'melodic instrument lesson', 2);
+for (const inst of ['gt', 'eg', 'bs', 'sy'] as const) {
+  const piece = getPiece(inst, 1);
+  if (!piece || piece.score.inst !== inst) throw new Error(`Missing or mismatched first lesson for ${inst}`);
+  const rendered = renderPieceCached(piece.score, piece.bpm, false, 'piano');
+  inspectSignal(rendered.wav, `${inst} generated instrument lesson`, 2);
+}
+const keyboardLesson = getPiece('sy', 1);
+if (!keyboardLesson) throw new Error('Missing keyboard lesson for timbre checks');
+for (const timbre of ['piano', 'organ', 'pad'] as const) {
+  const rendered = renderPieceCached(keyboardLesson.score, keyboardLesson.bpm, false, timbre);
+  inspectSignal(rendered.wav, `keyboard ${timbre} timbre`, 2);
+}
+
 inspectSignal(drumFirst.value.wav, 'drum rhythm lesson', 1);
 
 const bytes = (rendered: Rendered) => rendered.wav.length;

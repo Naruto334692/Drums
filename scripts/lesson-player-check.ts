@@ -14,6 +14,7 @@ for (const value of [-1, 0, 0.25, 0.5, 1, 1.5, 2]) {
   if (actual < 0 || actual > 1) throw new Error(`Volume out of range: ${value} -> ${actual}`);
 }
 if (clampLessonVolume(Number.NaN) !== 0.8) throw new Error('NaN volume fallback is not safe');
+if (clampLessonVolume(0) !== 0.25 || clampLessonVolume(-1) !== 0.25) throw new Error('Legacy muted lesson volume must migrate to the audible 25% minimum');
 if (clampLessonVolume(Number.POSITIVE_INFINITY) !== 0.8) throw new Error('Infinite volume fallback is not safe');
 if (clampLessonSpeed(0.1) !== 0.5 || clampLessonSpeed(2) !== 1.5) throw new Error('Speed clamp failed');
 if (clampLessonSpeed(Number.NaN) !== 1) throw new Error('NaN speed fallback is not normal speed');
@@ -22,6 +23,8 @@ if (LESSON_VOLUMES.some((x) => x < 0 || x > 1) || !LESSON_VOLUMES.includes(1)) t
 
 const defaultSettings = parseLessonSettings(null);
 if (defaultSettings.volume !== 0.8 || defaultSettings.speed !== 1) throw new Error('Default lesson settings changed');
+const legacyMuted = parseLessonSettings(JSON.stringify({ volume: 0, speed: 1 }));
+if (legacyMuted.volume !== 0.25) throw new Error('Legacy saved 0% volume must be migrated to 25% so instrument lessons remain audible');
 const restored = parseLessonSettings(JSON.stringify({ volume: 0.5, speed: 1.25 }));
 if (restored.volume !== 0.5 || restored.speed !== 1.25) throw new Error('Saved lesson settings were not restored');
 const clamped = parseLessonSettings(JSON.stringify({ volume: 3, speed: 0.1 }));
