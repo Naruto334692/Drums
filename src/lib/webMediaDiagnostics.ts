@@ -187,48 +187,47 @@ export const LESSON_MEDIA_DIAGNOSTICS_SCRIPT = [
   "        if (tag === 'audio' || tag === 'video') sendMediaState(element, eventName);",
   '      }, true);',
   '    });',
-  "    var seenMedia = new WeakSet();
-    function reportMedia(element) {
-      if (!element || seenMedia.has(element)) return;
-      var tag = String(element.tagName || '').toLowerCase();
-      if (tag !== 'audio' && tag !== 'video') return;
-      seenMedia.add(element);
-      sendMediaState(element, element.readyState > 0 ? 'loadedmetadata' : 'loadstart');
-      if (element.error) sendMediaState(element, 'error');
-    }
-    function scanAddedNode(node) {
-      if (!node || node.nodeType !== 1) return;
-      var tag = String(node.tagName || '').toLowerCase();
-      if (tag === 'audio' || tag === 'video') reportMedia(node);
-      if (typeof node.querySelectorAll === 'function') {
-        var nested = node.querySelectorAll('audio,video');
-        for (var i = 0; i < nested.length; i++) reportMedia(nested[i]);
-      }
-    }
-    var existingMedia = document.querySelectorAll('audio,video');
-    for (var existingIndex = 0; existingIndex < existingMedia.length; existingIndex++) {
-      reportMedia(existingMedia[existingIndex]);
-    }
-    var pageDiagnosticSent = false;
-    var observer = null;
-    if (typeof MutationObserver === 'function' && document.documentElement) {
-      observer = new MutationObserver(function (mutations) {
-        for (var i = 0; i < mutations.length; i++) {
-          var nodes = mutations[i].addedNodes;
-          for (var j = 0; j < nodes.length; j++) scanAddedNode(nodes[j]);
-        }
-      });
-      // Keep observing for playlist changes and players mounted after SPA navigation.
-      observer.observe(document.documentElement, { childList: true, subtree: true });
-    }
-    if (existingMedia.length === 0) {
-      window.setTimeout(function () {
-        if (document.querySelector('audio,video') || pageDiagnosticSent) return;
-        pageDiagnosticSent = true;
-        sendPageState(document.querySelector('iframe') ? 'iframe-only' : 'no-media');
-      }, 5000);
-    }
-  } catch (_) {}',
+  "    var seenMedia = new WeakSet();",
+  "    function reportMedia(element) {",
+  "      if (!element || seenMedia.has(element)) return;",
+  "      var tag = String(element.tagName || '').toLowerCase();",
+  "      if (tag !== 'audio' && tag !== 'video') return;",
+  "      seenMedia.add(element);",
+  "      sendMediaState(element, element.readyState > 0 ? 'loadedmetadata' : 'loadstart');",
+  "      if (element.error) sendMediaState(element, 'error');",
+  "    }",
+  "    function scanAddedNode(node) {",
+  "      if (!node || node.nodeType !== 1) return;",
+  "      var tag = String(node.tagName || '').toLowerCase();",
+  "      if (tag === 'audio' || tag === 'video') reportMedia(node);",
+  "      if (typeof node.querySelectorAll === 'function') {",
+  "        var nested = node.querySelectorAll('audio,video');",
+  "        for (var i = 0; i < nested.length; i++) reportMedia(nested[i]);",
+  "      }",
+  "    }",
+  "    var existingMedia = document.querySelectorAll('audio,video');",
+  "    for (var existingIndex = 0; existingIndex < existingMedia.length; existingIndex++) {",
+  "      reportMedia(existingMedia[existingIndex]);",
+  "    }",
+  "    var pageDiagnosticSent = false;",
+  "    var observer = null;",
+  "    if (typeof MutationObserver === 'function' && document.documentElement) {",
+  "      observer = new MutationObserver(function (mutations) {",
+  "        for (var i = 0; i < mutations.length; i++) {",
+  "          var nodes = mutations[i].addedNodes;",
+  "          for (var j = 0; j < nodes.length; j++) scanAddedNode(nodes[j]);",
+  "        }",
+  "      });",
+  "      // Keep observing for playlist changes and players mounted after SPA navigation.",
+  "      observer.observe(document.documentElement, { childList: true, subtree: true });",
+  "    }",
+  "    if (existingMedia.length === 0) {",
+  "      window.setTimeout(function () {",
+  "        if (document.querySelector('audio,video') || pageDiagnosticSent) return;",
+  "        pageDiagnosticSent = true;",
+  "        sendPageState(document.querySelector('iframe') ? 'iframe-only' : 'no-media');",
+  "      }, 5000);",
+  "    }",
   '  return true;',
   '})();',
   'true;',

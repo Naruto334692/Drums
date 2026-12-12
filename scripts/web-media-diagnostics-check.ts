@@ -114,9 +114,12 @@ check('injected script watches for late-created media elements',
   LESSON_MEDIA_DIAGNOSTICS_SCRIPT.includes('new MutationObserver') &&
   LESSON_MEDIA_DIAGNOSTICS_SCRIPT.includes('function scanAddedNode') &&
   LESSON_MEDIA_DIAGNOSTICS_SCRIPT.includes('function reportMedia'));
-const timeoutBlock = LESSON_MEDIA_DIAGNOSTICS_SCRIPT.split('scanTimer = window.setTimeout')[1]?.split('}, 5000);')[0] ?? '';
+const timeoutBlock = LESSON_MEDIA_DIAGNOSTICS_SCRIPT.split('window.setTimeout(function () {')[1]?.split('}, 5000);')[0] ?? '';
 check('initial no-media timeout does not disable observation of late players',
   timeoutBlock.includes('sendPageState(') && !timeoutBlock.includes('observer.disconnect'));
+let injectedScriptParses = true;
+try { new Function(LESSON_MEDIA_DIAGNOSTICS_SCRIPT); } catch { injectedScriptParses = false; }
+check('injected WebView diagnostics script is valid JavaScript', injectedScriptParses);
 check('observer remains active for replacement players and playlist changes',
   LESSON_MEDIA_DIAGNOSTICS_SCRIPT.includes('observer.observe(document.documentElement') &&
   LESSON_MEDIA_DIAGNOSTICS_SCRIPT.includes('Keep observing for playlist changes') &&
