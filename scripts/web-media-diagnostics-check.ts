@@ -60,6 +60,29 @@ const waiting = parseLessonMediaDiagnostic(JSON.stringify({
 check('explains buffering or stalled media', !!waiting &&
   describeLessonMediaDiagnostic(waiting).includes('ожидание данных'));
 
+const noMedia = parseLessonMediaDiagnostic(JSON.stringify({
+  kind: 'lesson-media', event: 'no-media', media: 'page',
+  readyState: 0, networkState: 0, errorCode: 0,
+  currentTime: 0, duration: 0, sourceOrigin: 'https://lessons.example.test',
+}));
+check('accepts a page diagnostic when no HTML5 media player appears',
+  !!noMedia && noMedia.media === 'page' && noMedia.event === 'no-media');
+check('explains pages without an accessible media player',
+  !!noMedia && describeLessonMediaDiagnostic(noMedia).includes('не найден HTML5-аудио/видеоплеер'));
+
+const iframeOnly = parseLessonMediaDiagnostic(JSON.stringify({
+  kind: 'lesson-media', event: 'iframe-only', media: 'page',
+  readyState: 0, networkState: 0, errorCode: 0,
+  currentTime: 0, duration: 0, sourceOrigin: 'https://lessons.example.test',
+}));
+check('identifies lessons hosted in an iframe',
+  !!iframeOnly && describeLessonMediaDiagnostic(iframeOnly).includes('встроенное окно (iframe)'));
+check('rejects page-only events incorrectly labelled as audio',
+  parseLessonMediaDiagnostic(JSON.stringify({
+    kind: 'lesson-media', event: 'iframe-only', media: 'audio',
+    readyState: 0, networkState: 0, errorCode: 0,
+  })) === null);
+
 check('rejects malformed JSON', parseLessonMediaDiagnostic('{broken') === null);
 check('rejects messages from unrelated page scripts',
   parseLessonMediaDiagnostic(JSON.stringify({ kind: 'arbitrary', event: 'playing' })) === null);
@@ -87,6 +110,12 @@ check('injected script reports media timeline and duration',
 check('injected script sends structured media diagnostics',
   LESSON_MEDIA_DIAGNOSTICS_SCRIPT.includes('window.ReactNativeWebView.postMessage') &&
   LESSON_MEDIA_DIAGNOSTICS_SCRIPT.includes('sourceOrigin'));
+check('injected script watches for late-created media elements',
+  LESSON_MEDIA_DIAGNOSTICS_SCRIPT.includes('new MutationObserver') &&
+  LESSON_MEDIA_DIAGNOSTICS_SCRIPT.includes("window.setTimeout") &&
+  LESSON_MEDIA_DIAGNOSTICS_SCRIPT.includes("}, 5000);"));
+check('injected script distinguishes iframe-only pages from pages without media',
+  LESSON_MEDIA_DIAGNOSTICS_SCRIPT.includes("document.querySelector('iframe') ? 'iframe-only' : 'no-media'"));
 check('WebView lesson screen switches to shared audio mode on focus',
   lessonResourceSource.includes("ensureAudioMode('mixWithOthers')") &&
   lessonResourceSource.includes('useFocusEffect('));
