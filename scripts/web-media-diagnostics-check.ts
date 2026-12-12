@@ -112,8 +112,13 @@ check('injected script sends structured media diagnostics',
   LESSON_MEDIA_DIAGNOSTICS_SCRIPT.includes('sourceOrigin'));
 check('injected script watches for late-created media elements',
   LESSON_MEDIA_DIAGNOSTICS_SCRIPT.includes('new MutationObserver') &&
-  LESSON_MEDIA_DIAGNOSTICS_SCRIPT.includes("window.setTimeout") &&
-  LESSON_MEDIA_DIAGNOSTICS_SCRIPT.includes("}, 5000);"));
+  LESSON_MEDIA_DIAGNOSTICS_SCRIPT.includes('function finishWithMedia'));
+const timeoutBlock = LESSON_MEDIA_DIAGNOSTICS_SCRIPT.split('scanTimer = window.setTimeout')[1]?.split('}, 5000);')[0] ?? '';
+check('initial no-media timeout does not disable observation of late players',
+  timeoutBlock.includes('sendPageState(') && !timeoutBlock.includes('observer.disconnect'));
+check('observer disconnects only after a media element is found',
+  LESSON_MEDIA_DIAGNOSTICS_SCRIPT.includes('if (observer) observer.disconnect();') &&
+  LESSON_MEDIA_DIAGNOSTICS_SCRIPT.includes('mediaFound = true;'));
 check('injected script distinguishes iframe-only pages from pages without media',
   LESSON_MEDIA_DIAGNOSTICS_SCRIPT.includes("document.querySelector('iframe') ? 'iframe-only' : 'no-media'"));
 check('WebView lesson screen switches to shared audio mode on focus',

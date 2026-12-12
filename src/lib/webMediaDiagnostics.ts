@@ -129,7 +129,7 @@ export function describeLessonMediaDiagnostic(diagnostic: LessonMediaDiagnostic)
   return name + ': состояние источника обновлено.' + origin;
 }
 
-/** Capture media events, including dynamically added elements; explain pages that only expose an iframe. */
+/** Continue watching after the initial diagnosis so media inserted late is still detected. */
 export const LESSON_MEDIA_DIAGNOSTICS_SCRIPT = [
   '(function () {',
   '  try {',
@@ -192,12 +192,13 @@ export const LESSON_MEDIA_DIAGNOSTICS_SCRIPT = [
   "      sendMediaState(existingMedia, existingMedia.readyState > 0 ? 'loadedmetadata' : 'loadstart');",
   '      if (existingMedia.error) sendMediaState(existingMedia, "error");',
   '    } else {',
-  '      var scanFinished = false;',
+  '      var mediaFound = false;',
+  '      var pageDiagnosticSent = false;',
   '      var observer = null;',
   '      var scanTimer = null;',
   '      function finishWithMedia(element) {',
-  '        if (scanFinished || !element) return;',
-  '        scanFinished = true;',
+  '        if (mediaFound || !element) return;',
+  '        mediaFound = true;',
   '        if (scanTimer !== null) window.clearTimeout(scanTimer);',
   '        if (observer) observer.disconnect();',
   "        sendMediaState(element, element.readyState > 0 ? 'loadedmetadata' : 'loadstart');",
@@ -205,6 +206,7 @@ export const LESSON_MEDIA_DIAGNOSTICS_SCRIPT = [
   '      }',
   '      if (typeof MutationObserver === "function" && document.documentElement) {',
   '        observer = new MutationObserver(function (mutations) {',
+  '          if (mediaFound) return;',
   '          for (var i = 0; i < mutations.length; i++) {',
   '            var nodes = mutations[i].addedNodes;',
   '            for (var j = 0; j < nodes.length; j++) {',
@@ -216,10 +218,10 @@ export const LESSON_MEDIA_DIAGNOSTICS_SCRIPT = [
   '        observer.observe(document.documentElement, { childList: true, subtree: true });',
   '      }',
   '      scanTimer = window.setTimeout(function () {',
-  '        if (scanFinished) return;',
-  '        scanFinished = true;',
-  '        if (observer) observer.disconnect();',
+  '        if (mediaFound || pageDiagnosticSent) return;',
+  '        pageDiagnosticSent = true;',
   "        sendPageState(document.querySelector('iframe') ? 'iframe-only' : 'no-media');",
+  '        // Keep the observer alive: some lesson providers insert the real player after hydration.',
   '      }, 5000);',
   '    }',
   '  } catch (_) {}',
