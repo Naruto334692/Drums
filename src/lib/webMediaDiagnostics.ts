@@ -187,44 +187,48 @@ export const LESSON_MEDIA_DIAGNOSTICS_SCRIPT = [
   "        if (tag === 'audio' || tag === 'video') sendMediaState(element, eventName);",
   '      }, true);',
   '    });',
-  "    var existingMedia = document.querySelector('audio,video');",
-  '    if (existingMedia) {',
-  "      sendMediaState(existingMedia, existingMedia.readyState > 0 ? 'loadedmetadata' : 'loadstart');",
-  '      if (existingMedia.error) sendMediaState(existingMedia, "error");',
-  '    } else {',
-  '      var mediaFound = false;',
-  '      var pageDiagnosticSent = false;',
-  '      var observer = null;',
-  '      var scanTimer = null;',
-  '      function finishWithMedia(element) {',
-  '        if (mediaFound || !element) return;',
-  '        mediaFound = true;',
-  '        if (scanTimer !== null) window.clearTimeout(scanTimer);',
-  '        if (observer) observer.disconnect();',
-  "        sendMediaState(element, element.readyState > 0 ? 'loadedmetadata' : 'loadstart');",
-  '        if (element.error) sendMediaState(element, "error");',
-  '      }',
-  '      if (typeof MutationObserver === "function" && document.documentElement) {',
-  '        observer = new MutationObserver(function (mutations) {',
-  '          if (mediaFound) return;',
-  '          for (var i = 0; i < mutations.length; i++) {',
-  '            var nodes = mutations[i].addedNodes;',
-  '            for (var j = 0; j < nodes.length; j++) {',
-  '              var found = findMedia(nodes[j]);',
-  '              if (found) { finishWithMedia(found); return; }',
-  '            }',
-  '          }',
-  '        });',
-  '        observer.observe(document.documentElement, { childList: true, subtree: true });',
-  '      }',
-  '      scanTimer = window.setTimeout(function () {',
-  '        if (mediaFound || pageDiagnosticSent) return;',
-  '        pageDiagnosticSent = true;',
-  "        sendPageState(document.querySelector('iframe') ? 'iframe-only' : 'no-media');",
-  '        // Keep the observer alive: some lesson providers insert the real player after hydration.',
-  '      }, 5000);',
-  '    }',
-  '  } catch (_) {}',
+  "    var seenMedia = new WeakSet();
+    function reportMedia(element) {
+      if (!element || seenMedia.has(element)) return;
+      var tag = String(element.tagName || '').toLowerCase();
+      if (tag !== 'audio' && tag !== 'video') return;
+      seenMedia.add(element);
+      sendMediaState(element, element.readyState > 0 ? 'loadedmetadata' : 'loadstart');
+      if (element.error) sendMediaState(element, 'error');
+    }
+    function scanAddedNode(node) {
+      if (!node || node.nodeType !== 1) return;
+      var tag = String(node.tagName || '').toLowerCase();
+      if (tag === 'audio' || tag === 'video') reportMedia(node);
+      if (typeof node.querySelectorAll === 'function') {
+        var nested = node.querySelectorAll('audio,video');
+        for (var i = 0; i < nested.length; i++) reportMedia(nested[i]);
+      }
+    }
+    var existingMedia = document.querySelectorAll('audio,video');
+    for (var existingIndex = 0; existingIndex < existingMedia.length; existingIndex++) {
+      reportMedia(existingMedia[existingIndex]);
+    }
+    var pageDiagnosticSent = false;
+    var observer = null;
+    if (typeof MutationObserver === 'function' && document.documentElement) {
+      observer = new MutationObserver(function (mutations) {
+        for (var i = 0; i < mutations.length; i++) {
+          var nodes = mutations[i].addedNodes;
+          for (var j = 0; j < nodes.length; j++) scanAddedNode(nodes[j]);
+        }
+      });
+      // Keep observing for playlist changes and players mounted after SPA navigation.
+      observer.observe(document.documentElement, { childList: true, subtree: true });
+    }
+    if (existingMedia.length === 0) {
+      window.setTimeout(function () {
+        if (document.querySelector('audio,video') || pageDiagnosticSent) return;
+        pageDiagnosticSent = true;
+        sendPageState(document.querySelector('iframe') ? 'iframe-only' : 'no-media');
+      }, 5000);
+    }
+  } catch (_) {}',
   '  return true;',
   '})();',
   'true;',
