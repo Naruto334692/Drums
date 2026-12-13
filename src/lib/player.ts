@@ -56,12 +56,6 @@ export function waitForAudioPlayerReady(player: AudioPlayer, timeoutMs = 10000, 
   });
 }
 
-/** Always start lesson output unmuted and at an explicitly bounded level. */
-export function configureAudibleOutput(player: AudioPlayer, volume = 1): void {
-  player.muted = false;
-  player.volume = clampLessonVolume(volume);
-}
-
 export interface Stored {
   uri: string;
   dispose: () => void;
