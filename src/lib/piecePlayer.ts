@@ -8,7 +8,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import { onsetIndexAt, renderPieceCached, type Rendered, type Timbre } from '../music/audio';
 import type { Score } from '../music/core';
-import { clampLessonSpeed, clampLessonVolume, getLessonLoopRange } from '../music/playback';
+import { clampLessonSpeed, getLessonLoopRange } from '../music/playback';
 import { configureAudibleOutput } from '../music/audioOutput';
 import { ensureAudioMode, persist, waitForAudioPlayerReady, type Stored } from './player';
 import { waitForPlaybackProgress, waitForPlaybackStart } from '../music/audioPlaybackGate';
@@ -228,7 +228,7 @@ export function usePiecePlayer(id: string, score: Score, bpm: number, metronome:
     const player = playerRef.current;
     if (!player) return;
     try {
-      player.volume = clampLessonVolume(volume);
+      configureAudibleOutput(player, volume);
       player.shouldCorrectPitch = true;
       player.playbackRate = clampLessonSpeed(speed);
     } catch {

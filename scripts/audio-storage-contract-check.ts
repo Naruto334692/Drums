@@ -30,7 +30,8 @@ check('Both lesson players share the independently tested audio-output configura
   audioOutput.includes('player.muted = false;') &&
   audioOutput.includes('player.volume = clampLessonVolume(volume);') &&
   player.includes('configureAudibleOutput(player, 1);') &&
-  piecePlayer.includes('configureAudibleOutput(player, cur.volume);'));
+  piecePlayer.includes('configureAudibleOutput(player, cur.volume);') &&
+  piecePlayer.includes('configureAudibleOutput(player, volume);'));
 check('Both lesson players configure regular native playback status updates',
   player.includes('createAudioPlayer({ uri: stored.uri }, { updateInterval: 200 })') &&
   piecePlayer.includes('createAudioPlayer({ uri: stored.uri }, { updateInterval: 200 })'));
