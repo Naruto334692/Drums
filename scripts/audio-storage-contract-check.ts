@@ -23,9 +23,12 @@ check('Global audio mode changes are serialized through a shared queue',
   player.includes("import { createAudioModeQueue } from '../music/audioModeQueue'") &&
   player.includes('const requestAudioMode = createAudioModeQueue<AudioInterruptionMode>') &&
   player.includes('return requestAudioMode(mode);'));
-check('Both lesson players explicitly unmute and set a safe output level',
-  player.includes('player.muted = false;') &&
-  player.includes('player.volume = clampLessonVolume(volume);') &&
+const audioOutput = fs.readFileSync('src/music/audioOutput.ts', 'utf8');
+check('Both lesson players share the independently tested audio-output configuration',
+  player.includes("import { configureAudibleOutput } from '../music/audioOutput'") &&
+  piecePlayer.includes("import { configureAudibleOutput } from '../music/audioOutput'") &&
+  audioOutput.includes('player.muted = false;') &&
+  audioOutput.includes('player.volume = clampLessonVolume(volume);') &&
   player.includes('configureAudibleOutput(player, 1);') &&
   piecePlayer.includes('configureAudibleOutput(player, cur.volume);'));
 check('Both lesson players configure regular native playback status updates',

@@ -8,7 +8,7 @@ import { renderLoopCached } from './synth';
 import { inspectPcmWav } from '../music/wav';
 import { waitForPlaybackProgress, waitForPlaybackStart } from '../music/audioPlaybackGate';
 import { createAudioModeQueue } from '../music/audioModeQueue';
-import { clampLessonVolume } from '../music/playback';
+import { configureAudibleOutput } from '../music/audioOutput';
 
 type AudioInterruptionMode = 'doNotMix' | 'mixWithOthers';
 const requestAudioMode = createAudioModeQueue<AudioInterruptionMode>((mode) =>
