@@ -8,6 +8,7 @@ import { renderLoopCached } from './synth';
 import { inspectPcmWav } from '../music/wav';
 import { waitForPlaybackProgress, waitForPlaybackStart } from '../music/audioPlaybackGate';
 import { createAudioModeQueue } from '../music/audioModeQueue';
+import { clampLessonVolume } from '../music/playback';
 
 type AudioInterruptionMode = 'doNotMix' | 'mixWithOthers';
 const requestAudioMode = createAudioModeQueue<AudioInterruptionMode>((mode) =>
@@ -53,6 +54,12 @@ export function waitForAudioPlayerReady(player: AudioPlayer, timeoutMs = 10000, 
     if (signal?.aborted) finish(new Error('Загрузка аудио отменена'));
     else if (player.isLoaded) finish();
   });
+}
+
+/** Always start lesson output unmuted and at an explicitly bounded level. */
+export function configureAudibleOutput(player: AudioPlayer, volume = 1): void {
+  player.muted = false;
+  player.volume = clampLessonVolume(volume);
 }
 
 export interface Stored {
@@ -173,6 +180,7 @@ export function usePatternPlayer(pattern: Pattern, bpm: number, metronome: boole
       storedRef.current = stored;
       const player = createAudioPlayer({ uri: stored.uri }, { updateInterval: 200 });
       player.loop = true;
+      configureAudibleOutput(player, 1);
       playerRef.current = player;
       let playbackWasActive = false;
       player.addListener('playbackStatusUpdate', (status) => {

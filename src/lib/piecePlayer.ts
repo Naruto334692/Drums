@@ -9,7 +9,7 @@ import { AppState } from 'react-native';
 import { onsetIndexAt, renderPieceCached, type Rendered, type Timbre } from '../music/audio';
 import type { Score } from '../music/core';
 import { clampLessonSpeed, clampLessonVolume, getLessonLoopRange } from '../music/playback';
-import { ensureAudioMode, persist, waitForAudioPlayerReady, type Stored } from './player';
+import { configureAudibleOutput, ensureAudioMode, persist, waitForAudioPlayerReady, type Stored } from './player';
 import { waitForPlaybackProgress, waitForPlaybackStart } from '../music/audioPlaybackGate';
 
 export interface PiecePlayer {
@@ -103,7 +103,7 @@ export function usePiecePlayer(id: string, score: Score, bpm: number, metronome:
       storedRef.current = stored;
       const player = createAudioPlayer({ uri: stored.uri }, { updateInterval: 200 });
       player.loop = true;
-      player.volume = clampLessonVolume(cur.volume);
+      configureAudibleOutput(player, cur.volume);
       // Expo Audio supports pitch correction for playback-rate changes on Android, iOS and web.
       player.shouldCorrectPitch = true;
       player.playbackRate = clampLessonSpeed(cur.speed);
