@@ -1017,36 +1017,50 @@ function automationAt(points: AutomationPoint[] | undefined, time: number, fallb
 }
 
 export function mixdown(srcs: MixSrc[], total: number): { L: Float32Array; R: Float32Array } {
+  if (!Number.isSafeInteger(total) || total < 0) {
+    throw new RangeError('Размер итоговой аранжировки должен быть неотрицательным целым числом.');
+  }
   const L = new Float32Array(total);
   const R = new Float32Array(total);
   for (const s of srcs) {
+    if (!s || !(s.L instanceof Float32Array)) continue;
     const u = s.L.length;
-    if (u === 0 || s.gain === 0) continue;
-    const start = Math.round(s.offset * RATE);
+    const gain = Number.isFinite(s.gain) && s.gain > 0 ? Math.min(64, s.gain) : 0;
+    if (u === 0 || gain === 0 || !Number.isFinite(s.offset) ||
+        !Number.isFinite(s.play) || s.play <= 0) continue;
+    const rawStart = s.offset * RATE;
+    if (!Number.isFinite(rawStart) || !Number.isSafeInteger(Math.round(rawStart))) continue;
+    const start = Math.round(rawStart);
     const a = Math.max(0, -start);
-    const b = Math.min(s.play, total - start);
+    const b = Math.min(Math.floor(s.play), total - start);
     if (b <= a) continue;
 
-    const hasGainAutomation = !!s.gainAutomation?.length;
-    const hasPanAutomation = !!s.panAutomation?.length;
-    // Отсчёт источника продвигается счётчиком: не выполняем остаток от деления на каждом сэмпле.
+    const pan = Number.isFinite(s.pan) ? Math.max(-1, Math.min(1, s.pan)) : 0;
+    const right = s.R instanceof Float32Array && s.R.length === u ? s.R : null;
+    const gainAutomation = Array.isArray(s.gainAutomation)
+      ? s.gainAutomation.filter((point) => point && Number.isFinite(point.time) && Number.isFinite(point.value))
+        .slice().sort((x, y) => x.time - y.time)
+      : [];
+    const panAutomation = Array.isArray(s.panAutomation)
+      ? s.panAutomation.filter((point) => point && Number.isFinite(point.time) && Number.isFinite(point.value))
+        .slice().sort((x, y) => x.time - y.time)
+      : [];
+    const hasGainAutomation = gainAutomation.length > 0;
+    const hasPanAutomation = panAutomation.length > 0;
     let sourceIndex = a % u;
     let destinationIndex = start + a;
 
-    // Самый частый случай — обычная дорожка без огибающих. Коэффициенты панорамы
-    // вычисляются один раз на дорожку, а не 44 100 раз в секунду.
     if (!hasGainAutomation && !hasPanAutomation) {
-      const gain = s.gain;
-      if (s.R) {
-        const gl = gain * Math.min(1, 1 - s.pan);
-        const gr = gain * Math.min(1, 1 + s.pan);
+      if (right) {
+        const gl = gain * Math.min(1, 1 - pan);
+        const gr = gain * Math.min(1, 1 + pan);
         for (let i = a; i < b; i++, destinationIndex++) {
           L[destinationIndex] += s.L[sourceIndex] * gl;
-          R[destinationIndex] += s.R[sourceIndex] * gr;
+          R[destinationIndex] += right[sourceIndex] * gr;
           if (++sourceIndex === u) sourceIndex = 0;
         }
       } else {
-        const th = ((s.pan + 1) * Math.PI) / 4;
+        const th = ((pan + 1) * Math.PI) / 4;
         const gl = gain * Math.cos(th);
         const gr = gain * Math.sin(th);
         for (let i = a; i < b; i++, destinationIndex++) {
@@ -1059,26 +1073,24 @@ export function mixdown(srcs: MixSrc[], total: number): { L: Float32Array; R: Fl
       continue;
     }
 
-    // Динамические параметры рассчитываются только для тех огибающих, которые заданы.
     const gainCursor = { i: 0 }, panCursor = { i: 0 };
     for (let i = a; i < b; i++, destinationIndex++) {
       const at = (start + i) / RATE;
-      const gainDb = hasGainAutomation
-        ? automationAt(s.gainAutomation, at, Number.NaN, gainCursor)
-        : Number.NaN;
-      const gain = Number.isFinite(gainDb) ? Math.pow(10, gainDb / 20) : s.gain;
-      const pan = hasPanAutomation
-        ? automationAt(s.panAutomation, at, s.pan, panCursor)
-        : s.pan;
-      if (s.R) {
-        const gl = gain * Math.min(1, 1 - pan);
-        const gr = gain * Math.min(1, 1 + pan);
+      const gainDb = hasGainAutomation ? automationAt(gainAutomation, at, Number.NaN, gainCursor) : Number.NaN;
+      const automatedGain = Number.isFinite(gainDb)
+        ? Math.pow(10, Math.max(-120, Math.min(24, gainDb)) / 20)
+        : gain;
+      const automatedPan = hasPanAutomation ? automationAt(panAutomation, at, pan, panCursor) : pan;
+      const safePan = Number.isFinite(automatedPan) ? Math.max(-1, Math.min(1, automatedPan)) : pan;
+      if (right) {
+        const gl = automatedGain * Math.min(1, 1 - safePan);
+        const gr = automatedGain * Math.min(1, 1 + safePan);
         L[destinationIndex] += s.L[sourceIndex] * gl;
-        R[destinationIndex] += s.R[sourceIndex] * gr;
+        R[destinationIndex] += right[sourceIndex] * gr;
       } else {
-        const th = ((pan + 1) * Math.PI) / 4;
-        L[destinationIndex] += s.L[sourceIndex] * gain * Math.cos(th);
-        R[destinationIndex] += s.L[sourceIndex] * gain * Math.sin(th);
+        const th = ((safePan + 1) * Math.PI) / 4;
+        L[destinationIndex] += s.L[sourceIndex] * automatedGain * Math.cos(th);
+        R[destinationIndex] += s.L[sourceIndex] * automatedGain * Math.sin(th);
       }
       if (++sourceIndex === u) sourceIndex = 0;
     }
