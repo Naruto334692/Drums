@@ -78,8 +78,12 @@ check('both lesson players ignore temporary native buffering when detecting inte
   audioOutput.includes('status.isBuffering !== true') &&
   audioOutput.includes('status.mediaServicesDidReset !== true'));
 check('Manually created Expo Audio players remove their primary status subscription before release',
-  player.includes("statusSubscriptionRef.current = player.addListener('playbackStatusUpdate'") &&
-  piecePlayer.includes("statusSubscriptionRef.current = player.addListener('playbackStatusUpdate'") &&
+  player.includes("const statusSubscription = player.addListener('playbackStatusUpdate'") &&
+  piecePlayer.includes("const statusSubscription = player.addListener('playbackStatusUpdate'") &&
+  player.includes('if (my === tokenRef.current && playerRef.current === player)') &&
+  piecePlayer.includes('if (my === tokenRef.current && playerRef.current === player)') &&
+  player.includes('statusSubscription.remove();') &&
+  piecePlayer.includes('statusSubscription.remove();') &&
   player.includes('statusSubscriptionRef.current?.remove();') &&
   piecePlayer.includes('statusSubscriptionRef.current?.remove();') &&
   player.includes('statusSubscriptionRef.current = null;') &&

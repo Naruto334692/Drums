@@ -118,7 +118,7 @@ export function usePiecePlayer(id: string, score: Score, bpm: number, metronome:
       player.playbackRate = clampLessonSpeed(cur.speed);
       playerRef.current = player;
       let playbackWasActive = false;
-      statusSubscriptionRef.current = player.addListener('playbackStatusUpdate', (status) => {
+      const statusSubscription = player.addListener('playbackStatusUpdate', (status) => {
         if (playerRef.current !== player) return;
         if (status.error) {
           setError(describeAudioPlaybackFailure('активное воспроизведение', new Error(status.error)));
@@ -133,6 +133,13 @@ export function usePiecePlayer(id: string, score: Score, bpm: number, metronome:
           stop();
         }
       });
+
+      if (my === tokenRef.current && playerRef.current === player) {
+        statusSubscriptionRef.current = statusSubscription;
+      } else {
+        // A synchronous error event may have stopped this player during listener registration.
+        statusSubscription.remove();
+      }
 
       const readinessController = new AbortController();
       readinessAbortRef.current = readinessController;

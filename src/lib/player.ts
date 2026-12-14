@@ -185,7 +185,7 @@ export function usePatternPlayer(pattern: Pattern, bpm: number, metronome: boole
       configureAudibleOutput(player, 1);
       playerRef.current = player;
       let playbackWasActive = false;
-      statusSubscriptionRef.current = player.addListener('playbackStatusUpdate', (status) => {
+      const statusSubscription = player.addListener('playbackStatusUpdate', (status) => {
         if (playerRef.current !== player) return;
         if (status.error) {
           setError(describeAudioPlaybackFailure('активное воспроизведение', new Error(status.error)));
@@ -200,6 +200,13 @@ export function usePatternPlayer(pattern: Pattern, bpm: number, metronome: boole
           stop();
         }
       });
+      if (my === tokenRef.current && playerRef.current === player) {
+        statusSubscriptionRef.current = statusSubscription;
+      } else {
+        // A synchronous error event may have stopped this player during listener registration.
+        statusSubscription.remove();
+      }
+
       const readinessController = new AbortController();
       readinessAbortRef.current = readinessController;
       playbackStage = 'загрузка WAV в аудиоплеер';
