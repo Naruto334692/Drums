@@ -8,7 +8,7 @@ import { renderLoopCached } from './synth';
 import { inspectPcmWav } from '../music/wav';
 import { waitForPlaybackProgress, waitForPlaybackStart } from '../music/audioPlaybackGate';
 import { createAudioModeQueue } from '../music/audioModeQueue';
-import { configureAudibleOutput, describeAudioPlaybackFailure } from '../music/audioOutput';
+import { configureAudibleOutput, describeAudioPlaybackFailure, shouldTreatPlaybackStopAsInterruption } from '../music/audioOutput';
 
 type AudioInterruptionMode = 'doNotMix' | 'mixWithOthers';
 const requestAudioMode = createAudioModeQueue<AudioInterruptionMode>((mode) =>
@@ -191,8 +191,8 @@ export function usePatternPlayer(pattern: Pattern, bpm: number, metronome: boole
         }
         if (status.playing) {
           playbackWasActive = true;
-        } else if (playbackWasActive && playingRef.current) {
-          // OS audio focus interruption (call, assistant, headset route change): do not resume unexpectedly.
+        } else if (shouldTreatPlaybackStopAsInterruption(status, playbackWasActive) && playingRef.current) {
+          // Buffering is temporary; a real pause after playback began means the OS interrupted audio.
           setError('Воспроизведение прервано системой. Нажми «Пуск», чтобы продолжить.');
           stop();
         }

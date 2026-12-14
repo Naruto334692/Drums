@@ -25,10 +25,11 @@ check('Global audio mode changes are serialized through a shared queue',
   player.includes('return requestAudioMode(mode);'));
 const audioOutput = fs.readFileSync('src/music/audioOutput.ts', 'utf8');
 check('Both lesson players share the independently tested audio-output configuration',
-  player.includes("import { configureAudibleOutput, describeAudioPlaybackFailure } from '../music/audioOutput'") &&
+  player.includes("import { configureAudibleOutput, describeAudioPlaybackFailure, shouldTreatPlaybackStopAsInterruption } from '../music/audioOutput'") &&
   piecePlayer.includes("import { configureAudibleOutput, describeAudioPlaybackFailure } from '../music/audioOutput'") &&
   audioOutput.includes('player.muted = false;') &&
   audioOutput.includes('player.volume = clampLessonVolume(volume);') &&
+  audioOutput.includes('export function shouldTreatPlaybackStopAsInterruption') &&
   player.includes('configureAudibleOutput(player, 1);') &&
   piecePlayer.includes('configureAudibleOutput(player, cur.volume);') &&
   piecePlayer.includes('configureAudibleOutput(player, volume);'));
@@ -71,6 +72,10 @@ check('Both lesson players detect OS audio interruptions after playback has star
   player.includes('status.playing') && piecePlayer.includes('status.playing') &&
   player.includes('Воспроизведение прервано системой') &&
   piecePlayer.includes('Воспроизведение прервано системой'));
+check('both lesson players ignore temporary native buffering when detecting interruptions',
+  player.includes('shouldTreatPlaybackStopAsInterruption(status, playbackWasActive)') &&
+  piecePlayer.includes('shouldTreatPlaybackStopAsInterruption(status, playbackWasActive)') &&
+  audioOutput.includes('status.isBuffering !== true'));
 check('Manually created Expo Audio players are released on teardown',
   player.includes('pl.release()') && piecePlayer.includes('pl.release()'));
 check('Player errors are surfaced in both lesson screens',

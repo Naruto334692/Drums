@@ -11,6 +11,20 @@ export function configureAudibleOutput(player: AudibleAudioOutput, volume = 1): 
   player.volume = clampLessonVolume(volume);
 }
 
+/** Buffering is transient; do not report it as an audio-focus interruption. */
+export interface AudioPlaybackStatusLike {
+  playing: boolean;
+  isBuffering?: boolean;
+  error?: string | null;
+}
+
+export function shouldTreatPlaybackStopAsInterruption(
+  status: AudioPlaybackStatusLike,
+  playbackWasActive: boolean,
+): boolean {
+  return playbackWasActive && !status.playing && status.isBuffering !== true && !status.error;
+}
+
 /** Adds the failing startup stage to native/player errors shown to the learner. */
 export function describeAudioPlaybackFailure(stage: string, error: unknown): string {
   const detail = error instanceof Error ? error.message : String(error);

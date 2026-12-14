@@ -9,7 +9,7 @@ import { AppState } from 'react-native';
 import { onsetIndexAt, renderPieceCached, type Rendered, type Timbre } from '../music/audio';
 import type { Score } from '../music/core';
 import { clampLessonSpeed, getLessonLoopRange } from '../music/playback';
-import { configureAudibleOutput, describeAudioPlaybackFailure } from '../music/audioOutput';
+import { configureAudibleOutput, describeAudioPlaybackFailure, shouldTreatPlaybackStopAsInterruption } from '../music/audioOutput';
 import { ensureAudioMode, persist, waitForAudioPlayerReady, type Stored } from './player';
 import { waitForPlaybackProgress, waitForPlaybackStart } from '../music/audioPlaybackGate';
 
@@ -124,8 +124,8 @@ export function usePiecePlayer(id: string, score: Score, bpm: number, metronome:
         }
         if (status.playing) {
           playbackWasActive = true;
-        } else if (playbackWasActive && playingRef.current) {
-          // OS audio focus interruption (call, assistant, headset route change): do not resume unexpectedly.
+        } else if (shouldTreatPlaybackStopAsInterruption(status, playbackWasActive) && playingRef.current) {
+          // Buffering is temporary; a real pause after playback began means the OS interrupted audio.
           setError('Воспроизведение прервано системой. Нажми «Пуск», чтобы продолжить.');
           stop();
         }

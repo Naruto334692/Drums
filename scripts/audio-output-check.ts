@@ -1,4 +1,4 @@
-import { configureAudibleOutput } from '../src/music/audioOutput';
+import { configureAudibleOutput, shouldTreatPlaybackStopAsInterruption } from '../src/music/audioOutput';
 
 function check(name: string, value: boolean): void {
   console.log(`\u001b[0m${value ? 'OK   ' : 'FAIL '}${name}`);
@@ -32,6 +32,18 @@ check('volume is capped at 100 percent', !tooLoud.muted && tooLoud.volume === 1)
 const tooQuiet = output();
 configureAudibleOutput(tooQuiet, -1);
 check('volume cannot fall below the audible 25 percent minimum', !tooQuiet.muted && tooQuiet.volume === 0.25);
+
+
+check('a pause before first playback is not classified as an interruption',
+  !shouldTreatPlaybackStopAsInterruption({ playing: false, isBuffering: false }, false));
+check('a normal playing status is never classified as an interruption',
+  !shouldTreatPlaybackStopAsInterruption({ playing: true, isBuffering: false }, true));
+check('temporary native buffering does not stop a lesson or show an interruption error',
+  !shouldTreatPlaybackStopAsInterruption({ playing: false, isBuffering: true }, true));
+check('a genuine pause after audio was playing is treated as an interruption',
+  shouldTreatPlaybackStopAsInterruption({ playing: false, isBuffering: false }, true));
+check('a native playback error is handled by its error path, not mislabeled as focus interruption',
+  !shouldTreatPlaybackStopAsInterruption({ playing: false, isBuffering: false, error: 'decoder error' }, true));
 
 console.log('All shared audio output checks passed.');
 
