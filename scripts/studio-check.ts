@@ -2,7 +2,7 @@
 // Сборка и запуск: npx esbuild scripts/studio-check.ts --bundle --platform=node --format=cjs --outfile=/tmp/studio-check.js && node /tmp/studio-check.js
 import {
   RATE, loudness, truePeak, samplePeak, toDb, fromDb, meterPercent, limit, compress, master, MASTER_PRESETS, normalizeMasterSettings, DEFAULT_MASTER_SETTINGS, mixdown, guardPeaks, mixAutomationEffect, noiseGateStereo, applyTrackEq, applyTrackEqAutomation, applyTrackCompressor, applyTrackCompressorAutomation, applyTrackDelay, applyTrackReverb, normalizeTrackFx, copyTrackFx, DEFAULT_TRACK_FX, normalizeAutomationPoints, normalizeTrackAutomation, evaluateAutomation, pitchShiftLength, scalePlaybackLength, applyPitchShift,
-  fitTo, collectPcmChunks, resamplePcmChunks, prepareImportedAudioChannel, cleanVoice, encodeWav16, encodeWav16Chunks, peaksOf, measure,
+  fitTo, collectPcmChunks, resamplePcmChunks, prepareImportedAudioChannel, trimPcm, cleanVoice, encodeWav16, encodeWav16Chunks, peaksOf, measure,
 } from '../src/studio/dsp';
 import { GROOVES, SOUNDS, renderGroove, renderInstrument, renderSound, pieceInfo, INSTRUMENTS } from '../src/studio/gen';
 
@@ -23,6 +23,26 @@ let sd = 12345;
 const rnd = () => ((sd = (sd * 1664525 + 1013904223) >>> 0) / 4294967296) * 2 - 1;
 
 async function main() {
+  // Audio trim: sample-accurate, non-destructive source slicing.
+  {
+    const sourceL = Float32Array.from({ length: RATE }, (_, i) => i / RATE);
+    const sourceR = Float32Array.from({ length: RATE }, (_, i) => -i / RATE);
+    const cut = trimPcm(sourceL, sourceR, 0.25, 0.75, RATE);
+    ok('Триммер: точно обрезает начало и конец по отсчётам',
+      cut.startSample === RATE / 4 && cut.endSample === RATE * 3 / 4 &&
+      cut.L.length === RATE / 2 && cut.R?.length === RATE / 2);
+    ok('Триммер: не изменяет исходные PCM-каналы',
+      sourceL.length === RATE && sourceL[0] === 0 && sourceR[0] === 0);
+    const mono = trimPcm(sourceL, null, 0, 0.1, RATE);
+    ok('Триммер: сохраняет моноформат', mono.R === null && mono.L.length === RATE / 10);
+    let shortRejected = false;
+    try { trimPcm(sourceL, null, 0.2, 0.21, RATE); } catch { shortRejected = true; }
+    ok('Триммер: отклоняет фрагмент короче 20 мс', shortRejected);
+    let channelMismatchRejected = false;
+    try { trimPcm(sourceL, new Float32Array(10), 0, 0.1, RATE); } catch { channelMismatchRejected = true; }
+    ok('Триммер: не допускает рассинхронизацию стереоканалов', channelMismatchRejected);
+  }
+
   // 0.0 Сборка PCM из блоков записи без лишних полноразмерных копий
   {
     const chunks = [

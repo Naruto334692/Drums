@@ -1270,6 +1270,38 @@ export function fitTo(x: Float32Array, len: number, wrap = true): Float32Array {
  * Совместимый по частоте и длительности PCM использует исходный буфер без копии.
  * Для длинной записи копируется только сохраняемый фрагмент, чтобы не удерживать весь исходник.
  */
+/**
+ * Вырезает точный участок PCM по секундам. Исходные массивы не изменяются.
+ * Стереоканалы обязаны иметь одинаковую длину, чтобы не сместить фазу.
+ */
+export function trimPcm(
+  L: Float32Array,
+  R: Float32Array | null,
+  startSeconds: number,
+  endSeconds: number,
+  fs = RATE,
+): { L: Float32Array; R: Float32Array | null; startSample: number; endSample: number } {
+  if (!(L instanceof Float32Array) || L.length === 0 ||
+      (R !== null && (!(R instanceof Float32Array) || R.length !== L.length))) {
+    throw new TypeError('Аудиоканалы пусты или имеют разную длину.');
+  }
+  if (!Number.isFinite(fs) || fs <= 0 ||
+      !Number.isFinite(startSeconds) || !Number.isFinite(endSeconds)) {
+    throw new RangeError('Некорректные границы аудиофрагмента.');
+  }
+  const startSample = Math.max(0, Math.min(L.length, Math.round(startSeconds * fs)));
+  const endSample = Math.max(0, Math.min(L.length, Math.round(endSeconds * fs)));
+  if (endSample - startSample < Math.max(1, Math.round(fs * 0.02))) {
+    throw new RangeError('Выдели фрагмент не короче 20 миллисекунд.');
+  }
+  return {
+    L: L.slice(startSample, endSample),
+    R: R ? R.slice(startSample, endSample) : null,
+    startSample,
+    endSample,
+  };
+}
+
 export function prepareImportedAudioChannel(
   source: Float32Array,
   sourceRate: number,

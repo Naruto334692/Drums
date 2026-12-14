@@ -52,7 +52,7 @@
   }
   function historyKey(s) {
     return JSON.stringify({bpm:s.bpm,metro:s.metro,countIn:s.countIn,latency:s.latency,settings:s.settings,preset:s.preset,
-      tracks:s.tracks.map(function(t){return {id:t.id,kind:t.kind,name:t.name,gainDb:t.gainDb,pan:t.pan,mute:t.mute,solo:t.solo,offset:t.offset,params:t.params,fx:t.fx,automation:t.automation,repeats:t.repeats,clean:t.clean};})});
+      tracks:s.tracks.map(function(t){return {id:t.id,kind:t.kind,name:t.name,gainDb:t.gainDb,pan:t.pan,mute:t.mute,solo:t.solo,offset:t.offset,sourceLength:t.L?t.L.length:(t.unit?t.unit.length:0),rightLength:t.R?t.R.length:0,params:t.params,fx:t.fx,automation:t.automation,repeats:t.repeats,clean:t.clean};})});
   }
   function historyButtons() {
     ['undo1','undo2','undo3'].forEach(function(id,i){$(id).disabled=undoStack.length<i+1;});
@@ -1340,6 +1340,33 @@
         card.appendChild(h('div', { class: 'row' }, h('label', { text: 'Повторов' }), rep, h('span', { class: 'muted small', text: unitSec(t).toFixed(1) + ' с каждый, всего ' + (unitSec(t) * t.repeats).toFixed(1) + ' с' })));
       } else {
         var row = h('div', { class: 'row' });
+        if (t.L && (t.kind === 'file' || t.kind === 'voice')) {
+          var durationSec = t.L.length / RATE;
+          var trimStart = h('input', { type: 'number', min: 0, max: Math.max(0, durationSec - 0.02), step: 0.01, value: '0', inputmode: 'decimal', 'aria-label': 'Начало фрагмента, секунды', style: 'width:86px' });
+          var trimEnd = h('input', { type: 'number', min: 0.02, max: durationSec, step: 0.01, value: durationSec.toFixed(2), inputmode: 'decimal', 'aria-label': 'Конец фрагмента, секунды', style: 'width:86px' });
+          var trimButton = h('button', { class: 'sm', type: 'button', text: 'Обрезать фрагмент', onclick: function () {
+            try {
+              var from = Number(trimStart.value), to = Number(trimEnd.value);
+              var trimmed = E.trimPcm(t.L, t.R, from, to, RATE);
+              t.L = trimmed.L;
+              t.R = trimmed.R;
+              t.offset += trimmed.startSample / RATE * 1000;
+              t.clean = false;
+              trackAudioCache.delete(t);
+              changed(true, t.id);
+              status('Фрагмент сохранён: ' + (trimmed.L.length / RATE).toFixed(2) + ' с. Исходная запись в проекте заменена; можно отменить действие.');
+            } catch (error) {
+              status(error && error.message ? error.message : 'Не удалось обрезать аудио.', true);
+            }
+          } });
+          card.appendChild(h('div', { class: 'row' },
+            h('label', { text: 'Нарезка · с' }),
+            trimStart,
+            h('span', { class: 'muted small', text: 'до' }),
+            trimEnd,
+            trimButton
+          ));
+        }
         if (t.kind === 'voice') {
           row.appendChild(h('button', { class: 'sm', type: 'button', 'aria-pressed': String(!!t.clean), text: 'Чистка голоса', onclick: function () { t.clean = !t.clean; changed(true); } }));
         }
