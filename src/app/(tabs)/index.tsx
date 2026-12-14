@@ -25,6 +25,7 @@ const TILES: { icon: IconName; title: string; text: string; route: string }[] = 
   { icon: 'search', title: 'Поиск', text: 'Упражнения, звуки, плагины, ноты', route: '/search' },
   { icon: 'tuner', title: 'Тюнер', text: 'Настройка гитары и баса', route: '/tuner' },
   { icon: 'track', title: 'Свой трек', text: 'Играй под песню с метрономом', route: '/track' },
+  { icon: 'track', title: 'Аудиотриммер', text: 'Обрезка и сохранение фрагментов', route: '/trim' },
 ];
 
 export default function HomeScreen() {

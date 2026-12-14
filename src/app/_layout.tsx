@@ -25,6 +25,7 @@ function Shell() {
         <Stack.Screen name="notation" options={{ title: 'Ноты барабанщика' }} />
         <Stack.Screen name="tuner" options={{ title: 'Тюнер' }} />
         <Stack.Screen name="track" options={{ title: 'Играй под трек' }} />
+        <Stack.Screen name="trim" options={{ title: 'Аудиотриммер' }} />
         <Stack.Screen name="course" options={{ title: 'Курс барабанов' }} />
         <Stack.Screen name="plan" options={{ title: 'План на 12 недель' }} />
         <Stack.Screen name="help" options={{ title: 'Инструкция' }} />

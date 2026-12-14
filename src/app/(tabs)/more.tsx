@@ -34,6 +34,7 @@ export default function MoreScreen() {
       </Card>
       <Card style={{ gap: 10 }}>
         <T>Тюнер для гитары и баса и тренировка под свой трек.</T>
+        <Btn label="Открыть аудиотриммер" onPress={() => router.push('/trim')} />
         <View style={{ flexDirection: 'row', gap: 8 }}>
           <Btn label="Тюнер" onPress={() => router.push('/tuner')} style={{ flex: 1 }} />
           <Btn label="Свой трек" onPress={() => router.push('/track')} style={{ flex: 1 }} />

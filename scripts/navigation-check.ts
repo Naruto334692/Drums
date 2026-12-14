@@ -23,7 +23,7 @@ check(
 );
 check(
   'global screen destinations are present',
-  ['/studio', '/search', '/tuner', '/track', '/course', '/rhythm-course', '/vocal', '/reading', '/notation', '/plan', '/help', '/ai', '/electronic']
+  ['/studio', '/search', '/tuner', '/track', '/trim', '/course', '/rhythm-course', '/vocal', '/reading', '/notation', '/plan', '/help', '/ai', '/electronic']
     .every((route) => QUICK_ACCESS_ITEMS.some((item) => item.route === route)),
 );
 check(
@@ -54,6 +54,10 @@ check(
   'teacher shortcut opens its action and does not invent a route',
   QUICK_ACCESS_ITEMS.some((item) => item.id === 'teacher' && item.action === 'teacher' && !item.route),
 );
+
+check('audio trimming shortcut is searchable by Russian aliases',
+  filterQuickAccessItems('нарезка аудио').some((item) => item.route === '/trim') &&
+  filterQuickAccessItems('триммер').some((item) => item.route === '/trim'));
 
 console.log(
   failures === 0
