@@ -267,6 +267,28 @@
     return clamp(u, 0, S.duration);
   }
 
+  /**
+   * HPSS анализирует только первые 15 минут. Не запускаем короткий слой ударных
+   * с искусственно прижатой к последнему сэмплу позицией и не задаём ему loopEnd
+   * за пределами собственного AudioBuffer.
+   */
+  function createPercussionSource(audioContext, destination, when, position) {
+    if (!S.perc || !Number.isFinite(position) || position < 0 ||
+        position >= S.perc.duration - 1 / S.perc.sampleRate) return null;
+    var source = audioContext.createBufferSource();
+    source.buffer = S.perc;
+    var validLoop = S.loopOn && Number.isFinite(S.loopA) && Number.isFinite(S.loopB) &&
+      S.loopA >= 0 && S.loopB > S.loopA && S.loopB <= S.perc.duration;
+    if (validLoop) {
+      source.loop = true;
+      source.loopStart = S.loopA;
+      source.loopEnd = S.loopB;
+    }
+    source.connect(destination);
+    source.start(when, position);
+    return source;
+  }
+
   function startPlay(pos) {
     var ctx = ensureCtx();
     if (ctx.state === 'suspended') ctx.resume();
@@ -284,16 +306,13 @@
     var x = ctx.createBufferSource();
     x.buffer = S.buffer;
     x.connect(S.xGain);
-    var p = ctx.createBufferSource();
-    p.buffer = S.perc;
-    p.connect(S.pGain);
     if (S.loopOn) {
-      x.loop = p.loop = true;
-      x.loopStart = p.loopStart = S.loopA;
-      x.loopEnd = p.loopEnd = S.loopB;
+      x.loop = true;
+      x.loopStart = S.loopA;
+      x.loopEnd = S.loopB;
     }
     x.start(t0, pos);
-    p.start(t0, Math.min(pos, S.perc.duration - 0.001));
+    var p = createPercussionSource(ctx, S.pGain, t0, pos);
     x.onended = function () {
       if (S.srcX === x && !S.loopOn) {
         S.playing = false;
@@ -1078,16 +1097,13 @@
     var x = oc.createBufferSource();
     x.buffer = S.buffer;
     x.connect(gx);
-    var p = oc.createBufferSource();
-    p.buffer = S.perc;
-    p.connect(gp);
     if (S.loopOn) {
-      x.loop = p.loop = true;
-      x.loopStart = p.loopStart = S.loopA;
-      x.loopEnd = p.loopEnd = S.loopB;
+      x.loop = true;
+      x.loopStart = S.loopA;
+      x.loopEnd = S.loopB;
     }
     x.start(0, startPos);
-    p.start(0, startPos);
+    createPercussionSource(oc, gp, 0, startPos);
     var bufs = makeClickBuffers(oc);
     var geo = {
       startCtx: 0,

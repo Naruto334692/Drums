@@ -36,6 +36,15 @@ check('stereo downmix still averages channels correctly',
   stereoMono[1] === 0.5 &&
   stereoMono[2] === 0);
 
+check('Long-track playback never clamps a late position to the last percussion sample',
+  trackAppSource.includes('position >= S.perc.duration - 1 / S.perc.sampleRate') &&
+  trackAppSource.includes('var p = createPercussionSource(ctx, S.pGain, t0, pos);'));
+check('Percussion loop bounds are enabled only when the loop fits the analyzed buffer',
+  trackAppSource.includes('S.loopB <= S.perc.duration') &&
+  trackAppSource.includes('source.loopEnd = S.loopB;'));
+check('Offline preview uses the same safe percussion source for long tracks',
+  trackAppSource.includes('createPercussionSource(oc, gp, 0, startPos);'));
+
 const dspSource = fs.readFileSync('src/track/dsp.js', 'utf8');
 const hpssStart = dspSource.indexOf('function hpss(x, opts)');
 const hpssEnd = dspSource.indexOf('function hpssChunked', hpssStart);
