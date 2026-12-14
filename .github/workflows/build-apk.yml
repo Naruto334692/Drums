@@ -45,8 +45,14 @@ jobs:
       - name: Собрать страницу трека с метрономом
         run: node scripts/build-track.js
 
+      - name: Собрать страницу аудиотриммера
+        run: node scripts/build-trim.js
+
       - name: Проверить типы
         run: npm run typecheck
+
+      - name: Проверить обрезку и экспорт WAV
+        run: node scripts/trim-check.js
 
       - name: Проверить безопасную политику очистки кэша
         run: npx esbuild scripts/cache-safety-check.ts --bundle --platform=node --format=cjs --outfile=/tmp/cache-safety-check.js && node /tmp/cache-safety-check.js
