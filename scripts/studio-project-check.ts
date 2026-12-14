@@ -1,4 +1,4 @@
-import { MAX_PROJECT_AUDIO_BYTES, MAX_PROJECT_FILE_BYTES, MAX_PROJECT_TRACKS, parseStudioProjectText, summarizeStudioProject } from '../src/studio/project-format';
+import { MAX_PROJECT_AUDIO_BYTES, MAX_PROJECT_FILE_BYTES, MAX_PROJECT_TRACKS, MIN_PROJECT_OFFSET_MS, parseStudioProjectText, summarizeStudioProject } from '../src/studio/project-format';
 
 let failures = 0;
 function check(name: string, condition: boolean, detail = '') {
@@ -37,6 +37,15 @@ check('Предпросмотр считает аудиодорожки', summar
 check('Предпросмотр различает типы дорожек', summary.counts.voice === 1 && summary.counts.file === 0);
 
 check('Открывает корректный стерео-проект', parsed.meta.tracks.length === 1 && parsed.meta.bpm === 120);
+const negativeOffsetProject = parseStudioProjectText(documentWith({ '1': { L: pcm, R: pcm } }, [
+  { ...baseTrack, offset: MIN_PROJECT_OFFSET_MS },
+]));
+check('Восстанавливает допустимый отрицательный сдвиг дорожки −2000 мс',
+  negativeOffsetProject.meta.tracks[0].offset === -2000);
+check('Отклоняет сдвиг за пределами ползунка студии',
+  rejects(documentWith({ '1': { L: pcm, R: pcm } }, [
+    { ...baseTrack, offset: MIN_PROJECT_OFFSET_MS - 1 },
+  ])));
 check('Восстанавливает точные PCM-отсчёты слева', parsed.meta.tracks[0].L?.[0] === 0.25 && parsed.meta.tracks[0].L?.[1] === -0.5);
 check('Восстанавливает правый PCM-канал', parsed.meta.tracks[0].R?.length === 3 && parsed.meta.tracks[0].R?.[2] === 0);
 check('Выставляет nextId выше максимального ID', parsed.meta.nextId === 2);

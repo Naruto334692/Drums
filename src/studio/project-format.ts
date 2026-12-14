@@ -8,6 +8,8 @@ export const MAX_PROJECT_FILE_BYTES = 100 * 1024 * 1024;
 export const MAX_PROJECT_AUDIO_BYTES = 64 * 1024 * 1024;
 export const MAX_PROJECT_TRACKS = 64;
 export const MAX_PROJECT_SECONDS = 180;
+/** Минимальный сдвиг дорожки совпадает с ползунком студии «Сдвиг». */
+export const MIN_PROJECT_OFFSET_MS = -2000;
 export const PROJECT_SAMPLE_RATE = 44100;
 const BASE64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
 const BASE64_INDEX = (() => {
@@ -158,7 +160,7 @@ export function parseStudioProjectText(raw: string): ParsedStudioProject {
       pan: finiteNumber(source.pan, 0, -1, 1, 'pan'),
       mute: source.mute === true,
       solo: source.solo === true,
-      offset: finiteNumber(source.offset, 0, 0, MAX_PROJECT_SECONDS * 1000, 'offset'),
+      offset: finiteNumber(source.offset, 0, MIN_PROJECT_OFFSET_MS, MAX_PROJECT_SECONDS * 1000, 'offset'),
       params,
       fx: isRecord(source.fx) ? source.fx : {},
       automation: isRecord(source.automation) ? source.automation : {},
