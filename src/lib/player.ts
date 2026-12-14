@@ -112,6 +112,7 @@ export function usePatternPlayer(pattern: Pattern, bpm: number, metronome: boole
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const tokenRef = useRef(0);
   const readinessAbortRef = useRef<AbortController | null>(null);
+  const statusSubscriptionRef = useRef<{ remove: () => void } | null>(null);
   const playingRef = useRef(false);
   const latest = useRef({ pattern, bpm, metronome });
   latest.current = { pattern, bpm, metronome };
@@ -125,6 +126,8 @@ export function usePatternPlayer(pattern: Pattern, bpm: number, metronome: boole
     }
     const pl = playerRef.current;
     playerRef.current = null;
+    statusSubscriptionRef.current?.remove();
+    statusSubscriptionRef.current = null;
     if (pl) {
       try {
         pl.pause();
@@ -182,7 +185,7 @@ export function usePatternPlayer(pattern: Pattern, bpm: number, metronome: boole
       configureAudibleOutput(player, 1);
       playerRef.current = player;
       let playbackWasActive = false;
-      player.addListener('playbackStatusUpdate', (status) => {
+      statusSubscriptionRef.current = player.addListener('playbackStatusUpdate', (status) => {
         if (playerRef.current !== player) return;
         if (status.error) {
           setError(describeAudioPlaybackFailure('активное воспроизведение', new Error(status.error)));

@@ -77,7 +77,13 @@ check('both lesson players ignore temporary native buffering when detecting inte
   piecePlayer.includes('shouldTreatPlaybackStopAsInterruption(status, playbackWasActive)') &&
   audioOutput.includes('status.isBuffering !== true') &&
   audioOutput.includes('status.mediaServicesDidReset !== true'));
-check('Manually created Expo Audio players are released on teardown',
+check('Manually created Expo Audio players remove their primary status subscription before release',
+  player.includes("statusSubscriptionRef.current = player.addListener('playbackStatusUpdate'") &&
+  piecePlayer.includes("statusSubscriptionRef.current = player.addListener('playbackStatusUpdate'") &&
+  player.includes('statusSubscriptionRef.current?.remove();') &&
+  piecePlayer.includes('statusSubscriptionRef.current?.remove();') &&
+  player.includes('statusSubscriptionRef.current = null;') &&
+  piecePlayer.includes('statusSubscriptionRef.current = null;') &&
   player.includes('pl.release()') && piecePlayer.includes('pl.release()'));
 check('Player errors are surfaced in both lesson screens',
   player.includes('playbackStatusUpdate') && piecePlayer.includes('playbackStatusUpdate') &&

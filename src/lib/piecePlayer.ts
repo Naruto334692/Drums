@@ -36,6 +36,7 @@ export function usePiecePlayer(id: string, score: Score, bpm: number, metronome:
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const tokenRef = useRef(0);
   const readinessAbortRef = useRef<AbortController | null>(null);
+  const statusSubscriptionRef = useRef<{ remove: () => void } | null>(null);
   const playingRef = useRef(false);
   const seekingRef = useRef(false);
   const previousPositionRef = useRef<number | null>(null);
@@ -53,6 +54,8 @@ export function usePiecePlayer(id: string, score: Score, bpm: number, metronome:
     previousPositionRef.current = null;
     const pl = playerRef.current;
     playerRef.current = null;
+    statusSubscriptionRef.current?.remove();
+    statusSubscriptionRef.current = null;
     if (pl) {
       try {
         pl.pause();
@@ -115,7 +118,7 @@ export function usePiecePlayer(id: string, score: Score, bpm: number, metronome:
       player.playbackRate = clampLessonSpeed(cur.speed);
       playerRef.current = player;
       let playbackWasActive = false;
-      player.addListener('playbackStatusUpdate', (status) => {
+      statusSubscriptionRef.current = player.addListener('playbackStatusUpdate', (status) => {
         if (playerRef.current !== player) return;
         if (status.error) {
           setError(describeAudioPlaybackFailure('активное воспроизведение', new Error(status.error)));
