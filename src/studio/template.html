@@ -266,6 +266,66 @@ td.good { color: var(--lime); text-shadow: 0 0 8px rgba(168,255,0,.5); }
 #tapTempo:hover:not(:disabled) {
   border-color: var(--lime); box-shadow: var(--glow-l-box);
 }
+
+/* ─── DAW workspace layout ───────────────────────────────────────── */
+main { max-width: 1280px; gap: 10px; padding-bottom: 18px; }
+header { position: relative; }
+.neon-logo { display:grid; grid-template-columns:1fr auto; align-items:end; gap:4px 16px; }
+.logo-brand,.logo-hr,.logo-sub { grid-column:1; }
+.logo-title { grid-column:1; font-size:clamp(30px,7vw,54px); }
+.logo-hr { margin:3px 0; width:min(340px,100%); }
+.daw-nav {
+  position:sticky; top:0; z-index:20; display:flex; gap:6px; overflow-x:auto;
+  padding:7px; margin:0 -2px; border:1px solid rgba(252,238,10,.18);
+  border-radius:8px; background:rgba(5,5,4,.94); backdrop-filter:blur(14px);
+  box-shadow:0 8px 26px rgba(0,0,0,.65),0 0 18px rgba(252,238,10,.08);
+  scrollbar-width:thin;
+}
+.daw-nav a {
+  flex:0 0 auto; display:inline-flex; align-items:center; justify-content:center;
+  min-height:34px; padding:0 13px; border:1px solid rgba(252,238,10,.13);
+  border-radius:5px; color:var(--muted); text-decoration:none; white-space:nowrap;
+  font:700 10px var(--mono); letter-spacing:.1em; text-transform:uppercase;
+}
+.daw-nav a:first-child,.daw-nav a:focus-visible {
+  color:var(--ink); border-color:rgba(252,238,10,.55); box-shadow:var(--glow-y-box);
+}
+.card { border-radius:8px; padding:clamp(10px,1.4vw,16px); gap:10px; }
+.card > h2 { display:flex; align-items:center; gap:8px; font-size:11px; }
+.card > h2::after { content:''; height:1px; flex:1; background:linear-gradient(90deg,rgba(168,255,0,.25),transparent); }
+#transport { border-left-color:var(--lime); background:linear-gradient(120deg,rgba(168,255,0,.055),transparent 55%),#080807; }
+#transport .time { font-size:clamp(23px,4vw,32px); }
+#seek { height:8px; accent-color:var(--lime); }
+#tracks { gap:9px !important; }
+.track { border-radius:7px; padding:9px; background:linear-gradient(90deg,color-mix(in srgb,var(--tc,var(--ink)) 6%,#070706),#070706 40%); }
+.track .head { min-height:32px; }
+.track .lane { height:48px; border-radius:4px; background-color:#030303; background-image:linear-gradient(90deg,rgba(168,255,0,.045) 1px,transparent 1px); background-size:24px 100%; }
+#panel:empty { display:none; }
+.panel { border-color:rgba(168,255,0,.22); background:linear-gradient(145deg,rgba(168,255,0,.035),transparent 55%),#050504; padding:12px; }
+#voiceInput { border-left-color:var(--lime); }
+#mastering { border-left-color:var(--lime); }
+#addTrack { border-left-color:var(--lime); }
+#playlist { scroll-margin-top:64px; }
+#browser,#mixer,#recording { scroll-margin-top:64px; }
+.daw-section-tag { color:var(--muted); font:600 9px var(--mono); letter-spacing:.12em; }
+@media (min-width:900px) {
+  body { padding:16px 22px 28px; }
+  main { display:grid; grid-template-columns:minmax(0,1.65fr) minmax(300px,.85fr); align-items:start; gap:12px; }
+  header,.daw-nav,#transport,#restore,#importPreview { grid-column:1/-1; }
+  #playlist { grid-column:1; grid-row:span 2; }
+  #browser { grid-column:2; }
+  #recording { grid-column:2; }
+  #mixer { grid-column:1/-1; }
+  #voiceInput { grid-column:2; }
+}
+@media (max-width:899px) {
+  .neon-logo { grid-template-columns:1fr; }
+  .logo-title,.logo-brand,.logo-hr,.logo-sub { grid-column:1; }
+}
+@media (prefers-reduced-motion:reduce) {
+  *,*::before,*::after { animation-duration:.01ms !important; animation-iteration-count:1 !important; scroll-behavior:auto !important; transition-duration:.01ms !important; }
+}
+
 @media (min-width: 760px) { .track { padding: 8px 10px; } .lane { height: 44px; } .card { padding: 11px; } }
 [hidden] { display: none !important; }
 </style>
@@ -280,6 +340,13 @@ td.good { color: var(--lime); text-shadow: 0 0 8px rgba(168,255,0,.5); }
       <span class="logo-sub">Digital Audio Workstation</span>
     </div>
   </header>
+  <nav class="daw-nav" aria-label="Рабочие области студии">
+    <a href="#transport">Транспорт</a>
+    <a href="#playlist">Playlist</a>
+    <a href="#browser">Инструменты</a>
+    <a href="#recording">Запись</a>
+    <a href="#mixer">Mixer</a>
+  </nav>
 
   <section id="restore" class="card" hidden aria-label="Прошлый проект">
     <h2>Прошлый проект</h2>
@@ -287,7 +354,7 @@ td.good { color: var(--lime); text-shadow: 0 0 8px rgba(168,255,0,.5); }
     <div class="row"><button id="restoreYes" class="primary" type="button">Восстановить</button><button id="restoreNo" type="button">Начать заново</button></div>
   </section>
 
-  <section class="card" aria-label="Управление">
+  <section id="transport" class="card" aria-label="Транспорт и управление">
     <div class="row" style="justify-content:space-between;align-items:center;gap:8px">
       <div class="time"><span id="pos">0:00.0</span> <small>/ <span id="dur">0:04</span></small></div>
       <div class="row" style="gap:4px;flex-wrap:nowrap">
@@ -355,13 +422,13 @@ td.good { color: var(--lime); text-shadow: 0 0 8px rgba(168,255,0,.5); }
     <p class="hint">Нажми «Стоп», когда закончишь. Запись появится новой дорожкой.</p>
   </section>
 
-  <section class="card" aria-label="Дорожки">
+  <section id="playlist" class="card" aria-label="Playlist — аранжировка и дорожки">
     <h2>Дорожки</h2>
     <p id="empty" class="muted small">Дорожек пока нет. Нажми «Запись» или добавь инструмент, барабаны, звук или файл ниже.</p>
     <div id="tracks" style="display:flex;flex-direction:column;gap:7px"></div>
   </section>
 
-  <section class="card" aria-label="Добавить дорожку">
+  <section id="browser" class="card" aria-label="Browser — инструменты и звуки">
     <h2>Добавить</h2>
     <div class="seg" id="addbar">
       <button type="button" data-add="inst">Инструмент</button>
@@ -373,7 +440,7 @@ td.good { color: var(--lime); text-shadow: 0 0 8px rgba(168,255,0,.5); }
     <div id="panel"></div>
   </section>
 
-  <section class="card" aria-label="Мастеринг">
+  <section id="mixer" class="card" aria-label="Mixer — мастеринг и мастер-шина">
     <h2>Мастеринг</h2>
     <p class="muted small">Подгоняет громкость под стандарт, выравнивает тембр, убирает перегруз.</p>
     <div class="chips" id="presets" role="group" aria-label="Готовые настройки"></div>
