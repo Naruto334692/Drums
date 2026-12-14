@@ -78,7 +78,7 @@ check('Player errors are surfaced in both lesson screens',
   rhythmScreen.includes('player.error') && pieceScreen.includes('player.error'));
 
 
-const audioOutput = fs.readFileSync('src/music/audioOutput.ts', 'utf8');
+
 check('both lesson players label the stage where playback fails',
   player.includes("let playbackStage = 'подготовка';") &&
   piecePlayer.includes("let playbackStage = 'подготовка';") &&
