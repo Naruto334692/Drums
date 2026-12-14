@@ -1,4 +1,5 @@
-import { useEffect, useRef } from 'react';
+import { useCallback, useRef } from 'react';
+import { useFocusEffect } from 'expo-router';
 import { Animated, StyleSheet, View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 
@@ -10,7 +11,8 @@ export function LightningBackdrop() {
   const flash = useRef(new Animated.Value(0.22)).current;
   const branchFlash = useRef(new Animated.Value(0.12)).current;
 
-  useEffect(() => {
+  useFocusEffect(
+    useCallback(() => {
     const mainLoop = Animated.loop(
       Animated.sequence([
         Animated.timing(flash, { toValue: 0.92, duration: 110, useNativeDriver: true }),
@@ -31,11 +33,12 @@ export function LightningBackdrop() {
     );
     mainLoop.start();
     branchLoop.start();
-    return () => {
-      mainLoop.stop();
-      branchLoop.stop();
-    };
-  }, [branchFlash, flash]);
+      return () => {
+        mainLoop.stop();
+        branchLoop.stop();
+      };
+    }, [branchFlash, flash]),
+  );
 
   return (
     <View pointerEvents="none" style={StyleSheet.absoluteFill}>

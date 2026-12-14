@@ -32,6 +32,14 @@ export default function HomeScreen() {
   const router = useRouter();
   const { open } = useTeacher();
   const { learned, teacher, setTeacher } = useStore();
+  const menuGlow = {
+    borderColor: c.accent,
+    shadowColor: c.accent,
+    shadowOpacity: 0.2,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 0 },
+    elevation: 4,
+  };
   const openCatalog = (inst: string) => router.push({ pathname: '/library', params: { inst, t: String(Date.now()) } });
   const courseDone = patterns.filter((p) => learned.has(p.id)).length;
   const next = nextSteps(learned)[0];
@@ -49,7 +57,7 @@ export default function HomeScreen() {
         </T>
       </View>
 
-      <Card highlight style={{ gap: 10 }}>
+      <Card highlight style={[menuGlow, { gap: 10 }]}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
           <Icon name="spark" color={teacher ? c.ink : c.muted} size={20} />
           <T v="eyebrow" style={{ color: teacher ? c.accent : c.muted }}>
@@ -82,7 +90,7 @@ export default function HomeScreen() {
 
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
         {TILES.map((t) => (
-          <Card key={t.route} onPress={() => router.push(t.route)} accessibilityLabel={`${t.title}: ${t.text}`} style={{ flexBasis: '47%', flexGrow: 1, gap: 6, minHeight: 112 }}>
+          <Card key={t.route} onPress={() => router.push(t.route)} accessibilityLabel={`${t.title}: ${t.text}`} style={[menuGlow, { flexBasis: '47%', flexGrow: 1, gap: 6, minHeight: 112 }]}>
             <Icon name={t.icon} color={c.ink} size={26} />
             <T v="h3">{t.title}</T>
             <T v="small" muted>
@@ -93,7 +101,7 @@ export default function HomeScreen() {
       </View>
 
       <T v="eyebrow">Упражнения по инструментам</T>
-      <Card style={{ gap: 10 }}>
+      <Card style={[menuGlow, { gap: 10 }]}>
         <T v="h3">Барабаны</T>
         <T v="small" muted>
           {`Курс из ${patterns.length} ритмов с видеоуроками и подсчётом ударов, плюс ${fmt(LIB_SIZE)} упражнений для тренировки.`}
@@ -106,7 +114,7 @@ export default function HomeScreen() {
       </Card>
 
       {INSTRUMENTS.map((i) => (
-        <Card key={i.id} onPress={() => openCatalog(i.id)} accessibilityLabel={`${i.name}: ${fmt(PIECES_PER_INST)} упражнений`}>
+        <Card key={i.id} onPress={() => openCatalog(i.id)} accessibilityLabel={`${i.name}: ${fmt(PIECES_PER_INST)} упражнений`} style={menuGlow}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
             <View style={{ flex: 1, gap: 4 }}>
               <T v="h3">{i.name}</T>
