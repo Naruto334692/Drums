@@ -34,3 +34,14 @@ configureAudibleOutput(tooQuiet, -1);
 check('volume cannot fall below the audible 25 percent minimum', !tooQuiet.muted && tooQuiet.volume === 0.25);
 
 console.log('All shared audio output checks passed.');
+
+import { describeAudioPlaybackFailure } from '../src/music/audioOutput';
+
+const nativeError = describeAudioPlaybackFailure('загрузка WAV', new Error('Файл недоступен'));
+check('playback errors identify the failing startup stage', nativeError.includes('загрузка WAV') && nativeError.includes('Файл недоступен'));
+const stringError = describeAudioPlaybackFailure('аудиосессия', 'Фокус аудио занят');
+check('playback errors support native string failures', stringError.includes('аудиосессия') && stringError.includes('Фокус аудио занят'));
+const emptyError = describeAudioPlaybackFailure('', '');
+check('empty stage and error details receive safe Russian fallbacks', emptyError.includes('неизвестный этап') && emptyError.includes('нет дополнительной информации'));
+const longError = describeAudioPlaybackFailure('запуск', new Error('x'.repeat(250)));
+check('playback error detail is bounded for the lesson screen', longError.length < 280);

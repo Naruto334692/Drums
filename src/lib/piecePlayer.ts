@@ -9,7 +9,7 @@ import { AppState } from 'react-native';
 import { onsetIndexAt, renderPieceCached, type Rendered, type Timbre } from '../music/audio';
 import type { Score } from '../music/core';
 import { clampLessonSpeed, getLessonLoopRange } from '../music/playback';
-import { configureAudibleOutput } from '../music/audioOutput';
+import { configureAudibleOutput, describeAudioPlaybackFailure } from '../music/audioOutput';
 import { ensureAudioMode, persist, waitForAudioPlayerReady, type Stored } from './player';
 import { waitForPlaybackProgress, waitForPlaybackStart } from '../music/audioPlaybackGate';
 
@@ -92,16 +92,21 @@ export function usePiecePlayer(id: string, score: Score, bpm: number, metronome:
     if (my !== tokenRef.current) return;
 
     const cur = latest.current;
+    let playbackStage = 'подготовка';
     try {
+      playbackStage = 'настройка аудиосессии';
       await ensureAudioMode();
       if (my !== tokenRef.current) return;
+      playbackStage = 'генерация мелодии';
       const rendered: Rendered = renderPieceCached(cur.score, cur.bpm, cur.metronome, cur.timbre);
+      playbackStage = 'запись WAV в кэш';
       const stored = await persist(rendered.wav);
       if (my !== tokenRef.current) {
         stored.dispose();
         return;
       }
       storedRef.current = stored;
+      playbackStage = 'создание аудиоплеера';
       const player = createAudioPlayer({ uri: stored.uri }, { updateInterval: 200 });
       player.loop = true;
       configureAudibleOutput(player, cur.volume);
@@ -113,7 +118,7 @@ export function usePiecePlayer(id: string, score: Score, bpm: number, metronome:
       player.addListener('playbackStatusUpdate', (status) => {
         if (playerRef.current !== player) return;
         if (status.error) {
-          setError(`Ошибка аудиоплеера: ${status.error}`);
+          setError(describeAudioPlaybackFailure('активное воспроизведение', new Error(status.error)));
           stop();
           return;
         }
@@ -128,9 +133,11 @@ export function usePiecePlayer(id: string, score: Score, bpm: number, metronome:
 
       const readinessController = new AbortController();
       readinessAbortRef.current = readinessController;
+      playbackStage = 'загрузка WAV в аудиоплеер';
       await waitForAudioPlayerReady(player, 10000, readinessController.signal);
       if (my !== tokenRef.current) return;
 
+      playbackStage = 'подготовка позиции упражнения';
       const initialRange = getLessonLoopRange(
         rendered.onsets,
         cur.loopStartIndex,
@@ -142,13 +149,16 @@ export function usePiecePlayer(id: string, score: Score, bpm: number, metronome:
       }
       if (my !== tokenRef.current) return;
 
+      playbackStage = 'запуск аудио';
       player.play();
+      playbackStage = 'подтверждение запуска';
       await waitForPlaybackStart(
         () => player.playing,
         (listener) => player.addListener('playbackStatusUpdate', listener),
         5000,
         readinessController.signal,
       );
+      playbackStage = 'проверка движения аудиопозиции';
       await waitForPlaybackProgress(
         () => player.currentTime,
         (listener) => player.addListener('playbackStatusUpdate', listener),
@@ -159,6 +169,7 @@ export function usePiecePlayer(id: string, score: Score, bpm: number, metronome:
       if (readinessAbortRef.current === readinessController) readinessAbortRef.current = null;
       if (my !== tokenRef.current) return;
       setPreparing(false);
+      playbackStage = 'циклическое воспроизведение';
       previousPositionRef.current = initialRange?.startSec ?? 0;
       timerRef.current = setInterval(() => {
         const pos = player.currentTime % rendered.loopSec;
@@ -199,8 +210,7 @@ export function usePiecePlayer(id: string, score: Score, bpm: number, metronome:
       }, 40);
     } catch (error) {
       if (my === tokenRef.current) {
-        const detail = error instanceof Error ? error.message : String(error);
-        setError(`Не удалось воспроизвести урок: ${detail.slice(0, 180)}`);
+        setError(describeAudioPlaybackFailure(playbackStage, error));
         stop();
       }
     }

@@ -77,5 +77,17 @@ check('Player errors are surfaced in both lesson screens',
   player.includes('playbackStatusUpdate') && piecePlayer.includes('playbackStatusUpdate') &&
   rhythmScreen.includes('player.error') && pieceScreen.includes('player.error'));
 
+
+const audioOutput = fs.readFileSync('src/music/audioOutput.ts', 'utf8');
+check('both lesson players label the stage where playback fails',
+  player.includes("let playbackStage = 'подготовка';") &&
+  piecePlayer.includes("let playbackStage = 'подготовка';") &&
+  player.includes('describeAudioPlaybackFailure(playbackStage, error)') &&
+  piecePlayer.includes('describeAudioPlaybackFailure(playbackStage, error)'));
+check('both lesson players keep native runtime errors separate from initial startup failures',
+  player.includes("describeAudioPlaybackFailure('активное воспроизведение'") &&
+  piecePlayer.includes("describeAudioPlaybackFailure('активное воспроизведение'") &&
+  audioOutput.includes('export function describeAudioPlaybackFailure'));
+
 if (process.exitCode) throw new Error('Audio storage/playback contract failed');
 console.log('OK audio storage and playback contract');

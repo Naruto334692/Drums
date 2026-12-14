@@ -8,7 +8,7 @@ import { renderLoopCached } from './synth';
 import { inspectPcmWav } from '../music/wav';
 import { waitForPlaybackProgress, waitForPlaybackStart } from '../music/audioPlaybackGate';
 import { createAudioModeQueue } from '../music/audioModeQueue';
-import { configureAudibleOutput } from '../music/audioOutput';
+import { configureAudibleOutput, describeAudioPlaybackFailure } from '../music/audioOutput';
 
 type AudioInterruptionMode = 'doNotMix' | 'mixWithOthers';
 const requestAudioMode = createAudioModeQueue<AudioInterruptionMode>((mode) =>
@@ -162,16 +162,21 @@ export function usePatternPlayer(pattern: Pattern, bpm: number, metronome: boole
     if (my !== tokenRef.current) return;
 
     const cur = latest.current;
+    let playbackStage = 'подготовка';
     try {
+      playbackStage = 'настройка аудиосессии';
       await ensureAudioMode();
       if (my !== tokenRef.current) return;
+      playbackStage = 'генерация ритма';
       const rendered = renderLoopCached(cur.pattern, cur.bpm, cur.metronome);
+      playbackStage = 'запись WAV в кэш';
       const stored = await persist(rendered.wav);
       if (my !== tokenRef.current) {
         stored.dispose();
         return;
       }
       storedRef.current = stored;
+      playbackStage = 'создание аудиоплеера';
       const player = createAudioPlayer({ uri: stored.uri }, { updateInterval: 200 });
       player.loop = true;
       configureAudibleOutput(player, 1);
@@ -180,7 +185,7 @@ export function usePatternPlayer(pattern: Pattern, bpm: number, metronome: boole
       player.addListener('playbackStatusUpdate', (status) => {
         if (playerRef.current !== player) return;
         if (status.error) {
-          setError(`Ошибка аудиоплеера: ${status.error}`);
+          setError(describeAudioPlaybackFailure('активное воспроизведение', new Error(status.error)));
           stop();
           return;
         }
@@ -194,15 +199,19 @@ export function usePatternPlayer(pattern: Pattern, bpm: number, metronome: boole
       });
       const readinessController = new AbortController();
       readinessAbortRef.current = readinessController;
+      playbackStage = 'загрузка WAV в аудиоплеер';
       await waitForAudioPlayerReady(player, 10000, readinessController.signal);
       if (my !== tokenRef.current) return;
+      playbackStage = 'запуск аудио';
       player.play();
+      playbackStage = 'подтверждение запуска';
       await waitForPlaybackStart(
         () => player.playing,
         (listener) => player.addListener('playbackStatusUpdate', listener),
         5000,
         readinessController.signal,
       );
+      playbackStage = 'проверка движения аудиопозиции';
       await waitForPlaybackProgress(
         () => player.currentTime,
         (listener) => player.addListener('playbackStatusUpdate', listener),
@@ -213,6 +222,7 @@ export function usePatternPlayer(pattern: Pattern, bpm: number, metronome: boole
       if (readinessAbortRef.current === readinessController) readinessAbortRef.current = null;
       if (my !== tokenRef.current) return;
 
+      playbackStage = 'циклическое воспроизведение';
       const n = cur.pattern.n;
       timerRef.current = setInterval(() => {
         const pos = (player.currentTime % rendered.barSec) / rendered.barSec;
@@ -224,8 +234,7 @@ export function usePatternPlayer(pattern: Pattern, bpm: number, metronome: boole
       }, 40);
     } catch (error) {
       if (my === tokenRef.current) {
-        const detail = error instanceof Error ? error.message : String(error);
-        setError(`Не удалось воспроизвести урок: ${detail.slice(0, 180)}`);
+        setError(describeAudioPlaybackFailure(playbackStage, error));
         stop();
       }
     }

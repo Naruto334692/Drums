@@ -10,3 +10,11 @@ export function configureAudibleOutput(player: AudibleAudioOutput, volume = 1): 
   player.muted = false;
   player.volume = clampLessonVolume(volume);
 }
+
+/** Adds the failing startup stage to native/player errors shown to the learner. */
+export function describeAudioPlaybackFailure(stage: string, error: unknown): string {
+  const detail = error instanceof Error ? error.message : String(error);
+  const safeStage = stage.trim().slice(0, 80) || 'неизвестный этап';
+  const safeDetail = detail.trim().slice(0, 180) || 'нет дополнительной информации';
+  return `Не удалось воспроизвести урок на этапе «${safeStage}»: ${safeDetail}`;
+}
