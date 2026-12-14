@@ -272,27 +272,7 @@
     }
     return btoa(binary);
   }
-  function buildWavChunk(buffer, startFrame, frameCount, channels, fadeFrames, header, offset, length) {
-    var out = new Uint8Array(length);
-    var headerStart = Math.max(0, offset);
-    var headerEnd = Math.min(44, offset + length);
-    for (var h = headerStart; h < headerEnd; h++) out[h - offset] = header[h];
-    var dataStart = Math.max(0, Math.ceil((offset - 44) / 2));
-    var dataEnd = Math.min(frameCount * channels, Math.floor((offset + length - 44) / 2));
-    if (dataEnd < dataStart) return out;
-    var view = new DataView(out.buffer);
-    var channelData = [];
-    for (var ch = 0; ch < channels; ch++) channelData.push(buffer.getChannelData(ch));
-    for (var sampleIndex = dataStart; sampleIndex < dataEnd; sampleIndex++) {
-      var frame = Math.floor(sampleIndex / channels);
-      var channel = sampleIndex % channels;
-      var gain = Core.fadeGain(frame, frameCount, fadeFrames);
-      var pcm = Core.toPcm16(channelData[channel][startFrame + frame] * gain);
-      var local = 44 + sampleIndex * 2 - offset;
-      view.setInt16(local, pcm, true);
-    }
-    return out;
-  }
+
   function downloadWav(chunks, filename) {
     var blob = new Blob(chunks, { type: 'audio/wav' });
     var url = URL.createObjectURL(blob);
@@ -331,7 +311,7 @@
       for (var index = 0; index < totalChunks; index++) {
         var offset = index * CHUNK_BYTES;
         var length = Math.min(CHUNK_BYTES, totalBytes - offset);
-        var chunk = buildWavChunk(S.buffer, startFrame, frameCount, channels,
+        var chunk = Core.buildWavChunk(S.buffer, startFrame, frameCount, channels,
           Math.min(Math.floor(sr * 0.005), Math.floor(frameCount / 2)), header, offset, length);
         if (native) {
           post({ t: 'exp-chunk', id: transferId, i: index, b: toBase64(chunk) });

@@ -64,6 +64,45 @@
     if (!fadeFrames) return 1;
     return Math.min(1, (frame + 1) / fadeFrames, (frameCount - frame) / fadeFrames);
   }
+  function buildWavChunk(buffer, startFrame, frameCount, channels, fadeFrames, header, offset, length) {
+    var totalBytes = wavByteLength(frameCount, channels);
+    if (!buffer || typeof buffer.getChannelData !== 'function' ||
+        !(header instanceof Uint8Array) || header.length !== 44 ||
+        !Number.isSafeInteger(startFrame) || startFrame < 0 ||
+        !Number.isSafeInteger(offset) || offset < 0 ||
+        !Number.isSafeInteger(length) || length <= 0 ||
+        offset % 2 !== 0 || length % 2 !== 0 || offset + length > totalBytes ||
+        !Number.isSafeInteger(fadeFrames) || fadeFrames < 0) {
+      throw new RangeError('Недопустимые параметры блока WAV.');
+    }
+    var out = new Uint8Array(length);
+    var headerStart = Math.max(0, offset);
+    var headerEnd = Math.min(44, offset + length);
+    for (var h = headerStart; h < headerEnd; h++) out[h - offset] = header[h];
+    var dataStart = Math.max(0, Math.ceil((offset - 44) / 2));
+    var dataEnd = Math.min(frameCount * channels, Math.floor((offset + length - 44) / 2));
+    if (dataEnd < dataStart) return out;
+    var view = new DataView(out.buffer);
+    var channelData = [];
+    for (var ch = 0; ch < channels; ch++) {
+      var channel = buffer.getChannelData(ch);
+      if (!(channel instanceof Float32Array) || startFrame + frameCount > channel.length) {
+        throw new RangeError('Данные канала аудио короче выбранного WAV-фрагмента.');
+      }
+      channelData.push(channel);
+    }
+    var safeFade = Math.min(fadeFrames, Math.floor(frameCount / 2));
+    for (var sampleIndex = dataStart; sampleIndex < dataEnd; sampleIndex++) {
+      var frame = Math.floor(sampleIndex / channels);
+      var channelIndex = sampleIndex % channels;
+      var gain = fadeGain(frame, frameCount, safeFade);
+      var pcm = toPcm16(channelData[channelIndex][startFrame + frame] * gain);
+      var local = 44 + sampleIndex * 2 - offset;
+      view.setInt16(local, pcm, true);
+    }
+    return out;
+  }
+
   function formatTime(seconds) {
     var value = Math.max(0, Number.isFinite(seconds) ? seconds : 0);
     var minutes = Math.floor(value / 60);
@@ -78,6 +117,7 @@
     createWavHeader: createWavHeader,
     toPcm16: toPcm16,
     fadeGain: fadeGain,
+    buildWavChunk: buildWavChunk,
     formatTime: formatTime
   };
 });
