@@ -44,6 +44,8 @@ check('a genuine pause after audio was playing is treated as an interruption',
   shouldTreatPlaybackStopAsInterruption({ playing: false, isBuffering: false }, true));
 check('a native playback error is handled by its error path, not mislabeled as focus interruption',
   !shouldTreatPlaybackStopAsInterruption({ playing: false, isBuffering: false, error: 'decoder error' }, true));
+check('iOS media-services reset is allowed to recover instead of stopping the player',
+  !shouldTreatPlaybackStopAsInterruption({ playing: false, isBuffering: false, mediaServicesDidReset: true }, true));
 
 console.log('All shared audio output checks passed.');
 

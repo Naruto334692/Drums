@@ -75,7 +75,8 @@ check('Both lesson players detect OS audio interruptions after playback has star
 check('both lesson players ignore temporary native buffering when detecting interruptions',
   player.includes('shouldTreatPlaybackStopAsInterruption(status, playbackWasActive)') &&
   piecePlayer.includes('shouldTreatPlaybackStopAsInterruption(status, playbackWasActive)') &&
-  audioOutput.includes('status.isBuffering !== true'));
+  audioOutput.includes('status.isBuffering !== true') &&
+  audioOutput.includes('status.mediaServicesDidReset !== true'));
 check('Manually created Expo Audio players are released on teardown',
   player.includes('pl.release()') && piecePlayer.includes('pl.release()'));
 check('Player errors are surfaced in both lesson screens',

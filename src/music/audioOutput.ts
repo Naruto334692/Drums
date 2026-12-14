@@ -16,13 +16,14 @@ export interface AudioPlaybackStatusLike {
   playing: boolean;
   isBuffering?: boolean;
   error?: string | null;
+  mediaServicesDidReset?: boolean;
 }
 
 export function shouldTreatPlaybackStopAsInterruption(
   status: AudioPlaybackStatusLike,
   playbackWasActive: boolean,
 ): boolean {
-  return playbackWasActive && !status.playing && status.isBuffering !== true && !status.error;
+  return playbackWasActive && !status.playing && status.isBuffering !== true && !status.error && status.mediaServicesDidReset !== true;
 }
 
 /** Adds the failing startup stage to native/player errors shown to the learner. */
