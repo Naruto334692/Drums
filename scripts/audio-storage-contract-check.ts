@@ -26,7 +26,7 @@ check('Global audio mode changes are serialized through a shared queue',
 const audioOutput = fs.readFileSync('src/music/audioOutput.ts', 'utf8');
 check('Both lesson players share the independently tested audio-output configuration',
   player.includes("import { configureAudibleOutput, describeAudioPlaybackFailure, shouldTreatPlaybackStopAsInterruption } from '../music/audioOutput'") &&
-  piecePlayer.includes("import { configureAudibleOutput, describeAudioPlaybackFailure } from '../music/audioOutput'") &&
+  piecePlayer.includes("import { configureAudibleOutput, describeAudioPlaybackFailure, shouldTreatPlaybackStopAsInterruption } from '../music/audioOutput'") &&
   audioOutput.includes('player.muted = false;') &&
   audioOutput.includes('player.volume = clampLessonVolume(volume);') &&
   audioOutput.includes('export function shouldTreatPlaybackStopAsInterruption') &&
