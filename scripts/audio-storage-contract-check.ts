@@ -25,8 +25,8 @@ check('Global audio mode changes are serialized through a shared queue',
   player.includes('return requestAudioMode(mode);'));
 const audioOutput = fs.readFileSync('src/music/audioOutput.ts', 'utf8');
 check('Both lesson players share the independently tested audio-output configuration',
-  player.includes("import { configureAudibleOutput } from '../music/audioOutput'") &&
-  piecePlayer.includes("import { configureAudibleOutput } from '../music/audioOutput'") &&
+  player.includes("import { configureAudibleOutput, describeAudioPlaybackFailure } from '../music/audioOutput'") &&
+  piecePlayer.includes("import { configureAudibleOutput, describeAudioPlaybackFailure } from '../music/audioOutput'") &&
   audioOutput.includes('player.muted = false;') &&
   audioOutput.includes('player.volume = clampLessonVolume(volume);') &&
   player.includes('configureAudibleOutput(player, 1);') &&
@@ -56,8 +56,8 @@ check('Both lesson players cancel pending readiness waits during teardown',
   player.includes('10000, readinessController.signal') &&
   piecePlayer.includes('10000, readinessController.signal'));
 check('Cancelled starts skip WAV rendering after audio-session setup',
-  /await ensureAudioMode\(\);\s*if \(my !== tokenRef\.current\) return;\s*const rendered = renderLoopCached/.test(player) &&
-  /await ensureAudioMode\(\);\s*if \(my !== tokenRef\.current\) return;\s*const rendered: Rendered = renderPieceCached/.test(piecePlayer));
+  /await ensureAudioMode\(\);\s*if \(my !== tokenRef\.current\) return;\s*playbackStage = 'генерация ритма';\s*const rendered = renderLoopCached/.test(player) &&
+  /await ensureAudioMode\(\);\s*if \(my !== tokenRef\.current\) return;\s*playbackStage = 'генерация мелодии';\s*const rendered: Rendered = renderPieceCached/.test(piecePlayer));
 check('Both lesson players stop when navigation focus is lost',
   player.includes("import { useFocusEffect } from 'expo-router';") &&
   piecePlayer.includes("import { useFocusEffect } from 'expo-router';") &&
