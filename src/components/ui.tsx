@@ -1,22 +1,32 @@
 import { type ReactNode } from 'react';
 import { Pressable, ScrollView, Text, View, type StyleProp, type TextProps, type TextStyle, type ViewStyle } from 'react-native';
+import { LightningBackdrop } from './LightningBackdrop';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MAX_TEMPO, MIN_TEMPO } from '../lib/store';
 import { MONO, useTheme } from '../lib/theme';
 
-/** Прокручиваемый экран с одним столбцом, который на планшете не растягивается на всю ширину */
-export function Screen({ children }: { children: ReactNode }) {
+/** Прокручиваемый экран с одним столбцом, который на планшете не растягивается на всю ширину. */
+export function Screen({ children, lightningBackground = false }: { children: ReactNode; lightningBackground?: boolean }) {
   const c = useTheme();
   const insets = useSafeAreaInsets();
   return (
-    <ScrollView
-      style={{ flex: 1, backgroundColor: c.bg }}
-      contentContainerStyle={{ paddingHorizontal: 18, paddingTop: 18, paddingBottom: 36 + insets.bottom }}
-      contentInsetAdjustmentBehavior="automatic"
-      keyboardShouldPersistTaps="handled"
-    >
-      <View style={{ width: '100%', maxWidth: 720, alignSelf: 'center', gap: 14 }}>{children}</View>
-    </ScrollView>
+    <View style={{ flex: 1, backgroundColor: c.bg }}>
+      {lightningBackground ? <LightningBackdrop /> : null}
+      {lightningBackground ? (
+        <View
+          pointerEvents="none"
+          style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: 'rgba(0, 0, 0, 0.22)' }}
+        />
+      ) : null}
+      <ScrollView
+        style={{ flex: 1, backgroundColor: 'transparent' }}
+        contentContainerStyle={{ paddingHorizontal: 18, paddingTop: 18, paddingBottom: 36 + insets.bottom }}
+        contentInsetAdjustmentBehavior="automatic"
+        keyboardShouldPersistTaps="handled"
+      >
+        <View style={{ width: '100%', maxWidth: 720, alignSelf: 'center', gap: 14 }}>{children}</View>
+      </ScrollView>
+    </View>
   );
 }
 

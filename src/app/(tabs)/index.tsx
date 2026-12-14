@@ -37,7 +37,7 @@ export default function HomeScreen() {
   const next = nextSteps(learned)[0];
 
   return (
-    <Screen>
+    <Screen lightningBackground>
       <View style={{ gap: 10, paddingTop: 4 }}>
         <T v="eyebrow">Школа музыки в телефоне</T>
         <T v="h1" accessibilityRole="header" style={{ fontSize: 36, lineHeight: 40 }}>
