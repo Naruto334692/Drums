@@ -416,9 +416,9 @@ async function main() {
       panAutomation: [{ time: 0, value: -1 }, { time: 9 / RATE, value: 1 }] }], 10);
     ok('Mixdown: автоматизация плавно меняет громкость', auto.L[0] > auto.L[9] && auto.R[0] < auto.R[9]);
     const safeMix = mixdown([
-      { L: one, R: new Float32Array(2), gain: 1, pan: 8, offset: 0, play: 100 },
-      { L: one, R: null, gain: Number.NaN, pan: 0, offset: 0, play: 100 },
-      { L: one, R: null, gain: 1, pan: 0, offset: Number.NaN, play: 100 },
+      { L: tone, R: new Float32Array(2), gain: 1, pan: 8, offset: 0, play: 100 },
+      { L: tone, R: null, gain: Number.NaN, pan: 0, offset: 0, play: 100 },
+      { L: tone, R: null, gain: 1, pan: 0, offset: Number.NaN, play: 100 },
     ], 100);
     ok('Mixdown: mismatched stereo channel falls back to safe mono and pan is clamped',
       Number.isFinite(safeMix.L[10]) && Number.isFinite(safeMix.R[10]) && safeMix.L[10] === 0 && safeMix.R[10] > 0);
