@@ -47,7 +47,7 @@ interface Incoming { t: string; id?: string; size?: number; chunks?: number; i?:
 interface PendingFile { file: File; name: string; }
 
 function safeName(raw: string): string {
-  const name = raw.trim().replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').replace(/^\\.+/, '').slice(0, 100);
+  const name = raw.trim().replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').replace(/^\.+/, '').slice(0, 100);
   return name || 'audio_trimmed.wav';
 }
 

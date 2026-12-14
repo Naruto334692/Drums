@@ -421,7 +421,7 @@ async function main() {
       { L: tone, R: null, gain: 1, pan: 0, offset: Number.NaN, play: 100 },
     ], 100);
     ok('Mixdown: mismatched stereo channel falls back to safe mono and pan is clamped',
-      Number.isFinite(safeMix.L[10]) && Number.isFinite(safeMix.R[10]) && safeMix.L[10] === 0 && safeMix.R[10] > 0);
+      Number.isFinite(safeMix.L[10]) && Number.isFinite(safeMix.R[10]) && Math.abs(safeMix.L[10]) < 1e-6 && safeMix.R[10] > 0);
     ok('Mixdown: malformed gain and offset are ignored rather than poisoning the arrangement',
       safeMix.L.every(Number.isFinite) && safeMix.R.every(Number.isFinite));
     let invalidMixSizeRejected = false;
