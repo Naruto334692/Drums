@@ -506,16 +506,89 @@ export function resizePianoRollNote(
   return notes;
 }
 
+/** Привязывает начало MIDI-нот к сетке, сохраняя длительность и избегая новых пересечений. */
+export function quantizePianoRollNotes(
+  value: unknown,
+  barsValue: number,
+  gridValue: number,
+): PianoRollNote[] {
+  const bars = Number.isFinite(barsValue) ? Math.max(1, Math.min(4, Math.round(barsValue))) : 1;
+  const maxSteps = bars * 16;
+  const grid = Number.isFinite(gridValue) ? Math.max(1, Math.min(16, Math.round(gridValue))) : 1;
+  const notes = normalizePianoRollNotes(value, bars);
+  const placed: PianoRollNote[] = [];
+  for (const note of notes) {
+    const snapped = Math.max(0, Math.min(maxSteps - note.length, Math.round(note.step / grid) * grid));
+    const candidate = { ...note, step: snapped };
+    const collides = placed.some((other) =>
+      other.midi === candidate.midi &&
+      candidate.step < other.step + other.length &&
+      candidate.step + candidate.length > other.step
+    );
+    // Если квантование вызвало конфликт, оставляем исходную позицию этой ноты.
+    placed.push(collides ? { ...note } : candidate);
+  }
+  return placed.sort((a, b) => a.step - b.step || a.midi - b.midi);
+}
+
+/** Возвращает независимую копию выбранной ноты для внутреннего буфера Piano Roll. */
+export function copyPianoRollNote(
+  value: unknown,
+  barsValue: number,
+  midiValue: number,
+  stepValue: number,
+): PianoRollNote | null {
+  const note = normalizePianoRollNotes(value, barsValue).find(
+    (item) => item.midi === Math.round(midiValue) && item.step === Math.round(stepValue)
+  );
+  return note ? { ...note } : null;
+}
+
+/** Вставляет скопированную ноту в выбранный шаг; конфликт и переполнение не меняют исходный набор. */
+export function pastePianoRollNote(
+  value: unknown,
+  barsValue: number,
+  clipboardValue: unknown,
+  stepValue: number,
+): PianoRollNote[] {
+  const bars = Number.isFinite(barsValue) ? Math.max(1, Math.min(4, Math.round(barsValue))) : 1;
+  const maxSteps = bars * 16;
+  const notes = normalizePianoRollNotes(value, bars);
+  if (!clipboardValue || typeof clipboardValue !== 'object' || !Number.isFinite(stepValue) || notes.length >= 128) return notes;
+  const raw = clipboardValue as Record<string, unknown>;
+  const midiValue = Number(raw.midi), lengthValue = Number(raw.length), velocityValue = Number(raw.velocity);
+  if (![midiValue, lengthValue, velocityValue].every(Number.isFinite)) return notes;
+  const step = Math.round(stepValue);
+  if (step < 0 || step >= maxSteps) return notes;
+  const note: PianoRollNote = {
+    midi: Math.max(24, Math.min(96, Math.round(midiValue))),
+    step,
+    length: Math.max(1, Math.min(maxSteps - step, Math.round(lengthValue))),
+    velocity: Math.max(1, Math.min(127, Math.round(velocityValue))),
+  };
+  const collides = notes.some((other) =>
+    other.midi === note.midi &&
+    note.step < other.step + other.length &&
+    note.step + note.length > other.step
+  );
+  if (collides) return notes;
+  return [...notes, note].sort((a, b) => a.step - b.step || a.midi - b.midi);
+}
+
 /** Рендерит MIDI-ноты Piano Roll в один или несколько тактов 4/4. */
 export function renderPianoRoll(
   sourceNotes: unknown,
   barsValue: number,
   bpmValue: number,
   timbreValue: Timbre = 'piano',
+  swingValue = 50,
 ): Unit {
   const bars = Number.isFinite(barsValue) ? Math.max(1, Math.min(4, Math.round(barsValue))) : 1;
   const bpm = Number.isFinite(bpmValue) ? Math.max(40, Math.min(240, bpmValue)) : 100;
   const timbre: Timbre = timbreValue === 'organ' || timbreValue === 'pad' ? timbreValue : 'piano';
+  const swing = Number.isFinite(swingValue) ? Math.max(50, Math.min(66, Math.round(swingValue))) : 50;
+  // 50% — ровно; 66% — триольное смещение восьмых на две MIDI-тиковые доли.
+  const swingTicks = Math.round((swing - 50) / 8);
   const notes = normalizePianoRollNotes(sourceNotes, bars);
   const score: Score = {
     inst: 'sy',
@@ -525,7 +598,7 @@ export function renderPianoRoll(
     evs: notes.map((note) => {
       const pitch = spellMidi(note.midi, false);
       return {
-        t: note.step * 3,
+        t: note.step * 3 + (note.step % 4 === 2 ? swingTicks : 0),
         d: note.length * 3,
         n: [{ m: note.midi, l: pitch.l, a: pitch.a, o: pitch.o, velocity: note.velocity / 127 }],
       };

@@ -251,6 +251,10 @@ label { font-size: 12px; color: var(--muted); }
 /* ─── Piano Roll ──────────────────────────────────────────────────── */
 .piano-toolbar { align-items:center; }
 .piano-toolbar select { min-width:90px; flex:1 1 100px; }
+.piano-edit-tools { align-items:center; flex-wrap:wrap; }
+.piano-edit-tools select { min-width:72px; }
+.piano-edit-tools input[type="range"] { flex:1 1 90px; min-width:80px; }
+.piano-swing-value { min-width:34px; color:var(--lime); font:700 11px var(--mono); }
 .piano-octave { justify-content:flex-start; }
 .piano-scroll {
   width:100%; overflow:auto; max-height:610px; overscroll-behavior:contain;
@@ -291,6 +295,7 @@ label { font-size: 12px; color: var(--muted); }
 .piano-velocity { min-width:26px; color:var(--lime); font:700 11px var(--mono); }
 @media (max-width:520px) {
   .piano-toolbar { display:grid; grid-template-columns:auto minmax(0,1fr); }
+  .piano-edit-tools { display:grid; grid-template-columns:auto minmax(64px,1fr); }
   .piano-inspector-controls { display:grid; grid-template-columns:48px minmax(60px,1fr) 35px; }
   .piano-inspector-controls input[type="range"] { grid-column:2; }
 }

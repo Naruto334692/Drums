@@ -4,7 +4,7 @@ import {
   RATE, loudness, truePeak, samplePeak, toDb, fromDb, meterPercent, limit, compress, master, MASTER_PRESETS, normalizeMasterSettings, DEFAULT_MASTER_SETTINGS, mixdown, guardPeaks, mixAutomationEffect, noiseGateStereo, applyTrackEq, applyTrackEqAutomation, applyTrackCompressor, applyTrackCompressorAutomation, applyTrackDelay, applyTrackReverb, normalizeTrackFx, copyTrackFx, DEFAULT_TRACK_FX, normalizeAutomationPoints, normalizeTrackAutomation, evaluateAutomation, pitchShiftLength, scalePlaybackLength, applyPitchShift,
   fitTo, collectPcmChunks, resamplePcmChunks, prepareImportedAudioChannel, trimPcm, cleanVoice, encodeWav16, encodeWav16Chunks, peaksOf, measure,
 } from '../src/studio/dsp';
-import { GROOVES, SOUNDS, renderGroove, renderInstrument, renderSound, pieceInfo, INSTRUMENTS, STEP_RACK_CHANNELS, STEP_RACK_PRESETS, normalizeStepPattern, renderPianoRoll, normalizePianoRollNotes, movePianoRollNote, resizePianoRollNote } from '../src/studio/gen';
+import { GROOVES, SOUNDS, renderGroove, renderInstrument, renderSound, pieceInfo, INSTRUMENTS, STEP_RACK_CHANNELS, STEP_RACK_PRESETS, normalizeStepPattern, renderPianoRoll, normalizePianoRollNotes, movePianoRollNote, resizePianoRollNote, quantizePianoRollNotes, copyPianoRollNote, pastePianoRollNote } from '../src/studio/gen';
 
 let fails = 0;
 const ok = (name: string, cond: boolean, info = '') => {
@@ -91,6 +91,30 @@ async function main() {
     const shortened = resizePianoRollNote(source, 2, 60, 0, 2);
     ok('Piano Roll: позволяет укорачивать ноту до одного шага и менее',
       shortened[0].length === 2);
+    const quantized = quantizePianoRollNotes([
+      { midi: 60, step: 1, length: 1, velocity: 100 },
+      { midi: 60, step: 2, length: 1, velocity: 90 },
+      { midi: 64, step: 3, length: 3, velocity: 80 },
+    ], 1, 4);
+    ok('Piano Roll: квантование привязывает ноты к выбранной сетке и сохраняет длину/velocity',
+      quantized.find((n) => n.midi === 60 && n.velocity === 100)?.step === 0 &&
+      quantized.find((n) => n.midi === 60 && n.velocity === 90)?.step === 2 &&
+      quantized.find((n) => n.midi === 64)?.step === 4 &&
+      quantized.find((n) => n.midi === 64)?.length === 3);
+    const clipboard = copyPianoRollNote(source, 2, 60, 0);
+    const pasted = pastePianoRollNote(source, 2, clipboard, 4);
+    ok('Piano Roll: копирование создаёт независимую ноту с теми же MIDI-параметрами',
+      !!clipboard && pasted.length === source.length + 1 &&
+      pasted.some((n) => n.midi === 60 && n.step === 4 && n.length === 4 && n.velocity === 127));
+    const pasteCollision = pastePianoRollNote(source, 2, clipboard, 2);
+    ok('Piano Roll: вставка отменяется при наложении нот одинаковой высоты',
+      pasteCollision.length === source.length);
+    const straightSwing = renderPianoRoll([{ midi: 60, step: 2, length: 2, velocity: 110 }], 1, 120, 'piano', 50).pcm;
+    const fullSwing = renderPianoRoll([{ midi: 60, step: 2, length: 2, velocity: 110 }], 1, 120, 'piano', 66).pcm;
+    ok('Piano Roll: Swing сдвигает восьмую долю, не меняя длину паттерна',
+      straightSwing.length === fullSwing.length &&
+      straightSwing.some((sample, i) => Math.abs(sample - fullSwing[i]) > 1e-5) &&
+      fullSwing.every(Number.isFinite));
     const twoBars = renderPianoRoll(source, 2, 120, 'piano');
     ok('Piano Roll: рендерит точную длину двух тактов при 120 BPM',
       twoBars.bars === 2 && twoBars.beats === 4 && twoBars.pcm.length === Math.round(4 * RATE));

@@ -19,6 +19,8 @@ const checks = [
   ['Piano Roll создаёт обычную сохраняемую звуковую дорожку', app.includes("sound: 'pianoRoll'") && app.includes('E.renderPianoRoll') && app.includes('function commitPianoPanel')],
   ['Piano Roll поддерживает перетаскивание и изменение длины касанием', app.includes('attachPianoNoteGesture') && app.includes('pointermove') && template.includes('.note-tail-end')],
   ['Клавиши Piano Roll прослушиваются по нажатию', app.includes('function previewPianoKey') && app.includes('Прослушать ноту')],
+  ['Piano Roll содержит квантование MIDI и настройку Swing', app.includes('quantizePianoRollNotes') && app.includes('Swing 50–66 процентов') && app.includes('params.swing')],
+  ['Piano Roll содержит копирование и вставку MIDI-нот', app.includes('copyPianoRollNote') && app.includes('pastePianoRollNote')],
   ['Стойка Step Sequencer встроена в HTML и имеет мобильную прокрутку', template.includes('.rack-steps') && html.includes('.rack-step-scroll')],
   ['Step Sequencer создаёт отдельные синхронные дорожки', app.includes('function commitRackPanel') && app.includes("kind: 'sound'") && app.includes('E.STEP_RACK_PRESETS')],
   ['Кнопка записи ведёт к настройкам микрофона', template.includes('href="#voiceInput"') && html.includes('href="#voiceInput"')],

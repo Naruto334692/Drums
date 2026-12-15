@@ -226,7 +226,7 @@
     var p = t.params, u;
     if (t.kind === 'inst') u = E.renderInstrument(p.inst, p.n, S.bpm, p.timbre || 'piano');
     else if (t.kind === 'drums') u = E.renderGroove(p.groove, S.bpm);
-    else if (p && p.sound === 'pianoRoll') u = E.renderPianoRoll(p.notes, p.bars, S.bpm, p.timbre);
+    else if (p && p.sound === 'pianoRoll') u = E.renderPianoRoll(p.notes, p.bars, S.bpm, p.timbre, p.swing);
     else u = E.renderSound(p.sound, p.note, p.steps, S.bpm);
     if (!u) throw new Error('Нет такого упражнения');
     t.unit = u.pcm;
@@ -1426,8 +1426,9 @@
       base.p.sound = 'pianoRoll';
       base.p.bars = clamp(Math.round(Number(base.p.bars) || 1), 1, 4);
       base.p.timbre = base.p.timbre === 'organ' || base.p.timbre === 'pad' ? base.p.timbre : 'piano';
+      base.p.swing = clamp(Math.round(Number(base.p.swing) || 50), 50, 66);
       base.p.notes = E.normalizePianoRollNotes(base.p.notes, base.p.bars).map(function (n) { return Object.assign({}, n); });
-      base.viewMidi = 48; base.selected = null; base.defaultLength = 4; base.defaultVelocity = 96;
+      base.viewMidi = 48; base.selected = null; base.defaultLength = 4; base.defaultVelocity = 96; base.clipboard = null;
     }
     else base.p = t ? Object.assign({}, t.params) : { sound: 'kick', note: 40, steps: E.SOUNDS[0].steps };
     base.repeats = t ? t.repeats : 0;
@@ -1438,7 +1439,7 @@
   function panelUnit(p, kind) {
     if (kind === 'inst') return E.renderInstrument(p.inst, p.n, S.bpm, p.timbre || 'piano');
     if (kind === 'drums') return E.renderGroove(p.groove, S.bpm);
-    if (kind === 'piano') return E.renderPianoRoll(p.notes, p.bars, S.bpm, p.timbre);
+    if (kind === 'piano') return E.renderPianoRoll(p.notes, p.bars, S.bpm, p.timbre, p.swing);
     return E.renderSound(p.sound, p.note, p.steps, S.bpm);
   }
   function previewRack(channels) {
@@ -1529,11 +1530,12 @@
       sound: 'pianoRoll',
       bars: clamp(Math.round(Number(P.p.bars) || 1), 1, 4),
       timbre: P.p.timbre === 'organ' || P.p.timbre === 'pad' ? P.p.timbre : 'piano',
+      swing: clamp(Math.round(Number(P.p.swing) || 50), 50, 66),
       notes: E.normalizePianoRollNotes(P.p.notes, P.p.bars).map(function (note) { return Object.assign({}, note); }),
     };
     if (!params.notes.length) { status('Добавь хотя бы одну ноту в Piano Roll.', true); return; }
     var unit;
-    try { unit = E.renderPianoRoll(params.notes, params.bars, S.bpm, params.timbre); }
+    try { unit = E.renderPianoRoll(params.notes, params.bars, S.bpm, params.timbre, params.swing); }
     catch (e) { status('Не удалось собрать мелодию: ' + e.message, true); return; }
     var track = P.trackId ? S.tracks.filter(function (item) { return item.id === P.trackId; })[0] : null;
     var isNew = !track;
@@ -1650,6 +1652,29 @@
       h('label', { text: 'Такты' }), barsSelect,
       h('label', { text: 'Тембр' }), timbreSelect
     ));
+    var quantizeSelect = h('select', { 'aria-label': 'Шаг квантования MIDI' }, [
+      { value: 1, name: '1/16' }, { value: 2, name: '1/8' }, { value: 4, name: '1/4' },
+    ].map(function (item) {
+      return h('option', { value: item.value, text: item.name, selected: item.value === (P.quantizeGrid || 1) });
+    }));
+    quantizeSelect.addEventListener('change', function () { P.quantizeGrid = clamp(parseInt(quantizeSelect.value, 10) || 1, 1, 4); });
+    var swingControl = h('input', { type: 'range', min: 50, max: 66, step: 1, value: p.swing, 'aria-label': 'Swing 50–66 процентов' });
+    var swingOut = h('output', { class: 'piano-swing-value', text: p.swing + '%' });
+    swingControl.addEventListener('input', function () {
+      p.swing = clamp(parseInt(swingControl.value, 10) || 50, 50, 66);
+      swingOut.textContent = p.swing + '%';
+    });
+    panel.appendChild(h('div', { class: 'row piano-edit-tools' },
+      h('label', { text: 'Сетка' }), quantizeSelect,
+      h('button', { class: 'sm', type: 'button', text: 'Квантовать', onclick: function () {
+        p.notes = E.quantizePianoRollNotes(p.notes, p.bars, P.quantizeGrid || 1);
+        P.selected = null;
+        renderPanel();
+        status('Ноты привязаны к сетке ' + (P.quantizeGrid === 2 ? '1/8' : P.quantizeGrid === 4 ? '1/4' : '1/16') + '.');
+      } }),
+      h('label', { text: 'Swing' }), swingControl, swingOut
+    ));
+
     panel.appendChild(h('div', { class: 'row piano-octave' },
       h('span', { class: 'hint', text: 'Диапазон нот' }),
       h('button', { class: 'sm', type: 'button', text: '− Октава', onclick: function () { P.viewMidi = clamp((P.viewMidi || 48) - 12, 24, 72); renderPanel(); } }),
@@ -1757,6 +1782,24 @@
         h('label', { text: 'Длина' }), lengthControl,
         h('label', { text: 'Velocity' }), velocityControl,
         velocityOut,
+        h('button', { class: 'sm', type: 'button', text: 'Копировать', disabled: !selectedNote, onclick: function () {
+          P.clipboard = selectedNote ? E.copyPianoRollNote(p.notes, p.bars, selectedNote.midi, selectedNote.step) : null;
+          if (P.clipboard) status('Нота скопирована. Выбери ноту-якорь и нажми «Вставить».');
+        } }),
+        h('button', { class: 'sm', type: 'button', text: 'Вставить', disabled: !selectedNote || !P.clipboard, onclick: function () {
+          if (!selectedNote || !P.clipboard) return;
+          var pasteStep = selectedNote.step + selectedNote.length;
+          var before = p.notes.length;
+          var pasted = E.pastePianoRollNote(p.notes, p.bars, P.clipboard, pasteStep);
+          if (pasted.length === before) {
+            status('Не удалось вставить: за выбранной нотой нет свободного места или возникло наложение.', true);
+            return;
+          }
+          p.notes = pasted;
+          P.selected = { midi: P.clipboard.midi, step: pasteStep };
+          renderPanel();
+          status('Копия ноты вставлена после выбранной.');
+        } }),
         h('button', { class: 'sm danger', type: 'button', text: 'Удалить ноту', disabled: !selectedNote, onclick: function () {
           p.notes = p.notes.filter(function (n) { return !selectedNote || n.midi !== selectedNote.midi || n.step !== selectedNote.step; });
           P.selected = null;
