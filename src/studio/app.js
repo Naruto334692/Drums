@@ -1585,6 +1585,7 @@
       P.drag = null;
       if (!drag || !drag.moved) return;
       P.suppressClick = true;
+      setTimeout(function () { if (S.panel === P) P.suppressClick = false; }, 0);
       if (drag.mode === 'resize') {
         p.notes = E.resizePianoRollNote(p.notes, p.bars, drag.noteMidi, drag.noteStep, drag.targetStep - drag.noteStep + 1);
         P.selected = { midi: drag.noteMidi, step: drag.noteStep };
