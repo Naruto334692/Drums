@@ -4,7 +4,7 @@ import {
   RATE, loudness, truePeak, samplePeak, toDb, fromDb, meterPercent, limit, compress, master, MASTER_PRESETS, normalizeMasterSettings, DEFAULT_MASTER_SETTINGS, mixdown, guardPeaks, mixAutomationEffect, noiseGateStereo, applyTrackEq, applyTrackEqAutomation, applyTrackCompressor, applyTrackCompressorAutomation, applyTrackDelay, applyTrackReverb, normalizeTrackFx, copyTrackFx, DEFAULT_TRACK_FX, normalizeAutomationPoints, normalizeTrackAutomation, evaluateAutomation, pitchShiftLength, scalePlaybackLength, applyPitchShift,
   fitTo, collectPcmChunks, resamplePcmChunks, prepareImportedAudioChannel, trimPcm, cleanVoice, encodeWav16, encodeWav16Chunks, peaksOf, measure,
 } from '../src/studio/dsp';
-import { GROOVES, SOUNDS, renderGroove, renderInstrument, renderSound, pieceInfo, INSTRUMENTS, STEP_RACK_CHANNELS, STEP_RACK_PRESETS, normalizeStepPattern } from '../src/studio/gen';
+import { GROOVES, SOUNDS, renderGroove, renderInstrument, renderSound, pieceInfo, INSTRUMENTS, STEP_RACK_CHANNELS, STEP_RACK_PRESETS, normalizeStepPattern, renderPianoRoll, normalizePianoRollNotes } from '../src/studio/gen';
 
 let fails = 0;
 const ok = (name: string, cond: boolean, info = '') => {
@@ -48,6 +48,53 @@ async function main() {
     const silent = renderSound('kick', 40, '----------------', 120);
     ok('Step Sequencer: пустой паттерн не генерирует случайные удары',
       silent.pcm.every((sample) => sample === 0));
+  }
+
+
+  // Piano Roll: MIDI pitch, length, velocity, bounded note storage and exact pattern duration.
+  {
+    const source = [
+      { midi: 60, step: 0, length: 4, velocity: 127 },
+      { midi: 64, step: 4, length: 8, velocity: 96 },
+      { midi: 67, step: 4, length: 8, velocity: 96 },
+    ];
+    const safe = normalizePianoRollNotes(source, 2);
+    ok('Piano Roll: сохраняет три валидные ноты и сортирует по позиции',
+      safe.length === 3 && safe[0].midi === 60 && safe[1].step === 4);
+    const damaged = normalizePianoRollNotes([
+      { midi: 200, step: 0, length: 80, velocity: 300 },
+      { midi: 60, step: 0, length: 4, velocity: 100 },
+      { midi: 60, step: 0, length: 8, velocity: 80 },
+      { midi: 64, step: 99, length: 4, velocity: 90 },
+      null,
+    ], 1);
+    ok('Piano Roll: повреждённые MIDI-данные нормализуются и дубликаты удаляются',
+      damaged.length === 1 && damaged[0].midi === 96 && damaged[0].length === 16 && damaged[0].velocity === 127);
+    ok('Piano Roll: безопасно ограничивает паттерн четырьмя тактами',
+      normalizePianoRollNotes([{ midi: 48, step: 63, length: 16, velocity: 64 }], 99)[0]?.length === 1);
+    const twoBars = renderPianoRoll(source, 2, 120, 'piano');
+    ok('Piano Roll: рендерит точную длину двух тактов при 120 BPM',
+      twoBars.bars === 2 && twoBars.beats === 4 && twoBars.pcm.length === Math.round(4 * RATE));
+    ok('Piano Roll: полифонический выход конечный и содержит сигнал',
+      twoBars.pcm.some((sample) => Math.abs(sample) > 1e-5) && twoBars.pcm.every(Number.isFinite));
+    const silent = renderPianoRoll([], 1, 120, 'piano');
+    ok('Piano Roll: пустая MIDI-сетка остаётся цифровой тишиной',
+      silent.pcm.length === Math.round(2 * RATE) && silent.pcm.every((sample) => sample === 0));
+    const shortNote = renderPianoRoll([{ midi: 60, step: 0, length: 2, velocity: 127 }], 1, 120, 'organ').pcm;
+    const longNote = renderPianoRoll([{ midi: 60, step: 0, length: 8, velocity: 127 }], 1, 120, 'organ').pcm;
+    const rmsAt = (buffer: Float32Array, start: number, end: number) => {
+      let sum = 0;
+      for (let i = Math.floor(start * RATE); i < Math.floor(end * RATE); i++) sum += buffer[i] * buffer[i];
+      return Math.sqrt(sum / Math.max(1, Math.floor((end - start) * RATE)));
+    };
+    ok('Piano Roll: длительность MIDI-ноты управляет отпусканием органа',
+      rmsAt(shortNote, 0.42, 0.48) < rmsAt(longNote, 0.42, 0.48) * 0.2);
+    const dynamic = renderPianoRoll([
+      { midi: 60, step: 0, length: 4, velocity: 127 },
+      { midi: 60, step: 8, length: 4, velocity: 32 },
+    ], 1, 120, 'organ').pcm;
+    ok('Piano Roll: velocity меняет относительную громкость повторных нот',
+      rmsAt(dynamic, 1.04, 1.12) < rmsAt(dynamic, 0.04, 0.12) * 0.5);
   }
 
   // Audio trim: sample-accurate, non-destructive source slicing.

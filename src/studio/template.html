@@ -247,6 +247,48 @@ label { font-size: 12px; color: var(--muted); }
   .rack-channel-controls { grid-template-columns:46px minmax(70px,1fr) 42px; }
 }
 
+
+/* ─── Piano Roll ──────────────────────────────────────────────────── */
+.piano-toolbar { align-items:center; }
+.piano-toolbar select { min-width:90px; flex:1 1 100px; }
+.piano-octave { justify-content:flex-start; }
+.piano-scroll {
+  width:100%; overflow:auto; max-height:610px; overscroll-behavior:contain;
+  border:1px solid rgba(252,238,10,.17); border-radius:6px; background:#030302;
+  scrollbar-width:thin;
+}
+.piano-grid { min-width:max-content; }
+.piano-ruler,.piano-row { display:grid; grid-template-columns:48px auto; min-height:26px; }
+.piano-ruler { position:sticky; top:0; z-index:2; background:#10100b; border-bottom:1px solid rgba(252,238,10,.3); }
+.piano-ruler-key { display:flex; align-items:center; padding-left:5px; color:var(--lime); font:700 9px var(--mono); }
+.piano-ruler-steps,.piano-row-grid { display:grid; }
+.piano-ruler-step { display:flex; align-items:center; justify-content:center; height:26px; color:#67634a; border-left:1px solid rgba(252,238,10,.08); font:600 9px var(--mono); }
+.piano-ruler-step.beat { color:var(--ink); border-left-color:rgba(252,238,10,.28); }
+.piano-key { display:flex; align-items:center; justify-content:flex-end; padding-right:5px; color:#eee8bc; background:#15150e; border-bottom:1px solid #252515; font:700 10px var(--mono); }
+.piano-key.black { background:#080807; color:#a8ff00; }
+.piano-row { height:26px; }
+.piano-cell {
+  min-width:0; min-height:25px; height:25px; border:0; border-bottom:1px solid rgba(255,255,255,.035);
+  border-left:1px solid rgba(252,238,10,.06); border-radius:0; padding:0;
+  background:#080807; color:transparent; font:700 9px var(--mono);
+}
+.piano-cell:nth-child(4n+1) { border-left-color:rgba(252,238,10,.2); }
+.piano-cell.black-row { background:#050504; }
+.piano-cell.note-start { background:var(--lime); color:#030400; box-shadow:inset 0 0 0 1px #eaffba,0 0 8px rgba(168,255,0,.5); }
+.piano-cell.note-tail { background:rgba(168,255,0,.28); border-left-color:rgba(168,255,0,.45); }
+.piano-cell.selected { outline:2px solid var(--ink); outline-offset:-2px; position:relative; z-index:1; }
+.piano-inspector { display:grid; gap:7px; padding:9px; border:1px solid rgba(252,238,10,.2); border-radius:6px; background:#080807; }
+.piano-inspector-title { color:var(--ink); font:700 11px var(--mono); }
+.piano-inspector-controls { align-items:center; }
+.piano-inspector-controls input[type="range"] { flex:1 1 100px; min-width:80px; }
+.piano-inspector-controls select { min-width:70px; }
+.piano-velocity { min-width:26px; color:var(--lime); font:700 11px var(--mono); }
+@media (max-width:520px) {
+  .piano-toolbar { display:grid; grid-template-columns:auto minmax(0,1fr); }
+  .piano-inspector-controls { display:grid; grid-template-columns:48px minmax(60px,1fr) 35px; }
+  .piano-inspector-controls input[type="range"] { grid-column:2; }
+}
+
 /* ─── Panel ───────────────────────────────────────────────────────── */
 .panel { border: 1px solid rgba(252,238,10,.1); border-radius: 6px; padding: 8px; display: flex; flex-direction: column; gap: 7px; background: #050504; }
 
@@ -463,6 +505,7 @@ header { position: relative; }
       <button type="button" data-add="drums">Барабаны</button>
       <button type="button" data-add="sound">Звук</button>
       <button type="button" data-add="rack">Step Sequencer</button>
+      <button type="button" data-add="piano">Piano Roll</button>
       <button type="button" data-add="file">Свой файл</button>
     </div>
     <input id="file" type="file" accept="audio/*,.wav,.mp3,.m4a,.ogg,.flac" hidden>
