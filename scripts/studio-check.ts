@@ -4,7 +4,7 @@ import {
   RATE, loudness, truePeak, samplePeak, toDb, fromDb, meterPercent, limit, compress, master, MASTER_PRESETS, normalizeMasterSettings, DEFAULT_MASTER_SETTINGS, mixdown, guardPeaks, mixAutomationEffect, noiseGateStereo, applyTrackEq, applyTrackEqAutomation, applyTrackCompressor, applyTrackCompressorAutomation, applyTrackDelay, applyTrackReverb, normalizeTrackFx, copyTrackFx, DEFAULT_TRACK_FX, normalizeAutomationPoints, normalizeTrackAutomation, evaluateAutomation, pitchShiftLength, scalePlaybackLength, applyPitchShift,
   fitTo, collectPcmChunks, resamplePcmChunks, prepareImportedAudioChannel, trimPcm, cleanVoice, encodeWav16, encodeWav16Chunks, peaksOf, measure,
 } from '../src/studio/dsp';
-import { GROOVES, SOUNDS, renderGroove, renderInstrument, renderSound, pieceInfo, INSTRUMENTS, STEP_RACK_CHANNELS, STEP_RACK_PRESETS, normalizeStepPattern, renderPianoRoll, normalizePianoRollNotes } from '../src/studio/gen';
+import { GROOVES, SOUNDS, renderGroove, renderInstrument, renderSound, pieceInfo, INSTRUMENTS, STEP_RACK_CHANNELS, STEP_RACK_PRESETS, normalizeStepPattern, renderPianoRoll, normalizePianoRollNotes, movePianoRollNote, resizePianoRollNote } from '../src/studio/gen';
 
 let fails = 0;
 const ok = (name: string, cond: boolean, info = '') => {
@@ -72,6 +72,25 @@ async function main() {
       damaged.length === 2 && damaged[0].midi === 60 && damaged[1].midi === 96 && damaged[1].length === 16 && damaged[1].velocity === 127);
     ok('Piano Roll: безопасно ограничивает паттерн четырьмя тактами',
       normalizePianoRollNotes([{ midi: 48, step: 63, length: 16, velocity: 64 }], 99)[0]?.length === 1);
+    const moved = movePianoRollNote(source, 2, 60, 0, 62, 2);
+    ok('Piano Roll: переносит ноту на другую высоту и позицию',
+      moved.some((note) => note.midi === 62 && note.step === 2 && note.length === 4));
+    const collision = movePianoRollNote([
+      { midi: 60, step: 0, length: 4, velocity: 100 },
+      { midi: 64, step: 4, length: 4, velocity: 90 },
+    ], 1, 60, 0, 64, 4);
+    ok('Piano Roll: не допускает наложение нот одной высоты при переносе',
+      collision.some((note) => note.midi === 60 && note.step === 0) &&
+      collision.some((note) => note.midi === 64 && note.step === 4));
+    const resized = resizePianoRollNote([
+      { midi: 60, step: 0, length: 4, velocity: 100 },
+      { midi: 60, step: 8, length: 4, velocity: 90 },
+    ], 1, 60, 0, 12);
+    ok('Piano Roll: ограничивает растягивание перед следующей нотой той же высоты',
+      resized[0].length === 8 && resized[1].length === 4);
+    const shortened = resizePianoRollNote(source, 2, 60, 0, 2);
+    ok('Piano Roll: позволяет укорачивать ноту до одного шага и менее',
+      shortened[0].length === 2);
     const twoBars = renderPianoRoll(source, 2, 120, 'piano');
     ok('Piano Roll: рендерит точную длину двух тактов при 120 BPM',
       twoBars.bars === 2 && twoBars.beats === 4 && twoBars.pcm.length === Math.round(4 * RATE));

@@ -457,6 +457,55 @@ export function normalizePianoRollNotes(value: unknown, barsValue: number): Pian
   return notes.sort((a, b) => a.step - b.step || a.midi - b.midi);
 }
 
+
+/** Перемещает MIDI-ноту по сетке. Перекрытие другой ноты той же высоты запрещено. */
+export function movePianoRollNote(
+  value: unknown,
+  barsValue: number,
+  fromMidiValue: number,
+  fromStepValue: number,
+  toMidiValue: number,
+  toStepValue: number,
+): PianoRollNote[] {
+  const bars = Number.isFinite(barsValue) ? Math.max(1, Math.min(4, Math.round(barsValue))) : 1;
+  const maxSteps = bars * 16;
+  const notes = normalizePianoRollNotes(value, bars);
+  const index = notes.findIndex((note) => note.midi === Math.round(fromMidiValue) && note.step === Math.round(fromStepValue));
+  if (index < 0 || !Number.isFinite(toMidiValue) || !Number.isFinite(toStepValue)) return notes;
+  const moving = { ...notes[index] };
+  moving.midi = Math.max(24, Math.min(96, Math.round(toMidiValue)));
+  moving.step = Math.max(0, Math.min(maxSteps - moving.length, Math.round(toStepValue)));
+  const collides = notes.some((note, i) =>
+    i !== index && note.midi === moving.midi &&
+    moving.step < note.step + note.length &&
+    moving.step + moving.length > note.step
+  );
+  if (collides) return notes;
+  notes[index] = moving;
+  return notes.sort((a, b) => a.step - b.step || a.midi - b.midi);
+}
+
+/** Растягивает или укорачивает ноту, не позволяя ей перекрыть следующую ноту той же высоты. */
+export function resizePianoRollNote(
+  value: unknown,
+  barsValue: number,
+  midiValue: number,
+  stepValue: number,
+  lengthValue: number,
+): PianoRollNote[] {
+  const bars = Number.isFinite(barsValue) ? Math.max(1, Math.min(4, Math.round(barsValue))) : 1;
+  const maxSteps = bars * 16;
+  const notes = normalizePianoRollNotes(value, bars);
+  const index = notes.findIndex((note) => note.midi === Math.round(midiValue) && note.step === Math.round(stepValue));
+  if (index < 0 || !Number.isFinite(lengthValue)) return notes;
+  const note = notes[index];
+  const next = notes
+    .filter((other, i) => i !== index && other.midi === note.midi && other.step > note.step)
+    .reduce((nearest, other) => Math.min(nearest, other.step), maxSteps);
+  note.length = Math.max(1, Math.min(maxSteps - note.step, next - note.step, Math.round(lengthValue)));
+  return notes;
+}
+
 /** Рендерит MIDI-ноты Piano Roll в один или несколько тактов 4/4. */
 export function renderPianoRoll(
   sourceNotes: unknown,

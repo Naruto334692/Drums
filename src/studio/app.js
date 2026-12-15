@@ -1550,6 +1550,83 @@
     status(isNew ? 'Мелодия добавлена в Playlist.' : 'Мелодия обновлена.');
   }
 
+
+  function previewPianoKey(midi, timbre) {
+    try {
+      var unit = E.renderPianoRoll([{ midi: midi, step: 0, length: 4, velocity: 112 }], 1, S.bpm, timbre || 'piano');
+      playPreview(unit.pcm, 1);
+    } catch (e) {
+      status('Не удалось прослушать клавишу: ' + e.message, true);
+    }
+  }
+
+  function attachPianoNoteGesture(P, p, cell, note, originMidi, originStep, maxSteps) {
+    function cleanup() {
+      document.removeEventListener('pointermove', onMove);
+      document.removeEventListener('pointerup', onUp);
+      document.removeEventListener('pointercancel', onCancel);
+    }
+    function onMove(event) {
+      if (!P.drag) return;
+      var target = document.elementFromPoint(event.clientX, event.clientY);
+      var targetCell = target && target.closest ? target.closest('.piano-cell') : null;
+      if (!targetCell) return;
+      var targetMidi = Number(targetCell.getAttribute('data-midi'));
+      var targetStep = Number(targetCell.getAttribute('data-step'));
+      if (!Number.isFinite(targetMidi) || !Number.isFinite(targetStep)) return;
+      if (targetMidi !== P.drag.startMidi || targetStep !== P.drag.startCellStep) P.drag.moved = true;
+      P.drag.targetMidi = targetMidi;
+      P.drag.targetStep = targetStep;
+      if (P.drag.moved && event.cancelable) event.preventDefault();
+    }
+    function onUp() {
+      var drag = P.drag;
+      cleanup();
+      P.drag = null;
+      if (!drag || !drag.moved) return;
+      P.suppressClick = true;
+      if (drag.mode === 'resize') {
+        p.notes = E.resizePianoRollNote(p.notes, p.bars, drag.noteMidi, drag.noteStep, drag.targetStep - drag.noteStep + 1);
+        P.selected = { midi: drag.noteMidi, step: drag.noteStep };
+      } else {
+        var nextStep = drag.noteStep + drag.targetStep - drag.startCellStep;
+        var moved = E.movePianoRollNote(p.notes, p.bars, drag.noteMidi, drag.noteStep, drag.targetMidi, nextStep);
+        var found = moved.filter(function (n) { return n.midi === drag.targetMidi && n.step === clamp(nextStep, 0, maxSteps - drag.noteLength); })[0];
+        if (found) {
+          P.selected = { midi: found.midi, step: found.step };
+          p.notes = moved;
+        } else {
+          status('Нельзя наложить две ноты одинаковой высоты друг на друга.', true);
+        }
+      }
+      renderPanel();
+    }
+    function onCancel() {
+      cleanup();
+      P.drag = null;
+    }
+    cell.addEventListener('pointerdown', function (event) {
+      if (!event.isPrimary || (event.button !== undefined && event.button !== 0)) return;
+      var rect = cell.getBoundingClientRect();
+      var isTail = originStep === note.step + note.length - 1;
+      var edge = isTail && event.clientX >= rect.left + rect.width * 0.62;
+      P.drag = {
+        noteMidi: note.midi,
+        noteStep: note.step,
+        noteLength: note.length,
+        startMidi: originMidi,
+        startCellStep: originStep,
+        targetMidi: originMidi,
+        targetStep: originStep,
+        mode: edge ? 'resize' : 'move',
+        moved: false,
+      };
+      document.addEventListener('pointermove', onMove, { passive: false });
+      document.addEventListener('pointerup', onUp, { once: true });
+      document.addEventListener('pointercancel', onCancel, { once: true });
+    });
+  }
+
   function renderPianoPanel(P, p, panel) {
     var maxSteps = clamp(Math.round(Number(p.bars) || 1), 1, 4) * 16;
     p.bars = maxSteps / 16;
@@ -1597,7 +1674,7 @@
     for (var midi = baseMidi + 23; midi >= baseMidi; midi--) {
       var row = h('div', { class: 'piano-row' });
       var isBlack = [1, 3, 6, 8, 10].indexOf(midi % 12) >= 0;
-      row.appendChild(h('span', { class: 'piano-key' + (isBlack ? ' black' : ''), text: noteLabel(midi) }));
+      row.appendChild(h('button', { type: 'button', class: 'piano-key' + (isBlack ? ' black' : ''), text: noteLabel(midi), 'aria-label': 'Прослушать ноту ' + noteLabel(midi), title: 'Прослушать ' + noteLabel(midi), onclick: function () { previewPianoKey(midi, p.timbre); } }));
       var cells = h('div', { class: 'piano-row-grid', style: 'grid-template-columns:repeat(' + maxSteps + ',28px)' });
       for (var step = 0; step < maxSteps; step++) {
         (function (pitch, stepIndex, blackRow) {
@@ -1608,14 +1685,18 @@
           var selected = !!activeNote && !!P.selected && activeNote.midi === P.selected.midi && activeNote.step === P.selected.step;
           var cell = h('button', {
             type: 'button',
-            class: 'piano-cell' + (blackRow ? ' black-row' : '') + (activeNote ? (atStart ? ' note-start' : ' note-tail') : ''),
+            class: 'piano-cell' + (blackRow ? ' black-row' : '') + (activeNote ? (atStart ? ' note-start' : ' note-tail') + (stepIndex === activeNote.step + activeNote.length - 1 ? ' note-tail-end' : '') : ''),
+            'data-midi': pitch,
+            'data-step': stepIndex,
             'aria-pressed': String(!!activeNote),
             'aria-label': noteLabel(pitch) + ', шаг ' + (stepIndex + 1) + (activeNote ? ', длина ' + activeNote.length + ', velocity ' + activeNote.velocity : ', добавить ноту'),
             title: activeNote ? noteLabel(pitch) + ' · ' + activeNote.length + ' шаг. Velocity ' + activeNote.velocity : 'Добавить ' + noteLabel(pitch),
             text: atStart ? '●' : '',
           });
           if (selected) cell.className += ' selected';
+          if (activeNote) attachPianoNoteGesture(P, p, cell, activeNote, pitch, stepIndex, maxSteps);
           cell.addEventListener('click', function () {
+            if (P.suppressClick) { P.suppressClick = false; return; }
             var existing = p.notes.filter(function (n) {
               return n.midi === pitch && stepIndex >= n.step && stepIndex < n.step + n.length;
             })[0];
