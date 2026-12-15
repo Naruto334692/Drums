@@ -1521,9 +1521,175 @@
     status('Step Sequencer добавлен: ' + prepared.length + ' отдельных синхронных дорожек.');
   }
 
+
+  function commitPianoPanel() {
+    var P = S.panel;
+    if (!P || P.kind !== 'piano') return;
+    var params = {
+      sound: 'pianoRoll',
+      bars: clamp(Math.round(Number(P.p.bars) || 1), 1, 4),
+      timbre: P.p.timbre === 'organ' || P.p.timbre === 'pad' ? P.p.timbre : 'piano',
+      notes: E.normalizePianoRollNotes(P.p.notes, P.p.bars).map(function (note) { return Object.assign({}, note); }),
+    };
+    if (!params.notes.length) { status('Добавь хотя бы одну ноту в Piano Roll.', true); return; }
+    var unit;
+    try { unit = E.renderPianoRoll(params.notes, params.bars, S.bpm, params.timbre); }
+    catch (e) { status('Не удалось собрать мелодию: ' + e.message, true); return; }
+    var track = P.trackId ? S.tracks.filter(function (item) { return item.id === P.trackId; })[0] : null;
+    var isNew = !track;
+    if (!track) track = addTrack({ kind: 'sound', params: params, repeats: 1 });
+    else track.params = params;
+    track.kind = 'sound';
+    track.name = nameFor('sound', params);
+    track.unit = unit.pcm;
+    track.pk = E.peaksOf(unit.pcm, 40);
+    track.repeats = P.repeats > 0 ? clamp(Math.round(P.repeats), 1, 99) : (isNew ? defaultRepeats(unit.pcm.length / RATE) : track.repeats || 1);
+    clampRepeats(track);
+    closePanel();
+    changed(true);
+    status(isNew ? 'Мелодия добавлена в Playlist.' : 'Мелодия обновлена.');
+  }
+
+  function renderPianoPanel(P, p, panel) {
+    var maxSteps = clamp(Math.round(Number(p.bars) || 1), 1, 4) * 16;
+    p.bars = maxSteps / 16;
+    p.notes = E.normalizePianoRollNotes(p.notes, p.bars);
+    var barsSelect = h('select', { 'aria-label': 'Количество тактов' }, [1, 2, 4].map(function (count) {
+      return h('option', { value: count, text: count + (count === 1 ? ' такт' : ' такта'), selected: count === p.bars });
+    }));
+    barsSelect.addEventListener('change', function () {
+      p.bars = clamp(parseInt(barsSelect.value, 10) || 1, 1, 4);
+      p.notes = E.normalizePianoRollNotes(p.notes, p.bars);
+      if (P.selected && !p.notes.some(function (n) { return n.midi === P.selected.midi && n.step === P.selected.step; })) P.selected = null;
+      renderPanel();
+    });
+    var timbreSelect = h('select', { 'aria-label': 'Тембр Piano Roll' }, E.TIMBRES.map(function (item) {
+      return h('option', { value: item.id, text: item.name, selected: item.id === p.timbre });
+    }));
+    timbreSelect.addEventListener('change', function () { p.timbre = timbreSelect.value; });
+
+    panel.appendChild(h('div', { class: 'row piano-toolbar' },
+      h('label', { text: 'Такты' }), barsSelect,
+      h('label', { text: 'Тембр' }), timbreSelect
+    ));
+    panel.appendChild(h('div', { class: 'row piano-octave' },
+      h('span', { class: 'hint', text: 'Диапазон нот' }),
+      h('button', { class: 'sm', type: 'button', text: '− Октава', onclick: function () { P.viewMidi = clamp((P.viewMidi || 48) - 12, 24, 72); renderPanel(); } }),
+      h('button', { class: 'sm', type: 'button', text: '+ Октава', onclick: function () { P.viewMidi = clamp((P.viewMidi || 48) + 12, 24, 72); renderPanel(); } }),
+      h('span', { class: 'hint', text: '24 клавиши' })
+    ));
+
+    var scroll = h('div', { class: 'piano-scroll', 'aria-label': 'Сетка Piano Roll' });
+    var grid = h('div', { class: 'piano-grid' });
+    var ruler = h('div', { class: 'piano-ruler' },
+      h('span', { class: 'piano-ruler-key', text: 'НОТА' }),
+      h('div', { class: 'piano-ruler-steps', style: 'grid-template-columns:repeat(' + maxSteps + ',28px)' },
+        Array.from({ length: maxSteps }, function (_, step) {
+          var beat = step % 4 === 0;
+          var label = beat ? String((Math.floor(step / 16) * 4) + (Math.floor(step % 16 / 4) + 1)) : '·';
+          return h('span', { class: 'piano-ruler-step' + (beat ? ' beat' : ''), text: label });
+        })
+      )
+    );
+    grid.appendChild(ruler);
+
+    var baseMidi = clamp(Math.round(Number(P.viewMidi) || 48), 24, 72);
+    for (var midi = baseMidi + 23; midi >= baseMidi; midi--) {
+      var row = h('div', { class: 'piano-row' });
+      var isBlack = [1, 3, 6, 8, 10].indexOf(midi % 12) >= 0;
+      row.appendChild(h('span', { class: 'piano-key' + (isBlack ? ' black' : ''), text: noteLabel(midi) }));
+      var cells = h('div', { class: 'piano-row-grid', style: 'grid-template-columns:repeat(' + maxSteps + ',28px)' });
+      for (var step = 0; step < maxSteps; step++) {
+        (function (pitch, stepIndex, blackRow) {
+          var activeNote = p.notes.filter(function (n) {
+            return n.midi === pitch && stepIndex >= n.step && stepIndex < n.step + n.length;
+          })[0] || null;
+          var atStart = !!activeNote && activeNote.step === stepIndex;
+          var selected = !!activeNote && !!P.selected && activeNote.midi === P.selected.midi && activeNote.step === P.selected.step;
+          var cell = h('button', {
+            type: 'button',
+            class: 'piano-cell' + (blackRow ? ' black-row' : '') + (activeNote ? (atStart ? ' note-start' : ' note-tail') : ''),
+            'aria-pressed': String(!!activeNote),
+            'aria-label': noteLabel(pitch) + ', шаг ' + (stepIndex + 1) + (activeNote ? ', длина ' + activeNote.length + ', velocity ' + activeNote.velocity : ', добавить ноту'),
+            title: activeNote ? noteLabel(pitch) + ' · ' + activeNote.length + ' шаг. Velocity ' + activeNote.velocity : 'Добавить ' + noteLabel(pitch),
+            text: atStart ? '●' : '',
+          });
+          if (selected) cell.className += ' selected';
+          cell.addEventListener('click', function () {
+            var existing = p.notes.filter(function (n) {
+              return n.midi === pitch && stepIndex >= n.step && stepIndex < n.step + n.length;
+            })[0];
+            if (existing) {
+              P.selected = { midi: existing.midi, step: existing.step };
+            } else {
+              if (p.notes.length >= 128) { status('В одном паттерне можно разместить не более 128 нот.', true); return; }
+              var length = clamp(Math.round(P.defaultLength || 4), 1, maxSteps - stepIndex);
+              p.notes.push({ midi: pitch, step: stepIndex, length: length, velocity: clamp(Math.round(P.defaultVelocity || 96), 1, 127) });
+              p.notes = E.normalizePianoRollNotes(p.notes, p.bars);
+              P.selected = { midi: pitch, step: stepIndex };
+            }
+            renderPanel();
+          });
+          cells.appendChild(cell);
+        })(midi, step, isBlack);
+      }
+      row.appendChild(cells);
+      grid.appendChild(row);
+    }
+    scroll.appendChild(grid);
+    panel.appendChild(scroll);
+
+    var selectedNote = P.selected ? p.notes.filter(function (n) {
+      return n.midi === P.selected.midi && n.step === P.selected.step;
+    })[0] : null;
+    var lengthControl = h('select', { 'aria-label': 'Длительность ноты' },
+      [1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64].map(function (value) {
+        return h('option', {
+          value: value,
+          text: value + ' / 16',
+          selected: value === (selectedNote ? selectedNote.length : P.defaultLength || 4),
+        });
+      })
+    );
+    lengthControl.addEventListener('change', function () {
+      var value = parseInt(lengthControl.value, 10) || 4;
+      if (selectedNote) selectedNote.length = clamp(value, 1, maxSteps - selectedNote.step);
+      else P.defaultLength = clamp(value, 1, maxSteps);
+      renderPanel();
+    });
+
+    var velocityControl = h('input', { type: 'range', min: 1, max: 127, step: 1, value: selectedNote ? selectedNote.velocity : (P.defaultVelocity || 96), 'aria-label': 'Velocity — сила ноты' });
+    var velocityOut = h('output', { class: 'piano-velocity', text: String(selectedNote ? selectedNote.velocity : (P.defaultVelocity || 96)) });
+    velocityControl.addEventListener('input', function () {
+      var value = parseInt(velocityControl.value, 10) || 1;
+      if (selectedNote) selectedNote.velocity = value;
+      else P.defaultVelocity = value;
+      velocityOut.textContent = String(value);
+    });
+    var noteInfo = selectedNote
+      ? 'Выбрана ' + noteLabel(selectedNote.midi) + ' · шаг ' + (selectedNote.step + 1)
+      : 'Нота не выбрана · новые ноты добавятся со стандартными параметрами';
+    var inspector = h('div', { class: 'piano-inspector' },
+      h('div', { class: 'piano-inspector-title', text: noteInfo }),
+      h('div', { class: 'row piano-inspector-controls' },
+        h('label', { text: 'Длина' }), lengthControl,
+        h('label', { text: 'Velocity' }), velocityControl,
+        velocityOut,
+        h('button', { class: 'sm danger', type: 'button', text: 'Удалить ноту', disabled: !selectedNote, onclick: function () {
+          p.notes = p.notes.filter(function (n) { return !selectedNote || n.midi !== selectedNote.midi || n.step !== selectedNote.step; });
+          P.selected = null;
+          renderPanel();
+        } })
+      )
+    );
+    panel.appendChild(inspector);
+    panel.appendChild(h('p', { class: 'hint', text: 'Нажимай на пустые клетки, чтобы добавлять ноты. Ширина цветного блока показывает длительность; можно выбрать ноту, изменить длину и velocity. Паттерн использует темп проекта.' }));
+  }
+
   function commitPanel() {
     var P = S.panel;
     if (!P) return;
+    if (P.kind === 'piano') { commitPianoPanel(); return; }
     if (P.kind === 'rack') { commitRackPanel(); return; }
     var unit;
     try { unit = panelUnit(P.p, P.kind); } catch (e) { status('Не получилось создать звук: ' + e.message, true); return; }
@@ -1559,7 +1725,9 @@
         return h('button', { type: 'button', 'aria-pressed': String(cur(it, i)), text: it.name, onclick: function () { onPick(it, i); renderPanel(); } });
       }));
     };
-    if (P.kind === 'rack') {
+    if (P.kind === 'piano') {
+      renderPianoPanel(P, p, panel);
+    } else if (P.kind === 'rack') {
       panel.appendChild(h('p', { class: 'hint', text: 'Каждая строка — отдельный канал. Включай шаги, выбирай звук и уровень. При добавлении каналы станут синхронными дорожками Playlist.' }));
       var nameIn = h('input', { type: 'text', maxlength: 40, value: P.name || 'Новый бит', placeholder: 'Название паттерна', 'aria-label': 'Название паттерна', style: 'flex:1 1 160px' });
       nameIn.addEventListener('input', function () { P.name = nameIn.value.slice(0, 40); });
@@ -1702,7 +1870,7 @@
     }
     panel.appendChild(h('div', { class: 'row' }, h('label', { text: 'Повторов' }), repIn, preview));
     panel.appendChild(h('div', { class: 'row' },
-      h('button', { class: 'primary grow', type: 'button', text: editing ? 'Применить' : (P.kind === 'rack' ? 'Добавить каналы в Playlist' : 'Добавить на дорожку'), onclick: commitPanel }),
+      h('button', { class: 'primary grow', type: 'button', text: editing ? 'Применить' : (P.kind === 'rack' ? 'Добавить каналы в Playlist' : P.kind === 'piano' ? 'Добавить мелодию в Playlist' : 'Добавить на дорожку'), onclick: commitPanel }),
       h('button', { type: 'button', text: 'Отмена', onclick: closePanel })));
     box.appendChild(panel);
   }
