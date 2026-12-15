@@ -339,7 +339,10 @@ function renderMusic(score: Score, bpm: number, timbre: Timbre, loopSamples: num
           ? Math.max(0, Math.min(100, n.gainStart)) : 100;
         const gainEnd = typeof n.gainEnd === 'number' && Number.isFinite(n.gainEnd)
           ? Math.max(0, Math.min(100, n.gainEnd)) : 100;
-        const gainCurve = (progress: number) => (gainStart + (gainEnd - gainStart) * progress) / 100;
+        const hasGainEnvelope = typeof n.gainStart === 'number' || typeof n.gainEnd === 'number';
+        const gainCurve = hasGainEnvelope
+          ? (progress: number) => (gainStart + (gainEnd - gainStart) * progress) / 100
+          : undefined;
         // у пианино нота отпускается раньше, чем кончается: пока клавиша нажата, звук затухает сам
         add(b, at, len, Math.round(sound * SR), gain, notePan(inst, e, n, k, notes.length), gainCurve);
         return;

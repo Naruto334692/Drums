@@ -158,6 +158,15 @@ async function main() {
     }], 1, 120, 'organ').pcm;
     ok('Piano Roll: огибающая громкости нарастает от тихого начала к полному уровню',
       rmsAt(swell, 0.25, 0.4) < rmsAt(swell, 1.45, 1.6) * 0.25);
+    const legacyEnvelope = renderPianoRoll([{
+      midi: 60, step: 0, length: 16, velocity: 127,
+    }], 1, 120, 'organ').pcm;
+    const explicitFlatEnvelope = renderPianoRoll([{
+      midi: 60, step: 0, length: 16, velocity: 127,
+      gainStart: 100, gainEnd: 100, pitchStart: 0, pitchEnd: 0,
+    }], 1, 120, 'organ').pcm;
+    ok('Piano Roll: отключённые огибающие не меняют звук старых MIDI-нот',
+      legacyEnvelope.every((sample, index) => sample === explicitFlatEnvelope[index]));
     const flatPitch = renderPianoRoll([{
       midi: 60, step: 0, length: 16, velocity: 127, pitchStart: 0, pitchEnd: 0,
     }], 1, 120, 'organ').pcm;
