@@ -1,4 +1,4 @@
-import { inspectPcmWav } from '../src/music/wav';
+import { downmixPcmWavToMono, inspectPcmWav } from '../src/music/wav';
 
 function makeWav(channels: 1 | 2 = 2, sampleRate = 32_000, frameCount = 8): Uint8Array {
   const blockAlign = channels * 2;
@@ -41,6 +41,27 @@ check('accepts stereo PCM16 WAV', stereo.channels === 2 && stereo.frameCount ===
 const mono = inspectPcmWav(makeWav(1, 44_100, 12));
 check('accepts mono PCM16 WAV', mono.channels === 1 && mono.sampleRate === 44_100 &&
   mono.frameCount === 12);
+
+
+const stereoSamples = makeWav(2, 32_000, 2);
+const stereoSampleView = new DataView(stereoSamples.buffer);
+stereoSampleView.setInt16(44, 1_000, true);
+stereoSampleView.setInt16(46, 3_000, true);
+stereoSampleView.setInt16(48, -1_000, true);
+stereoSampleView.setInt16(50, 1_000, true);
+const downmixed = downmixPcmWavToMono(stereoSamples);
+const downmixInfo = inspectPcmWav(downmixed);
+const downmixView = new DataView(downmixed.buffer, downmixed.byteOffset, downmixed.byteLength);
+check('downmix converts stereo PCM16 to a canonical mono WAV', downmixInfo.channels === 1 &&
+  downmixInfo.sampleRate === 32_000 && downmixInfo.frameCount === 2 &&
+  downmixInfo.dataBytes === 4 && downmixed.byteLength === 48);
+check('downmix averages left/right samples without mutating the stereo source',
+  downmixView.getInt16(44, true) === 2_000 &&
+  downmixView.getInt16(46, true) === 0 &&
+  stereoSampleView.getInt16(44, true) === 1_000);
+const monoCopy = downmixPcmWavToMono(makeWav(1, 44_100, 4));
+check('downmix safely copies an already-mono WAV', monoCopy !== undefined &&
+  inspectPcmWav(monoCopy).channels === 1 && monoCopy.byteLength === 52);
 
 const badRiffSize = makeWav();
 new DataView(badRiffSize.buffer).setUint32(4, badRiffSize.length - 7, true);

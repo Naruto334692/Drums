@@ -5,12 +5,13 @@
 import { createAudioPlayer, type AudioPlayer } from 'expo-audio';
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AppState } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import { onsetIndexAt, renderPieceCached, type Rendered, type Timbre } from '../music/audio';
 import type { Score } from '../music/core';
 import { configureLessonPlaybackRate, getLessonLoopRange } from '../music/playback';
 import { configureAudibleOutput, describeAudioPlaybackFailure, shouldTreatPlaybackStopAsInterruption } from '../music/audioOutput';
 import { ensureAudioMode, persist, waitForAudioPlayerReady, type Stored } from './player';
+import { downmixPcmWavToMono, inspectPcmWav } from '../music/wav';
 import { waitForPlaybackProgress, waitForPlaybackStart } from '../music/audioPlaybackGate';
 
 export interface PiecePlayer {
@@ -109,12 +110,63 @@ export function usePiecePlayer(id: string, score: Score, bpm: number, metronome:
         return;
       }
       storedRef.current = stored;
-      playbackStage = 'создание аудиоплеера';
-      const player = createAudioPlayer({ uri: stored.uri }, { updateInterval: 200 });
-      playerRef.current = player;
-      playbackStage = 'настройка аудиоплеера';
-      player.loop = true;
-      configureAudibleOutput(player, cur.volume);
+      const readinessController = new AbortController();
+      readinessAbortRef.current = readinessController;
+      let player: AudioPlayer;
+      const createInstrumentPlayer = (source: Stored, fallback: boolean): AudioPlayer => {
+        playbackStage = fallback ? 'создание резервного моно аудиоплеера' : 'создание стерео аудиоплеера';
+        const created = createAudioPlayer({ uri: source.uri }, { updateInterval: 200 });
+        playerRef.current = created;
+        playbackStage = 'настройка аудиоплеера';
+        created.loop = true;
+        configureAudibleOutput(created, cur.volume);
+        return created;
+      };
+      const releasePlayerForRetry = () => {
+        statusSubscriptionRef.current?.remove();
+        statusSubscriptionRef.current = null;
+        const previousPlayer = playerRef.current;
+        playerRef.current = null;
+        if (previousPlayer) {
+          try { previousPlayer.pause(); } catch { /* уже остановлен */ }
+          try { previousPlayer.release(); } catch { /* уже освобождён */ }
+        }
+        const previousStored = storedRef.current;
+        storedRef.current = null;
+        previousStored?.dispose();
+      };
+
+      try {
+        player = createInstrumentPlayer(stored, false);
+        playbackStage = 'загрузка стерео WAV в аудиоплеер';
+        await waitForAudioPlayerReady(player, 10000, readinessController.signal);
+      } catch (stereoError) {
+        const canRetryMono = Platform.OS === 'android' &&
+          !readinessController.signal.aborted &&
+          my === tokenRef.current &&
+          inspectPcmWav(rendered.wav).channels === 2;
+        if (!canRetryMono) throw stereoError;
+
+        releasePlayerForRetry();
+        playbackStage = 'подготовка резервного моно WAV';
+        const monoStored = await persist(downmixPcmWavToMono(rendered.wav));
+        if (my !== tokenRef.current) {
+          monoStored.dispose();
+          return;
+        }
+        storedRef.current = monoStored;
+        try {
+          player = createInstrumentPlayer(monoStored, true);
+          playbackStage = 'загрузка резервного моно WAV';
+          await waitForAudioPlayerReady(player, 10000, readinessController.signal);
+        } catch (monoError) {
+          const first = stereoError instanceof Error ? stereoError.message : String(stereoError);
+          const second = monoError instanceof Error ? monoError.message : String(monoError);
+          throw new Error('Стерео WAV не загрузился (' + first + '); резервный моно WAV тоже не загрузился (' + second + ').');
+        }
+      }
+      if (my !== tokenRef.current) return;
+
       let playbackWasActive = false;
       playbackStage = 'подписка на статус аудиоплеера';
       const statusSubscription = player.addListener('playbackStatusUpdate', (status) => {
@@ -136,15 +188,8 @@ export function usePiecePlayer(id: string, score: Score, bpm: number, metronome:
       if (my === tokenRef.current && playerRef.current === player) {
         statusSubscriptionRef.current = statusSubscription;
       } else {
-        // A synchronous error event may have stopped this player during listener registration.
         statusSubscription.remove();
       }
-
-      const readinessController = new AbortController();
-      readinessAbortRef.current = readinessController;
-      playbackStage = 'загрузка WAV в аудиоплеер';
-      await waitForAudioPlayerReady(player, 10000, readinessController.signal);
-      if (my !== tokenRef.current) return;
 
       playbackStage = 'настройка скорости воспроизведения';
       configureLessonPlaybackRate(player, cur.speed);

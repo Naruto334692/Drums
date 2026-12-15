@@ -74,3 +74,44 @@ export function inspectPcmWav(wav: Uint8Array): PcmWavInfo {
     durationSeconds: frameCount / sampleRate,
   };
 }
+
+
+/**
+ * Converts a validated PCM16 stereo WAV to mono by averaging each left/right frame.
+ * The input is never mutated. Mono files are copied unchanged.
+ */
+export function downmixPcmWavToMono(wav: Uint8Array): Uint8Array {
+  const info = inspectPcmWav(wav);
+  if (info.channels === 1) return wav.slice();
+
+  const input = new DataView(wav.buffer, wav.byteOffset, wav.byteLength);
+  const dataBytes = info.frameCount * 2;
+  const output = new Uint8Array(44 + dataBytes);
+  const view = new DataView(output.buffer);
+  const tag = (offset: number, value: string) => {
+    for (let index = 0; index < value.length; index++) {
+      view.setUint8(offset + index, value.charCodeAt(index));
+    }
+  };
+
+  tag(0, 'RIFF');
+  view.setUint32(4, 36 + dataBytes, true);
+  tag(8, 'WAVE');
+  tag(12, 'fmt ');
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, info.sampleRate, true);
+  view.setUint32(28, info.sampleRate * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  tag(36, 'data');
+  view.setUint32(40, dataBytes, true);
+
+  for (let frame = 0; frame < info.frameCount; frame++) {
+    const left = input.getInt16(44 + frame * 4, true);
+    const right = input.getInt16(46 + frame * 4, true);
+    view.setInt16(44 + frame * 2, Math.round((left + right) / 2), true);
+  }
+  return output;
+}

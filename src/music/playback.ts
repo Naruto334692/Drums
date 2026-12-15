@@ -11,16 +11,16 @@ export function clampLessonSpeed(value: number): number {
   return Number.isFinite(value) ? Math.min(1.5, Math.max(0.5, value)) : 1;
 }
 
-/** Minimal Expo Audio surface for SDK 58: use the native method, not the read-only playbackRate property. */
+/** Minimal Expo Audio surface for SDK 58; the documented method keeps rate changes explicit. */
 export interface LessonPlaybackRateTarget {
   shouldCorrectPitch: boolean;
   setPlaybackRate(rate: number): void;
 }
 
 /**
- * Applies speed through Expo Audio's method. On Android SDK 58 the playbackRate
- * property setter can be read-only; setPlaybackRate(rate) is supported and avoids
- * the Android-only second-argument signature mismatch.
+ * Applies speed through the documented Expo Audio method. SDK 58 also documents
+ * the playbackRate property; using this method gives the player a single explicit
+ * rate-setting path shared by initial setup and live lesson-setting changes.
  */
 export function configureLessonPlaybackRate(player: LessonPlaybackRateTarget, speed: number): void {
   player.shouldCorrectPitch = true;
