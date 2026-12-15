@@ -12,6 +12,7 @@ import { configureLessonPlaybackRate, getLessonLoopRange } from '../music/playba
 import { configureAudibleOutput, describeAudioPlaybackFailure, shouldTreatPlaybackStopAsInterruption } from '../music/audioOutput';
 import { ensureAudioMode, persist, waitForAudioPlayerReady, type Stored } from './player';
 import { downmixPcmWavToMono, inspectPcmWav } from '../music/wav';
+import { runWithInstrumentMonoFallback } from '../music/instrumentAudioFallback';
 import { waitForPlaybackProgress, waitForPlaybackStart } from '../music/audioPlaybackGate';
 
 export interface PiecePlayer {
@@ -136,35 +137,32 @@ export function usePiecePlayer(id: string, score: Score, bpm: number, metronome:
         previousStored?.dispose();
       };
 
-      try {
-        player = createInstrumentPlayer(stored, false);
-        playbackStage = 'загрузка стерео WAV в аудиоплеер';
-        await waitForAudioPlayerReady(player, 10000, readinessController.signal);
-      } catch (stereoError) {
-        const canRetryMono = Platform.OS === 'android' &&
+      player = await runWithInstrumentMonoFallback({
+        canRetry: () => Platform.OS === 'android' &&
           !readinessController.signal.aborted &&
           my === tokenRef.current &&
-          inspectPcmWav(rendered.wav).channels === 2;
-        if (!canRetryMono) throw stereoError;
-
-        releasePlayerForRetry();
-        playbackStage = 'подготовка резервного моно WAV';
-        const monoStored = await persist(downmixPcmWavToMono(rendered.wav));
-        if (my !== tokenRef.current) {
-          monoStored.dispose();
-          return;
-        }
-        storedRef.current = monoStored;
-        try {
-          player = createInstrumentPlayer(monoStored, true);
+          inspectPcmWav(rendered.wav).channels === 2,
+        tryStereo: async () => {
+          const stereoPlayer = createInstrumentPlayer(stored, false);
+          playbackStage = 'загрузка стерео WAV в аудиоплеер';
+          await waitForAudioPlayerReady(stereoPlayer, 10000, readinessController.signal);
+          return stereoPlayer;
+        },
+        releaseFailedAttempt: releasePlayerForRetry,
+        tryMono: async () => {
+          playbackStage = 'подготовка резервного моно WAV';
+          const monoStored = await persist(downmixPcmWavToMono(rendered.wav));
+          if (my !== tokenRef.current) {
+            monoStored.dispose();
+            throw new Error('Запуск урока отменён до создания резервного аудиоплеера.');
+          }
+          storedRef.current = monoStored;
+          const monoPlayer = createInstrumentPlayer(monoStored, true);
           playbackStage = 'загрузка резервного моно WAV';
-          await waitForAudioPlayerReady(player, 10000, readinessController.signal);
-        } catch (monoError) {
-          const first = stereoError instanceof Error ? stereoError.message : String(stereoError);
-          const second = monoError instanceof Error ? monoError.message : String(monoError);
-          throw new Error('Стерео WAV не загрузился (' + first + '); резервный моно WAV тоже не загрузился (' + second + ').');
-        }
-      }
+          await waitForAudioPlayerReady(monoPlayer, 10000, readinessController.signal);
+          return monoPlayer;
+        },
+      });
       if (my !== tokenRef.current) return;
 
       let playbackWasActive = false;

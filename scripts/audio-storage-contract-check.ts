@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { runWithInstrumentMonoFallback } from '../src/music/instrumentAudioFallback';
 
 const player = fs.readFileSync('src/lib/player.ts', 'utf8');
 const piecePlayer = fs.readFileSync('src/lib/piecePlayer.ts', 'utf8');
@@ -33,10 +34,11 @@ check('Both lesson players share the independently tested audio-output configura
   player.includes('configureAudibleOutput(player, 1);') &&
   piecePlayer.includes('configureAudibleOutput(created, cur.volume);') &&
   piecePlayer.includes('configureAudibleOutput(player, volume);'));
-check('Android instrument lessons retain stereo first and retry a failed stereo WAV as mono', 
+check('Android instrument lessons retain stereo first and retry a failed stereo WAV as mono',
   piecePlayer.includes("Platform.OS === 'android'") &&
   piecePlayer.includes('downmixPcmWavToMono(rendered.wav)') &&
-  piecePlayer.includes('releasePlayerForRetry();') &&
+  piecePlayer.includes('runWithInstrumentMonoFallback') &&
+  piecePlayer.includes('releaseFailedAttempt: releasePlayerForRetry') &&
   piecePlayer.includes('загрузка стерео WAV в аудиоплеер') &&
   piecePlayer.includes('загрузка резервного моно WAV'));
 check('Both lesson players configure regular native playback status updates',
@@ -116,3 +118,70 @@ check('both lesson players keep native runtime errors separate from initial star
 
 if (process.exitCode) throw new Error('Audio storage/playback contract failed');
 console.log('OK audio storage and playback contract');
+
+async function testInstrumentMonoFallback(): Promise<void> {
+  let released = 0;
+  let monoCalls = 0;
+  const stereoResult = await runWithInstrumentMonoFallback({
+    canRetry: () => true,
+    tryStereo: async () => 'stereo-player',
+    releaseFailedAttempt: () => { released++; },
+    tryMono: async () => { monoCalls++; return 'mono-player'; },
+  });
+  check('Stereo lesson player is preserved when initial creation/loading succeeds',
+    stereoResult === 'stereo-player' && released === 0 && monoCalls === 0);
+
+  for (const failStage of ['createAudioPlayer', 'load stereo WAV']) {
+    let attempted = 0;
+    let cleanup = 0;
+    let fallback = 0;
+    const player = await runWithInstrumentMonoFallback({
+      canRetry: () => true,
+      tryStereo: async () => {
+        attempted++;
+        throw new Error(failStage + ' failed');
+      },
+      releaseFailedAttempt: () => { cleanup++; },
+      tryMono: async () => { fallback++; return 'mono-player'; },
+    });
+    check('Mono fallback recovers when stereo ' + failStage + ' throws',
+      player === 'mono-player' && attempted === 1 && fallback === 1 && cleanup === 1);
+  }
+
+  let blockedMonoCalls = 0;
+  let originalError = '';
+  try {
+    await runWithInstrumentMonoFallback({
+      canRetry: () => false,
+      tryStereo: async () => { throw new Error('not Android or cancelled'); },
+      releaseFailedAttempt: () => { throw new Error('must not release without retry'); },
+      tryMono: async () => { blockedMonoCalls++; return 'mono-player'; },
+    });
+  } catch (error) {
+    originalError = error instanceof Error ? error.message : String(error);
+  }
+  check('Mono retry is skipped when platform/cancellation guard rejects it',
+    originalError === 'not Android or cancelled' && blockedMonoCalls === 0);
+
+  let doubleCleanup = 0;
+  let combinedError = '';
+  try {
+    await runWithInstrumentMonoFallback({
+      canRetry: () => true,
+      tryStereo: async () => { throw new Error('stereo decode failed'); },
+      releaseFailedAttempt: () => { doubleCleanup++; },
+      tryMono: async () => { throw new Error('mono player creation failed'); },
+    });
+  } catch (error) {
+    combinedError = error instanceof Error ? error.message : String(error);
+  }
+  check('Failed stereo and mono attempts report both causes and clean up both players',
+    combinedError.includes('stereo decode failed') &&
+    combinedError.includes('mono player creation failed') &&
+    doubleCleanup === 2);
+}
+
+void testInstrumentMonoFallback().catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});
