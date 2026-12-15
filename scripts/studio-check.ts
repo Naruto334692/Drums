@@ -1,7 +1,7 @@
 // Проверка студии: громкость (LUFS), истинный пик, лимитер, мастеринг, микс, чистка голоса, WAV, звуки.
 // Сборка и запуск: npx esbuild scripts/studio-check.ts --bundle --platform=node --format=cjs --outfile=/tmp/studio-check.js && node /tmp/studio-check.js
 import {
-  RATE, loudness, truePeak, samplePeak, toDb, fromDb, meterPercent, limit, compress, master, MASTER_PRESETS, normalizeMasterSettings, DEFAULT_MASTER_SETTINGS, mixdown, guardPeaks, mixAutomationEffect, noiseGateStereo, applyTrackEq, applyTrackEqAutomation, applyTrackCompressor, applyTrackCompressorAutomation, applyTrackDelay, applyTrackReverb, normalizeTrackFx, copyTrackFx, DEFAULT_TRACK_FX, normalizeAutomationPoints, normalizeTrackAutomation, evaluateAutomation, pitchShiftLength, scalePlaybackLength, applyPitchShift,
+  RATE, loudness, truePeak, samplePeak, toDb, fromDb, meterPercent, limit, compress, master, MASTER_PRESETS, normalizeMasterSettings, DEFAULT_MASTER_SETTINGS, mixdown, guardPeaks, mixAutomationEffect, noiseGateStereo, applyTrackEq, applyTrackEqAutomation, applyTrackCompressor, applyTrackCompressorAutomation, applyTrackDelay, applyTrackReverb, normalizeTrackFx, copyTrackFx, DEFAULT_TRACK_FX, normalizeAutomationPoints, normalizeTrackAutomation, evaluateAutomation, pitchShiftLength, scalePlaybackLength, applyPitchShift, applyClipFades,
   fitTo, collectPcmChunks, resamplePcmChunks, prepareImportedAudioChannel, trimPcm, cleanVoice, encodeWav16, encodeWav16Chunks, peaksOf, measure,
 } from '../src/studio/dsp';
 import { GROOVES, SOUNDS, renderGroove, renderInstrument, renderSound, pieceInfo, INSTRUMENTS, STEP_RACK_CHANNELS, STEP_RACK_PRESETS, normalizeStepPattern, renderPianoRoll, normalizePianoRollNotes, movePianoRollNote, resizePianoRollNote, quantizePianoRollNotes, copyPianoRollNote, pastePianoRollNote } from '../src/studio/gen';
@@ -198,6 +198,34 @@ async function main() {
     let channelMismatchRejected = false;
     try { trimPcm(sourceL, new Float32Array(10), 0, 0.1, RATE); } catch { channelMismatchRejected = true; }
     ok('Триммер: не допускает рассинхронизацию стереоканалов', channelMismatchRejected);
+  }
+
+  // Clip fades: sample-accurate, stereo-linked and bounded to avoid overlap.
+  {
+    const left = new Float32Array(100).fill(1);
+    const right = new Float32Array(100).fill(0.5);
+    const faded = applyClipFades(left, right, 20, 20, 1000);
+    ok('Fade: точно рассчитывает число отсчётов для входа и затухания',
+      faded.fadeInSamples === 20 && faded.fadeOutSamples === 20);
+    ok('Fade: плавный вход начинается с тишины и достигает полного уровня',
+      left[0] === 0 && left[19] > 0.999 && left[25] === 1);
+    ok('Fade: плавное затухание заканчивается нулевым отсчётом',
+      left[80] > 0.999 && left[99] === 0);
+    ok('Fade: стереоканалы получают одинаковую огибающую',
+      near(right[10] / left[10], 0.5, 1e-6) && right[99] === 0);
+    const noFade = new Float32Array([0.25, 0.5, 0.75]);
+    const noFadeResult = applyClipFades(noFade, null, 0, 0, 1000);
+    ok('Fade: нулевые значения не меняют исходный сигнал',
+      noFadeResult.fadeInSamples === 0 && noFadeResult.fadeOutSamples === 0 &&
+      noFade[0] === 0.25 && noFade[2] === 0.75);
+    const short = new Float32Array(10).fill(1);
+    const capped = applyClipFades(short, null, 3000, 3000, 1000);
+    ok('Fade: длинные огибающие ограничиваются половиной короткого клипа',
+      capped.fadeInSamples === 5 && capped.fadeOutSamples === 5 &&
+      short[0] === 0 && short[9] === 0);
+    let mismatchRejected = false;
+    try { applyClipFades(new Float32Array(10), new Float32Array(9), 10, 10, 1000); } catch { mismatchRejected = true; }
+    ok('Fade: отклоняет рассинхронизированные стереоканалы', mismatchRejected);
   }
 
   // 0.0 Сборка PCM из блоков записи без лишних полноразмерных копий

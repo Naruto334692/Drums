@@ -32,6 +32,8 @@ export interface ProjectTrack {
   automation: Record<string, unknown>;
   repeats: number;
   clean: boolean;
+  fadeInMs: number;
+  fadeOutMs: number;
   L?: Float32Array;
   R?: Float32Array | null;
 }
@@ -166,6 +168,8 @@ export function parseStudioProjectText(raw: string): ParsedStudioProject {
       automation: isRecord(source.automation) ? source.automation : {},
       repeats: finiteNumber(source.repeats, 1, 0, 100000, 'repeats'),
       clean: source.clean === true,
+      fadeInMs: finiteNumber(source.fadeInMs, 0, 0, 3000, 'fadeInMs'),
+      fadeOutMs: finiteNumber(source.fadeOutMs, 0, 0, 3000, 'fadeOutMs'),
     };
 
     if (kind === 'voice' || kind === 'file') {

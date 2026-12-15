@@ -1302,6 +1302,55 @@ export function trimPcm(
   };
 }
 
+/**
+ * Применяет плавные вход и затухание к рабочим PCM-копиям аудиоклипа.
+ * Исходные буферы вызывающей стороны не меняются: функция мутирует только переданные рабочие массивы.
+ * Каждая огибающая ограничена половиной клипа, чтобы fade-in и fade-out не перекрывались.
+ */
+export function applyClipFades(
+  L: Float32Array,
+  R: Float32Array | null,
+  fadeInMs = 0,
+  fadeOutMs = 0,
+  fs = RATE,
+): { fadeInSamples: number; fadeOutSamples: number } {
+  if (!(L instanceof Float32Array) || L.length === 0 ||
+      (R !== null && (!(R instanceof Float32Array) || R.length !== L.length))) {
+    throw new TypeError('Аудиоканалы пусты или имеют разную длину.');
+  }
+  if (!Number.isFinite(fs) || fs <= 0) {
+    throw new RangeError('Частота дискретизации должна быть положительной.');
+  }
+
+  const maxFadeSamples = Math.floor(L.length / 2);
+  const toSamples = (milliseconds: number): number => {
+    const safeMs = Number.isFinite(milliseconds) ? Math.max(0, Math.min(3000, milliseconds)) : 0;
+    return Math.min(maxFadeSamples, Math.round(safeMs * fs / 1000));
+  };
+  const fadeInSamples = toSamples(fadeInMs);
+  const fadeOutSamples = toSamples(fadeOutMs);
+  if (fadeInSamples === 0 && fadeOutSamples === 0) return { fadeInSamples, fadeOutSamples };
+
+  const last = L.length - 1;
+  for (let i = 0; i < L.length; i++) {
+    let gain = 1;
+    if (fadeInSamples > 0 && i < fadeInSamples) {
+      const inGain = fadeInSamples === 1 ? 0 : Math.sin((i / (fadeInSamples - 1)) * Math.PI / 2);
+      gain = Math.min(gain, inGain);
+    }
+    if (fadeOutSamples > 0 && i >= L.length - fadeOutSamples) {
+      const relative = i - (L.length - fadeOutSamples);
+      const outGain = fadeOutSamples === 1 ? 0 : Math.cos((relative / (fadeOutSamples - 1)) * Math.PI / 2);
+      gain = Math.min(gain, outGain);
+    }
+    if (gain !== 1) {
+      L[i] *= gain;
+      if (R) R[i] *= gain;
+    }
+  }
+  return { fadeInSamples, fadeOutSamples };
+}
+
 export function prepareImportedAudioChannel(
   source: Float32Array,
   sourceRate: number,

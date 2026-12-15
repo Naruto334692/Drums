@@ -23,6 +23,8 @@ const checks = [
   ['Piano Roll содержит квантование MIDI и настройку Swing', app.includes('quantizePianoRollNotes') && app.includes('Swing 50–66 процентов') && app.includes('params.swing')],
   ['Piano Roll содержит копирование и вставку MIDI-нот', app.includes('copyPianoRollNote') && app.includes('pastePianoRollNote')],
   ['Piano Roll содержит редактор огибающих громкости и высоты', app.includes('gainStart') && app.includes('pitchStart') && app.includes('piano-envelope-grid') && template.includes('.piano-envelope-grid')],
+  ['Аудиоклипы имеют неразрушающие fade-in и fade-out', app.includes('Плавный вход') && app.includes('Плавное затухание') && app.includes('E.applyClipFades') && html.includes('Плавный вход')],
+  ['Fade сохраняются в локальном проекте и резервной копии', app.includes('fadeInMs:t.fadeInMs||0') && app.includes('fadeOutMs:t.fadeOutMs||0') && app.includes('m.fadeInMs') && app.includes('m.fadeOutMs')],
   ['Аудиодвижок применяет огибающие gain и pitch по времени ноты', audio.includes('const gainCurve =') && audio.includes('pitchStart + (pitchEnd - pitchStart) * progress')],
   ['Стойка Step Sequencer встроена в HTML и имеет мобильную прокрутку', template.includes('.rack-steps') && html.includes('.rack-step-scroll')],
   ['Step Sequencer создаёт отдельные синхронные дорожки', app.includes('function commitRackPanel') && app.includes("kind: 'sound'") && app.includes('E.STEP_RACK_PRESETS')],

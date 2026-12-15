@@ -37,6 +37,17 @@ check('Предпросмотр считает аудиодорожки', summar
 check('Предпросмотр различает типы дорожек', summary.counts.voice === 1 && summary.counts.file === 0);
 
 check('Открывает корректный стерео-проект', parsed.meta.tracks.length === 1 && parsed.meta.bpm === 120);
+check('Старые проекты без настроек Fade восстанавливаются без изменений',
+  parsed.meta.tracks[0].fadeInMs === 0 && parsed.meta.tracks[0].fadeOutMs === 0);
+const fadedProject = parseStudioProjectText(documentWith({ '1': { L: pcm, R: pcm } }, [
+  { ...baseTrack, fadeInMs: 120, fadeOutMs: 240 },
+]));
+check('Экспортированный Fade сохраняется в резервной копии и восстанавливается',
+  fadedProject.meta.tracks[0].fadeInMs === 120 && fadedProject.meta.tracks[0].fadeOutMs === 240);
+check('Импорт отклоняет отрицательную длительность Fade',
+  rejects(documentWith({ '1': { L: pcm, R: pcm } }, [{ ...baseTrack, fadeInMs: -1 }])));
+check('Импорт отклоняет Fade выше безопасного лимита 3000 мс',
+  rejects(documentWith({ '1': { L: pcm, R: pcm } }, [{ ...baseTrack, fadeOutMs: 3001 }])));
 const negativeOffsetProject = parseStudioProjectText(documentWith({ '1': { L: pcm, R: pcm } }, [
   { ...baseTrack, offset: MIN_PROJECT_OFFSET_MS },
 ]));

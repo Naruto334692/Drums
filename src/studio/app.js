@@ -52,7 +52,7 @@
   }
   function historyKey(s) {
     return JSON.stringify({bpm:s.bpm,metro:s.metro,countIn:s.countIn,latency:s.latency,settings:s.settings,preset:s.preset,
-      tracks:s.tracks.map(function(t){return {id:t.id,kind:t.kind,name:t.name,gainDb:t.gainDb,pan:t.pan,mute:t.mute,solo:t.solo,offset:t.offset,sourceLength:t.L?t.L.length:(t.unit?t.unit.length:0),rightLength:t.R?t.R.length:0,params:t.params,fx:t.fx,automation:t.automation,repeats:t.repeats,clean:t.clean};})});
+      tracks:s.tracks.map(function(t){return {id:t.id,kind:t.kind,name:t.name,gainDb:t.gainDb,pan:t.pan,mute:t.mute,solo:t.solo,offset:t.offset,sourceLength:t.L?t.L.length:(t.unit?t.unit.length:0),rightLength:t.R?t.R.length:0,fadeInMs:t.fadeInMs||0,fadeOutMs:t.fadeOutMs||0,params:t.params,fx:t.fx,automation:t.automation,repeats:t.repeats,clean:t.clean};})});
   }
   function historyButtons() {
     ['undo1','undo2','undo3'].forEach(function(id,i){$(id).disabled=undoStack.length<i+1;});
@@ -390,6 +390,8 @@
       generated ? S.bpm : 0,
       generated ? (t.repeats || 1) : 0,
       t.clean ? 1 : 0,
+      generated ? 0 : (t.fadeInMs || 0),
+      generated ? 0 : (t.fadeOutMs || 0),
       hasTimedSourceAutomation ? t.offset : 0,
       JSON.stringify(t.fx || {}),
       JSON.stringify(sourceAutomation)
@@ -417,6 +419,7 @@
       L = t.clean ? E.cleanVoice(t.L) : Float32Array.from(t.L);
       R = t.R ? Float32Array.from(t.R) : null;
       play = t.L.length;
+      E.applyClipFades(L, R, t.fadeInMs || 0, t.fadeOutMs || 0, RATE);
     }
     // Транспозиция — самой первой, до любой обработки.
     // Для компактных циклических источников сохраняем число повторов после изменения длины PCM.
@@ -1398,6 +1401,17 @@
         } }));
         row.appendChild(h('span', { class: 'muted small', text: (trackDur(t)).toFixed(1) + ' с' + (t.R ? ', стерео' : ', моно') }));
         card.appendChild(row);
+        if (t.L) {
+          var fadeMaxMs = Math.max(10, Math.min(3000, Math.floor((t.L.length / RATE) * 500)));
+          card.appendChild(slider('Плавный вход', 0, fadeMaxMs, 10,
+            clamp(Number(t.fadeInMs) || 0, 0, fadeMaxMs),
+            function (v) { return v ? Math.round(v) + ' мс' : 'выкл'; },
+            function (v) { t.fadeInMs = v; changed(false); drawLane(t, cv); }));
+          card.appendChild(slider('Плавное затухание', 0, fadeMaxMs, 10,
+            clamp(Number(t.fadeOutMs) || 0, 0, fadeMaxMs),
+            function (v) { return v ? Math.round(v) + ' мс' : 'выкл'; },
+            function (v) { t.fadeOutMs = v; changed(false); drawLane(t, cv); }));
+        }
       }
       box.appendChild(card);
       drawLane(t, cv);
@@ -2349,7 +2363,7 @@
           id:t.id,kind:t.kind,name:t.name,gainDb:t.gainDb,pan:t.pan,mute:t.mute,solo:t.solo,
           offset:t.offset,params:t.params||null,
           fx:t.fx||{low:0,mid:0,high:0,comp:0,delayMix:0,delayTimeMs:260,delayFeedback:30,reverb:0},
-          automation:E.normalizeTrackAutomation(t.automation),repeats:t.repeats||0,clean:!!t.clean
+          automation:E.normalizeTrackAutomation(t.automation),repeats:t.repeats||0,clean:!!t.clean,fadeInMs:t.fadeInMs||0,fadeOutMs:t.fadeOutMs||0
         };
       })
     };
@@ -2441,7 +2455,7 @@
           var t = {
             id:m.id,kind:m.kind,name:m.name,gainDb:m.gainDb,pan:m.pan,mute:m.mute,solo:m.solo,
             offset:m.offset,params:m.params,fx:E.normalizeTrackFx(m.fx),automation:E.normalizeTrackAutomation(m.automation),
-            repeats:m.repeats,clean:m.clean
+            repeats:m.repeats,clean:m.clean,fadeInMs:Number.isFinite(m.fadeInMs)?clamp(m.fadeInMs,0,3000):0,fadeOutMs:Number.isFinite(m.fadeOutMs)?clamp(m.fadeOutMs,0,3000):0
           };
           if (genKind(t)) {
             await tick();
@@ -2611,7 +2625,7 @@
       id:t.id,kind:t.kind,name:t.name,gainDb:t.gainDb,pan:t.pan,mute:t.mute,solo:t.solo,
       offset:t.offset,params:t.params||null,
       fx:t.fx||{low:0,mid:0,high:0,comp:0,delayMix:0,delayTimeMs:260,delayFeedback:30,reverb:0},
-      automation:E.normalizeTrackAutomation(t.automation),repeats:t.repeats||0,clean:!!t.clean
+      automation:E.normalizeTrackAutomation(t.automation),repeats:t.repeats||0,clean:!!t.clean,fadeInMs:t.fadeInMs||0,fadeOutMs:t.fadeOutMs||0
     };
   }
   function storedProjectMeta(meta, tracks) {
@@ -2697,7 +2711,7 @@
         var t = {
           id:m.id,kind:m.kind,name:m.name,gainDb:m.gainDb,pan:m.pan,mute:m.mute,solo:m.solo,
           offset:m.offset,params:m.params,fx:E.normalizeTrackFx(m.fx),automation:E.normalizeTrackAutomation(m.automation),
-          repeats:m.repeats,clean:m.clean
+          repeats:m.repeats,clean:m.clean,fadeInMs:Number.isFinite(m.fadeInMs)?clamp(m.fadeInMs,0,3000):0,fadeOutMs:Number.isFinite(m.fadeOutMs)?clamp(m.fadeOutMs,0,3000):0
         };
         if (genKind(t)) {
           await tick();
