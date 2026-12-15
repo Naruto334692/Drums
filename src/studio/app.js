@@ -48,7 +48,7 @@
   function historySnapshot() {
     return { bpm:S.bpm, metro:S.metro, countIn:S.countIn, latency:S.latency,
       settings:Object.assign({},S.settings), preset:S.preset, nextId:S.nextId,
-      tracks:S.tracks.map(function(t){ var c=Object.assign({},t); if(t.params)c.params=Object.assign({},t.params); if(t.fx)c.fx=Object.assign({},t.fx); if(t.automation)c.automation={gain:E.normalizeAutomationPoints(t.automation.gain,-40,6),pan:E.normalizeAutomationPoints(t.automation.pan,-1,1),delay:E.normalizeAutomationPoints(t.automation.delay,0,100),reverb:E.normalizeAutomationPoints(t.automation.reverb,0,100),low:E.normalizeAutomationPoints(t.automation.low,-12,12),mid:E.normalizeAutomationPoints(t.automation.mid,-12,12),high:E.normalizeAutomationPoints(t.automation.high,-12,12),comp:E.normalizeAutomationPoints(t.automation.comp,0,100)}; return c; }) };
+      tracks:S.tracks.map(function(t){ var c=Object.assign({},t); if(t.params){c.params=Object.assign({},t.params);if(Array.isArray(t.params.notes))c.params.notes=t.params.notes.map(function(n){return Object.assign({},n);});} if(t.fx)c.fx=Object.assign({},t.fx); if(t.automation)c.automation={gain:E.normalizeAutomationPoints(t.automation.gain,-40,6),pan:E.normalizeAutomationPoints(t.automation.pan,-1,1),delay:E.normalizeAutomationPoints(t.automation.delay,0,100),reverb:E.normalizeAutomationPoints(t.automation.reverb,0,100),low:E.normalizeAutomationPoints(t.automation.low,-12,12),mid:E.normalizeAutomationPoints(t.automation.mid,-12,12),high:E.normalizeAutomationPoints(t.automation.high,-12,12),comp:E.normalizeAutomationPoints(t.automation.comp,0,100)}; return c; }) };
   }
   function historyKey(s) {
     return JSON.stringify({bpm:s.bpm,metro:s.metro,countIn:s.countIn,latency:s.latency,settings:s.settings,preset:s.preset,
@@ -73,7 +73,7 @@
     S.bpm=s.bpm;S.metro=s.metro;S.countIn=s.countIn;S.latency=s.latency;
     S.settings=Object.assign({},s.settings);S.preset=s.preset;S.nextId=s.nextId;
     trackAudioCache.clear();
-    S.tracks=s.tracks.map(function(t){var c=Object.assign({},t);if(t.params)c.params=Object.assign({},t.params);if(t.fx)c.fx=Object.assign({},t.fx);c.automation={gain:E.normalizeAutomationPoints(t.automation&&t.automation.gain,-40,6),pan:E.normalizeAutomationPoints(t.automation&&t.automation.pan,-1,1),delay:E.normalizeAutomationPoints(t.automation&&t.automation.delay,0,100),reverb:E.normalizeAutomationPoints(t.automation&&t.automation.reverb,0,100),low:E.normalizeAutomationPoints(t.automation&&t.automation.low,-12,12),mid:E.normalizeAutomationPoints(t.automation&&t.automation.mid,-12,12),high:E.normalizeAutomationPoints(t.automation&&t.automation.high,-12,12),comp:E.normalizeAutomationPoints(t.automation&&t.automation.comp,0,100)};if(c.L)pendingAudio[String(c.id)]=true;return c;});
+    S.tracks=s.tracks.map(function(t){var c=Object.assign({},t);if(t.params){c.params=Object.assign({},t.params);if(Array.isArray(t.params.notes))c.params.notes=t.params.notes.map(function(n){return Object.assign({},n);});}if(t.fx)c.fx=Object.assign({},t.fx);c.automation={gain:E.normalizeAutomationPoints(t.automation&&t.automation.gain,-40,6),pan:E.normalizeAutomationPoints(t.automation&&t.automation.pan,-1,1),delay:E.normalizeAutomationPoints(t.automation&&t.automation.delay,0,100),reverb:E.normalizeAutomationPoints(t.automation&&t.automation.reverb,0,100),low:E.normalizeAutomationPoints(t.automation&&t.automation.low,-12,12),mid:E.normalizeAutomationPoints(t.automation&&t.automation.mid,-12,12),high:E.normalizeAutomationPoints(t.automation&&t.automation.high,-12,12),comp:E.normalizeAutomationPoints(t.automation&&t.automation.comp,0,100)};if(c.L)pendingAudio[String(c.id)]=true;return c;});
     $('bpm').value=S.bpm;$('lat').value=S.latency;
     $('metro').setAttribute('aria-pressed',String(S.metro));$('countin').setAttribute('aria-pressed',String(S.countIn));
     renderMasterControls();historyLast=historySnapshot();changed(true);historyApplying=false;
@@ -226,6 +226,7 @@
     var p = t.params, u;
     if (t.kind === 'inst') u = E.renderInstrument(p.inst, p.n, S.bpm, p.timbre || 'piano');
     else if (t.kind === 'drums') u = E.renderGroove(p.groove, S.bpm);
+    else if (p && p.sound === 'pianoRoll') u = E.renderPianoRoll(p.notes, p.bars, S.bpm, p.timbre);
     else u = E.renderSound(p.sound, p.note, p.steps, S.bpm);
     if (!u) throw new Error('Нет такого упражнения');
     t.unit = u.pcm;
@@ -241,8 +242,12 @@
       return (inst ? inst.short : p.inst) + ' № ' + p.n;
     }
     if (kind === 'drums') return E.GROOVES[p.groove].name;
+    if (p.sound === 'pianoRoll') {
+      var timbre = E.TIMBRES.filter(function (x) { return x.id === p.timbre; })[0];
+      return 'Piano Roll · ' + (timbre ? timbre.name : 'Пианино');
+    }
     var s = E.SOUNDS.filter(function (x) { return x.id === p.sound; })[0];
-    return s.name + (s.tonal ? ' ' + noteLabel(p.note) : '');
+    return s ? s.name + (s.tonal ? ' ' + noteLabel(p.note) : '') : 'Звуковая дорожка';
   }
   function createRackChannels() {
     return E.STEP_RACK_CHANNELS.map(function (channel) {
@@ -1308,7 +1313,7 @@
         h('span', { class: 'name', text: t.name }),
         h('button', { class: 'sm', type: 'button', 'aria-pressed': String(t.mute), 'aria-label': 'Выключить звук дорожки ' + t.name, text: 'M', onclick: function () { t.mute = !t.mute; changed(true); } }),
         h('button', { class: 'sm', type: 'button', 'aria-pressed': String(t.solo), 'aria-label': 'Слушать только дорожку ' + t.name, text: 'S', onclick: function () { t.solo = !t.solo; changed(true); } }),
-        genKind(t) ? h('button', { class: 'sm', type: 'button', 'aria-label': 'Изменить дорожку ' + t.name, text: 'Изм.', onclick: function () { openPanel(t.kind, t.id); } }) : null,
+        genKind(t) ? h('button', { class: 'sm', type: 'button', 'aria-label': 'Изменить дорожку ' + t.name, text: 'Изм.', onclick: function () { openPanel(t.kind === 'sound' && t.params && t.params.sound === 'pianoRoll' ? 'piano' : t.kind, t.id); } }) : null,
         h('button', { class: 'sm danger', type: 'button', 'aria-label': 'Удалить дорожку ' + t.name, text: '✕', onclick: function () { removeTrack(t.id); } }));
       var card = h('div', { class: 'track' + (off ? ' off' : '') }, head, lane,
         slider('Громкость', -40, 6, 0.5, t.gainDb, function (v) { return (v > 0 ? '+' : '') + v.toFixed(1) + ' дБ'; }, function (v) { t.gainDb = v; changed(false); drawLane(t, cv); }),
@@ -1416,6 +1421,14 @@
     if (kind === 'inst') base.p = t ? Object.assign({}, t.params) : { inst: 'gt', n: 1, timbre: 'piano' };
     else if (kind === 'drums') base.p = t ? Object.assign({}, t.params) : { groove: 0 };
     else if (kind === 'rack') { base.channels = createRackChannels(); base.name = 'Новый бит'; }
+    else if (kind === 'piano') {
+      base.p = t ? Object.assign({}, t.params) : { sound: 'pianoRoll', notes: [], bars: 1, timbre: 'piano' };
+      base.p.sound = 'pianoRoll';
+      base.p.bars = clamp(Math.round(Number(base.p.bars) || 1), 1, 4);
+      base.p.timbre = base.p.timbre === 'organ' || base.p.timbre === 'pad' ? base.p.timbre : 'piano';
+      base.p.notes = E.normalizePianoRollNotes(base.p.notes, base.p.bars).map(function (n) { return Object.assign({}, n); });
+      base.viewMidi = 48; base.selected = null; base.defaultLength = 4; base.defaultVelocity = 96;
+    }
     else base.p = t ? Object.assign({}, t.params) : { sound: 'kick', note: 40, steps: E.SOUNDS[0].steps };
     base.repeats = t ? t.repeats : 0;
     S.panel = base;
@@ -1425,6 +1438,7 @@
   function panelUnit(p, kind) {
     if (kind === 'inst') return E.renderInstrument(p.inst, p.n, S.bpm, p.timbre || 'piano');
     if (kind === 'drums') return E.renderGroove(p.groove, S.bpm);
+    if (kind === 'piano') return E.renderPianoRoll(p.notes, p.bars, S.bpm, p.timbre);
     return E.renderSound(p.sound, p.note, p.steps, S.bpm);
   }
   function previewRack(channels) {
