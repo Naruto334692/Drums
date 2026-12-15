@@ -1303,6 +1303,45 @@ export function trimPcm(
 }
 
 /**
+ * Разделяет исходный PCM на две самостоятельные части по точному номеру отсчёта.
+ * Входные каналы остаются неизменными; обе стороны стерео всегда используют общий срез.
+ */
+export function splitPcmAt(
+  L: Float32Array,
+  R: Float32Array | null,
+  splitSample: number,
+  fs = RATE,
+): {
+  left: { L: Float32Array; R: Float32Array | null };
+  right: { L: Float32Array; R: Float32Array | null };
+  splitSample: number;
+} {
+  if (!(L instanceof Float32Array) || L.length === 0 ||
+      (R !== null && (!(R instanceof Float32Array) || R.length !== L.length))) {
+    throw new TypeError('Аудиоканалы пусты или имеют разную длину.');
+  }
+  if (!Number.isFinite(fs) || fs <= 0 ||
+      !Number.isSafeInteger(splitSample) || splitSample <= 0 || splitSample >= L.length) {
+    throw new RangeError('Точка разрезания находится за пределами аудиозаписи.');
+  }
+  const minimumSamples = Math.max(1, Math.round(fs * 0.02));
+  if (splitSample < minimumSamples || L.length - splitSample < minimumSamples) {
+    throw new RangeError('Каждая часть должна быть не короче 20 миллисекунд.');
+  }
+  return {
+    left: {
+      L: L.slice(0, splitSample),
+      R: R ? R.slice(0, splitSample) : null,
+    },
+    right: {
+      L: L.slice(splitSample),
+      R: R ? R.slice(splitSample) : null,
+    },
+    splitSample,
+  };
+}
+
+/**
  * Применяет плавные вход и затухание к рабочим PCM-копиям аудиоклипа.
  * Исходные буферы вызывающей стороны не меняются: функция мутирует только переданные рабочие массивы.
  * Каждая огибающая ограничена половиной клипа, чтобы fade-in и fade-out не перекрывались.

@@ -5,6 +5,7 @@
   var E = window.StudioEngine;
   var RATE = E.RATE;
   var MAXSEC = 180;
+  var MAX_TRACKS = 64;
   var PEAK_PER = Math.round(RATE / 40);
   var $ = function (id) { return document.getElementById(id); };
   var tick = function () { return new Promise(function (r) { setTimeout(r, 0); }); };
@@ -1318,6 +1319,7 @@
         h('button', { class: 'sm', type: 'button', 'aria-pressed': String(t.mute), 'aria-label': 'Выключить звук дорожки ' + t.name, text: 'M', onclick: function () { t.mute = !t.mute; changed(true); } }),
         h('button', { class: 'sm', type: 'button', 'aria-pressed': String(t.solo), 'aria-label': 'Слушать только дорожку ' + t.name, text: 'S', onclick: function () { t.solo = !t.solo; changed(true); } }),
         genKind(t) ? h('button', { class: 'sm', type: 'button', 'aria-label': 'Изменить дорожку ' + t.name, text: 'Изм.', onclick: function () { openPanel(t.kind === 'sound' && t.params && t.params.sound === 'pianoRoll' ? 'piano' : t.kind, t.id); } }) : null,
+        (t.L && (t.kind === 'file' || t.kind === 'voice')) ? h('button', { class: 'sm', type: 'button', 'aria-label': 'Разрезать аудиодорожку ' + t.name + ' в позиции курсора', text: 'Разрезать', onclick: function () { splitTrack(t); } }) : null,
         h('button', { class: 'sm danger', type: 'button', 'aria-label': 'Удалить дорожку ' + t.name, text: '✕', onclick: function () { removeTrack(t.id); } }));
       var card = h('div', { class: 'track' + (off ? ' off' : '') }, head, lane,
         slider('Громкость', -40, 6, 0.5, t.gainDb, function (v) { return (v > 0 ? '+' : '') + v.toFixed(1) + ' дБ'; }, function (v) { t.gainDb = v; changed(false); drawLane(t, cv); }),
@@ -1419,6 +1421,78 @@
     });
     updateClock();
   }
+  function splitTrack(t) {
+    if (S.rec || S.busy) {
+      status('Останови запись и текущую обработку перед разрезанием.', true);
+      return;
+    }
+    if (!t || !t.L || (t.kind !== 'file' && t.kind !== 'voice')) {
+      status('Разрезать можно только аудиофайл или запись голоса.', true);
+      return;
+    }
+    if (S.tracks.length >= MAX_TRACKS) {
+      status('Достигнут лимит: 64 дорожки. Удали ненужную дорожку перед разрезанием.', true);
+      return;
+    }
+
+    // Зафиксировать точный курсор воспроизведения перед изменением дорожки.
+    if (S.playing) pausePlay();
+    var position = S.pos;
+    var clipStart = t.offset / 1000;
+    var clipEnd = clipStart + t.L.length / RATE;
+    var splitSample = Math.round((position - clipStart) * RATE);
+    var minimumSamples = Math.round(RATE * 0.02);
+    if (!Number.isFinite(position) || position <= clipStart ||
+        position >= clipEnd || splitSample < minimumSamples ||
+        t.L.length - splitSample < minimumSamples) {
+      status('Поставь курсор внутри аудиоклипа так, чтобы с обеих сторон осталось не менее 20 мс.', true);
+      return;
+    }
+
+    try {
+      var split = E.splitPcmAt(t.L, t.R || null, splitSample, RATE);
+      var originalName = String(t.name || 'Аудио').slice(0, 100);
+      var originalFadeIn = t.fadeInMs || 0;
+      var originalFadeOut = t.fadeOutMs || 0;
+      var rightOffset = clipStart * 1000 + splitSample / RATE * 1000;
+
+      // Сбрасываем только DSP-кэш изменившегося исходника. Сэмплы не нормализуются и не перекодируются.
+      trackAudioCache.delete(t);
+      t.L = split.left.L;
+      t.R = split.left.R;
+      t.name = (originalName + ' · 1').slice(0, 120);
+      t.fadeInMs = originalFadeIn;
+      t.fadeOutMs = 0;
+      computePeaks(t);
+
+      var rightTrack = addTrack({
+        kind: t.kind,
+        name: (originalName + ' · 2').slice(0, 120),
+        L: split.right.L,
+        R: split.right.R,
+        offset: rightOffset,
+        gainDb: t.gainDb,
+        pan: t.pan,
+        mute: t.mute,
+        solo: t.solo,
+        fx: E.copyTrackFx(t.fx),
+        automation: E.normalizeTrackAutomation(t.automation),
+        clean: !!t.clean,
+        fadeInMs: 0,
+        fadeOutMs: originalFadeOut
+      });
+      computePeaks(rightTrack);
+
+      // Пишем PCM обеих частей в IndexedDB и фиксируем операцию в истории undo/redo.
+      changed(true, t.id);
+      saveSoon(rightTrack.id);
+      status('Дорожка разрезана на две части в позиции ' + position.toFixed(3) +
+        ' с. Исходные PCM-отсчёты сохранены; действие можно отменить.');
+    } catch (error) {
+      status(error && error.message ? error.message : 'Не удалось разрезать аудиодорожку.', true);
+    }
+  }
+
   function removeTrack(id) {
     var removed = S.tracks.filter(function (t) { return t.id === id; })[0];
     if (removed) trackAudioCache.delete(removed);

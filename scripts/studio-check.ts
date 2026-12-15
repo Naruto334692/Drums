@@ -2,7 +2,7 @@
 // Сборка и запуск: npx esbuild scripts/studio-check.ts --bundle --platform=node --format=cjs --outfile=/tmp/studio-check.js && node /tmp/studio-check.js
 import {
   RATE, loudness, truePeak, samplePeak, toDb, fromDb, meterPercent, limit, compress, master, MASTER_PRESETS, normalizeMasterSettings, DEFAULT_MASTER_SETTINGS, mixdown, guardPeaks, mixAutomationEffect, noiseGateStereo, applyTrackEq, applyTrackEqAutomation, applyTrackCompressor, applyTrackCompressorAutomation, applyTrackDelay, applyTrackReverb, normalizeTrackFx, copyTrackFx, DEFAULT_TRACK_FX, normalizeAutomationPoints, normalizeTrackAutomation, evaluateAutomation, pitchShiftLength, scalePlaybackLength, applyPitchShift, applyClipFades,
-  fitTo, collectPcmChunks, resamplePcmChunks, prepareImportedAudioChannel, trimPcm, cleanVoice, encodeWav16, encodeWav16Chunks, peaksOf, measure,
+  fitTo, collectPcmChunks, resamplePcmChunks, prepareImportedAudioChannel, trimPcm, splitPcmAt, cleanVoice, encodeWav16, encodeWav16Chunks, peaksOf, measure,
 } from '../src/studio/dsp';
 import { GROOVES, SOUNDS, renderGroove, renderInstrument, renderSound, pieceInfo, INSTRUMENTS, STEP_RACK_CHANNELS, STEP_RACK_PRESETS, normalizeStepPattern, renderPianoRoll, normalizePianoRollNotes, movePianoRollNote, resizePianoRollNote, quantizePianoRollNotes, copyPianoRollNote, pastePianoRollNote } from '../src/studio/gen';
 
@@ -198,6 +198,41 @@ async function main() {
     let channelMismatchRejected = false;
     try { trimPcm(sourceL, new Float32Array(10), 0, 0.1, RATE); } catch { channelMismatchRejected = true; }
     ok('Триммер: не допускает рассинхронизацию стереоканалов', channelMismatchRejected);
+  }
+
+  // Split audio clips: sample-accurate, non-destructive and stereo-linked.
+  {
+    const sourceL = Float32Array.from({ length: 100 }, (_, i) => i / 100);
+    const sourceR = Float32Array.from({ length: 100 }, (_, i) => -i / 100);
+    const originalL = Float32Array.from(sourceL);
+    const originalR = Float32Array.from(sourceR);
+    const split = splitPcmAt(sourceL, sourceR, 40, 1000);
+    ok('Разрезание: точно делит левый и правый каналы в одном отсчёте',
+      split.left.L.length === 40 && split.right.L.length === 60 &&
+      split.left.R?.length === 40 && split.right.R?.length === 60 &&
+      split.left.L[39] === sourceL[39] && split.right.L[0] === sourceL[40] &&
+      split.left.R?.[39] === sourceR[39] && split.right.R?.[0] === sourceR[40]);
+    ok('Разрезание: исходные PCM-массивы не изменяются',
+      sourceL.every((value, index) => value === originalL[index]) &&
+      sourceR.every((value, index) => value === originalR[index]));
+    const reconstructedL = [...split.left.L, ...split.right.L];
+    const reconstructedR = [...(split.left.R || []), ...(split.right.R || [])];
+    ok('Разрезание: склейка частей восстанавливает каждый исходный отсчёт',
+      reconstructedL.every((value, index) => value === sourceL[index]) &&
+      reconstructedR.every((value, index) => value === sourceR[index]));
+    const mono = splitPcmAt(sourceL, null, 50, 1000);
+    ok('Разрезание: корректно сохраняет монофонический формат',
+      mono.left.R === null && mono.right.R === null &&
+      mono.left.L.length === 50 && mono.right.L.length === 50);
+    let invalidRejected = false;
+    try { splitPcmAt(sourceL, new Float32Array(99), 40, 1000); } catch { invalidRejected = true; }
+    ok('Разрезание: отклоняет несовпадающие длины стереоканалов', invalidRejected);
+    let shortRejected = false;
+    try { splitPcmAt(sourceL, null, 10, 1000); } catch { shortRejected = true; }
+    ok('Разрезание: не создаёт фрагменты короче 20 мс', shortRejected);
+    let boundaryRejected = false;
+    try { splitPcmAt(sourceL, null, 100, 1000); } catch { boundaryRejected = true; }
+    ok('Разрезание: отклоняет точки за пределами клипа', boundaryRejected);
   }
 
   // Clip fades: sample-accurate, stereo-linked and bounded to avoid overlap.
