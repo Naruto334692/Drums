@@ -35,6 +35,9 @@ label { display:flex; flex-direction:column; gap:5px; font-size:13px; }
 input[type=range] { width:100%; accent-color:var(--yellow); min-height:30px; }
 input[type=number] { width:100%; min-width:0; min-height:42px; padding:8px 10px; color:var(--fg); background:var(--bg); border:1px solid var(--line); font:700 15px ui-monospace,Menlo,Consolas,monospace; }
 .value { color:var(--yellow); font:700 16px ui-monospace,Menlo,Consolas,monospace; font-variant-numeric:tabular-nums; }
+.fade-grid { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+.fade-control { min-width:0; color:var(--fg); }
+.fade-control output { align-self:flex-start; }
 .bar { height:7px; background:var(--band); border:1px solid var(--line); overflow:hidden; }
 .bar i { display:block; width:0; height:100%; background:var(--yellow); }
 .note { color:var(--muted); font-size:12px; }
@@ -81,7 +84,11 @@ input[type=number] { width:100%; min-width:0; min-height:42px; padding:8px 10px;
     <button id="stop" class="subtle" type="button" disabled>Стоп</button>
   </div>
   <div class="row" style="justify-content:space-between"><span class="small muted">Длина выделения</span><span class="value" id="selectionLength">0:00.00</span></div>
-  <p class="note">На краях применяется плавное затухание 5 мс, чтобы уменьшить щелчки при обрезке. Исходная запись остаётся неизменной.</p>
+  <div class="fade-grid">
+    <label class="fade-control">Плавный вход <output class="value" id="fadeInValue">5 мс</output><input id="fadeInRange" type="range" min="0" max="3000" step="5" value="5" aria-label="Длительность плавного входа"></label>
+    <label class="fade-control">Плавное затухание <output class="value" id="fadeOutValue">5 мс</output><input id="fadeOutRange" type="range" min="0" max="3000" step="5" value="5" aria-label="Длительность плавного затухания"></label>
+  </div>
+  <p class="note">Плавный вход и выход можно настроить отдельно. При предпрослушивании звучит тот же переход, который будет записан в WAV. Исходная запись остаётся неизменной.</p>
   <button id="export" class="primary" type="button" disabled>Обрезать и сохранить WAV</button>
 </section>
 <p class="note">Обработка выполняется локально на устройстве. Результат — новый WAV PCM 16-bit без изменения частоты дискретизации исходного звука.</p>

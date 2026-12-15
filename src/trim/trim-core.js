@@ -64,7 +64,33 @@
     if (!fadeFrames) return 1;
     return Math.min(1, (frame + 1) / fadeFrames, (frameCount - frame) / fadeFrames);
   }
-  function buildWavChunk(buffer, startFrame, frameCount, channels, fadeFrames, header, offset, length) {
+  function calculateEdgeFadeGain(frame, frameCount, fadeInFrames, fadeOutFrames) {
+    var gain = 1;
+    if (fadeInFrames > 0 && frame < fadeInFrames) {
+      var inGain = fadeInFrames === 1 ? 0 : Math.sin((frame / (fadeInFrames - 1)) * Math.PI / 2);
+      gain = Math.min(gain, inGain);
+    }
+    if (fadeOutFrames > 0 && frame >= frameCount - fadeOutFrames) {
+      var relative = frame - (frameCount - fadeOutFrames);
+      var outGain = fadeOutFrames === 1 || relative === fadeOutFrames - 1
+        ? 0
+        : Math.cos((relative / (fadeOutFrames - 1)) * Math.PI / 2);
+      gain = Math.min(gain, outGain);
+    }
+    return gain;
+  }
+  function edgeFadeGain(frame, frameCount, fadeInFrames, fadeOutFrames) {
+    if (!Number.isSafeInteger(frameCount) || frameCount <= 0 ||
+        !Number.isSafeInteger(frame) || frame < 0 || frame >= frameCount ||
+        !Number.isSafeInteger(fadeInFrames) || fadeInFrames < 0 ||
+        !Number.isSafeInteger(fadeOutFrames) || fadeOutFrames < 0) {
+      throw new RangeError('Недопустимые параметры огибающей аудио.');
+    }
+    var cap = Math.floor(frameCount / 2);
+    return calculateEdgeFadeGain(frame, frameCount,
+      Math.min(fadeInFrames, cap), Math.min(fadeOutFrames, cap));
+  }
+  function buildWavChunk(buffer, startFrame, frameCount, channels, fadeInFrames, fadeOutFrames, header, offset, length) {
     var totalBytes = wavByteLength(frameCount, channels);
     if (!buffer || typeof buffer.getChannelData !== 'function' ||
         !(header instanceof Uint8Array) || header.length !== 44 ||
@@ -72,7 +98,8 @@
         !Number.isSafeInteger(offset) || offset < 0 ||
         !Number.isSafeInteger(length) || length <= 0 ||
         offset % 2 !== 0 || length % 2 !== 0 || offset + length > totalBytes ||
-        !Number.isSafeInteger(fadeFrames) || fadeFrames < 0) {
+        !Number.isSafeInteger(fadeInFrames) || fadeInFrames < 0 ||
+        !Number.isSafeInteger(fadeOutFrames) || fadeOutFrames < 0) {
       throw new RangeError('Недопустимые параметры блока WAV.');
     }
     var out = new Uint8Array(length);
@@ -91,11 +118,13 @@
       }
       channelData.push(channel);
     }
-    var safeFade = Math.min(fadeFrames, Math.floor(frameCount / 2));
+    var maxFade = Math.floor(frameCount / 2);
+    var safeFadeIn = Math.min(fadeInFrames, maxFade);
+    var safeFadeOut = Math.min(fadeOutFrames, maxFade);
     for (var sampleIndex = dataStart; sampleIndex < dataEnd; sampleIndex++) {
       var frame = Math.floor(sampleIndex / channels);
       var channelIndex = sampleIndex % channels;
-      var gain = fadeGain(frame, frameCount, safeFade);
+      var gain = calculateEdgeFadeGain(frame, frameCount, safeFadeIn, safeFadeOut);
       var pcm = toPcm16(channelData[channelIndex][startFrame + frame] * gain);
       var local = 44 + sampleIndex * 2 - offset;
       view.setInt16(local, pcm, true);
@@ -117,6 +146,7 @@
     createWavHeader: createWavHeader,
     toPcm16: toPcm16,
     fadeGain: fadeGain,
+    edgeFadeGain: edgeFadeGain,
     buildWavChunk: buildWavChunk,
     formatTime: formatTime
   };

@@ -9,7 +9,8 @@
   var MIN_TRIM_SECONDS = 0.02;
   var S = {
     ctx: null, buffer: null, name: '', duration: 0,
-    start: 0, end: 0, source: null, playing: false, raf: 0,
+    start: 0, end: 0, fadeInMs: 5, fadeOutMs: 5,
+    source: null, gainNode: null, playing: false, raf: 0,
     playStartedAt: 0, nativeImport: null, nativeExportBusy: false,
     exportSequence: 0, ackWaiters: Object.create(null)
   };
@@ -40,6 +41,10 @@
       S.source = null;
       try { source.onended = null; source.stop(); } catch (e) {}
       try { source.disconnect(); } catch (e2) {}
+    }
+    if (S.gainNode) {
+      try { S.gainNode.disconnect(); } catch (e3) {}
+      S.gainNode = null;
     }
     S.playing = false;
     if (S.raf) cancelAnimationFrame(S.raf);
@@ -86,6 +91,18 @@
       ctx.moveTo(playX, 0); ctx.lineTo(playX, h); ctx.stroke();
     }
   }
+  function updateFadeControls() {
+    if (!S.buffer) return;
+    var maxMs = Math.floor(Math.min(3000, Math.max(0, (S.end - S.start) * 500)) / 5) * 5;
+    S.fadeInMs = Math.max(0, Math.min(maxMs, Math.round(S.fadeInMs / 5) * 5));
+    S.fadeOutMs = Math.max(0, Math.min(maxMs, Math.round(S.fadeOutMs / 5) * 5));
+    $('fadeInRange').max = String(maxMs);
+    $('fadeOutRange').max = String(maxMs);
+    $('fadeInRange').value = String(S.fadeInMs);
+    $('fadeOutRange').value = String(S.fadeOutMs);
+    $('fadeInValue').textContent = S.fadeInMs ? S.fadeInMs + ' мс' : 'выкл';
+    $('fadeOutValue').textContent = S.fadeOutMs ? S.fadeOutMs + ' мс' : 'выкл';
+  }
   function updateSelection() {
     if (!S.buffer) return;
     S.start = Math.max(0, Math.min(S.duration - MIN_TRIM_SECONDS, S.start));
@@ -101,6 +118,7 @@
     $('startLabel').textContent = Core.formatTime(S.start);
     $('endLabel').textContent = Core.formatTime(S.end);
     $('selectionLength').textContent = Core.formatTime(S.end - S.start);
+    updateFadeControls();
     drawWaveform();
   }
   function loadDecodedBuffer(arrayBuffer, name) {
@@ -122,6 +140,8 @@
       S.duration = buffer.duration;
       S.start = 0;
       S.end = buffer.duration;
+      S.fadeInMs = 5;
+      S.fadeOutMs = 5;
       $('filename').textContent = S.name;
       $('durationLabel').textContent = Core.formatTime(S.duration);
       $('editor').hidden = false;
@@ -214,6 +234,17 @@
     if (position >= S.end) { pause(); status('Прослушивание закончено.'); return; }
     S.raf = requestAnimationFrame(animate);
   }
+  function scheduleFadeCurve(param, startAt, duration, fadeIn) {
+    if (!(duration > 0)) return;
+    var curve = new Float32Array(33);
+    for (var i = 0; i < curve.length; i++) {
+      var progress = i / (curve.length - 1);
+      curve[i] = fadeIn
+        ? Math.sin(progress * Math.PI / 2)
+        : Math.cos(progress * Math.PI / 2);
+    }
+    param.setValueCurveAtTime(curve, startAt, duration);
+  }
   async function playSelection() {
     if (!S.buffer) return;
     if (S.playing) { pause(); return; }
@@ -222,11 +253,20 @@
       var ctx = ensureContext();
       if (ctx.state === 'suspended') await ctx.resume();
       var source = ctx.createBufferSource();
+      var gainNode = ctx.createGain();
+      var fadeInSeconds = Math.min(selection.duration / 2, Math.max(0, S.fadeInMs / 1000));
+      var fadeOutSeconds = Math.min(selection.duration / 2, Math.max(0, S.fadeOutMs / 1000));
+      var startAt = ctx.currentTime;
       source.buffer = S.buffer;
-      source.connect(ctx.destination);
+      source.connect(gainNode);
+      gainNode.connect(ctx.destination);
+      gainNode.gain.setValueAtTime(fadeInSeconds > 0 ? 0 : 1, startAt);
+      scheduleFadeCurve(gainNode.gain, startAt, fadeInSeconds, true);
+      scheduleFadeCurve(gainNode.gain, startAt + selection.duration - fadeOutSeconds, fadeOutSeconds, false);
       source.onended = function () { if (S.source === source) pause(); };
       S.source = source;
-      S.playStartedAt = ctx.currentTime;
+      S.gainNode = gainNode;
+      S.playStartedAt = startAt;
       S.playing = true;
       $('play').textContent = 'Пауза';
       source.start(0, selection.start, selection.duration);
@@ -311,8 +351,11 @@
       for (var index = 0; index < totalChunks; index++) {
         var offset = index * CHUNK_BYTES;
         var length = Math.min(CHUNK_BYTES, totalBytes - offset);
+        var maxFadeFrames = Math.floor(frameCount / 2);
+        var fadeInFrames = Math.min(maxFadeFrames, Math.round(S.fadeInMs * sr / 1000));
+        var fadeOutFrames = Math.min(maxFadeFrames, Math.round(S.fadeOutMs * sr / 1000));
         var chunk = Core.buildWavChunk(S.buffer, startFrame, frameCount, channels,
-          Math.min(Math.floor(sr * 0.005), Math.floor(frameCount / 2)), header, offset, length);
+          fadeInFrames, fadeOutFrames, header, offset, length);
         if (native) {
           post({ t: 'exp-chunk', id: transferId, i: index, b: toBase64(chunk) });
           await waitAck(index);
@@ -357,6 +400,16 @@
   $('endRange').addEventListener('input', function (event) { updateFrom('end', event.target.value); });
   $('startNumber').addEventListener('change', function (event) { updateFrom('start', event.target.value); });
   $('endNumber').addEventListener('change', function (event) { updateFrom('end', event.target.value); });
+  $('fadeInRange').addEventListener('input', function (event) {
+    S.fadeInMs = Number(event.target.value) || 0;
+    updateFadeControls();
+    drawWaveform();
+  });
+  $('fadeOutRange').addEventListener('input', function (event) {
+    S.fadeOutMs = Number(event.target.value) || 0;
+    updateFadeControls();
+    drawWaveform();
+  });
   $('play').addEventListener('click', playSelection);
   $('stop').addEventListener('click', function () { pause(); status('Прослушивание остановлено.'); });
   $('export').addEventListener('click', exportSelection);
