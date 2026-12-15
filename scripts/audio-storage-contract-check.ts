@@ -31,11 +31,20 @@ check('Both lesson players share the independently tested audio-output configura
   audioOutput.includes('player.volume = clampLessonVolume(volume);') &&
   audioOutput.includes('export function shouldTreatPlaybackStopAsInterruption') &&
   player.includes('configureAudibleOutput(player, 1);') &&
-  piecePlayer.includes('configureAudibleOutput(player, cur.volume);') &&
+  piecePlayer.includes('configureAudibleOutput(created, cur.volume);') &&
   piecePlayer.includes('configureAudibleOutput(player, volume);'));
+check('Android instrument lessons retain stereo first and retry a failed stereo WAV as mono', 
+  piecePlayer.includes("Platform.OS === 'android'") &&
+  piecePlayer.includes('downmixPcmWavToMono(rendered.wav)') &&
+  piecePlayer.includes('releasePlayerForRetry();') &&
+  piecePlayer.includes('загрузка стерео WAV в аудиоплеер') &&
+  piecePlayer.includes('загрузка резервного моно WAV'));
 check('Both lesson players configure regular native playback status updates',
   player.includes('createAudioPlayer({ uri: stored.uri }, { updateInterval: 200 })') &&
-  piecePlayer.includes('createAudioPlayer({ uri: stored.uri }, { updateInterval: 200 })'));
+  piecePlayer.includes('createAudioPlayer({ uri: source.uri }, { updateInterval: 200 })') &&
+  piecePlayer.includes("const statusSubscription = player.addListener('playbackStatusUpdate'") &&
+  piecePlayer.indexOf("const statusSubscription = player.addListener('playbackStatusUpdate'") >
+    piecePlayer.indexOf('await waitForAudioPlayerReady(player, 10000, readinessController.signal)'));
 check('Both lesson players wait until the playback timeline advances',
   player.includes('await waitForPlaybackProgress(') && piecePlayer.includes('await waitForPlaybackProgress(') &&
   player.includes('() => player.currentTime') && piecePlayer.includes('() => player.currentTime'));
