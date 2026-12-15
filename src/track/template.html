@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Трек с метрономом</title>
+<style>
+:root {
+  --bg: #070706; --surface: #100f09; --fg: #f3f0dc; --muted: #a8a37f; --line: #3d3a12; --band: #1a1808;
+  --ink: #fcee0a; --onink: #0a0a00; --drum: #19e3ff; --wave: #8a8230; --beat: #fcee0a; --err: #ff4d6d; --ok: #7dff6b;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0; background: var(--bg); color: var(--fg);
+  font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  background-image: repeating-linear-gradient(0deg, rgba(252,238,10,.03) 0 1px, transparent 1px 4px);
+  padding-block: 16px calc(24px + env(safe-area-inset-bottom, 0px));
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+main { max-width: 720px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
+h1 { font-size: 30px; line-height: 1.1; margin: 0; text-wrap: balance; text-transform: uppercase; letter-spacing: .04em; color: var(--ink); }
+h2 { font: 700 14px ui-monospace, Menlo, Consolas, monospace; letter-spacing: .14em; text-transform: uppercase; margin: 0; color: var(--ink); }
+p { margin: 0; }
+.eyebrow { font: 600 12px ui-monospace, Menlo, Consolas, monospace; letter-spacing: .14em; text-transform: uppercase; color: var(--ink); }
+.muted { color: var(--muted); }
+.small { font-size: 14px; }
+.card { background: var(--surface); border: 1px solid var(--line); border-left: 3px solid var(--ink); padding: 14px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.row > * { min-width: 0; }
+.grow { flex: 1 1 0; }
+button {
+  font: 700 14px ui-monospace, Menlo, Consolas, monospace; letter-spacing: .06em; text-transform: uppercase; color: var(--fg); background: transparent; border: 1px solid var(--line);
+  border-radius: 0; min-height: 44px; padding: 0 14px; cursor: pointer; touch-action: manipulation;
+}
+button:active { opacity: .7; }
+button:disabled { opacity: .45; cursor: default; }
+button.primary { background: var(--ink); color: var(--onink); border-color: var(--ink); clip-path: polygon(0 0, 100% 0, 100% calc(100% - 9px), calc(100% - 9px) 100%, 0 100%); }
+button.sm { min-height: 38px; padding: 0 12px; font-size: 14px; }
+button[aria-pressed="true"] { background: var(--ink); color: var(--onink); border-color: var(--ink); }
+button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.bar { height: 8px; border-radius: 0; background: var(--band); overflow: hidden; }
+.bar > i { display: block; height: 100%; width: 0; background: var(--ink); transition: width .15s linear; }
+#status { font-size: 15px; }
+#status.err { color: var(--err); font-weight: 600; }
+canvas { width: 100%; display: block; border-radius: 0; border: 1px solid var(--line); background: var(--band); touch-action: none; }
+#detail { height: 120px; }
+#overview { height: 48px; cursor: pointer; }
+.time { font: 700 15px ui-monospace, Menlo, Consolas, monospace; font-variant-numeric: tabular-nums; color: var(--ink); }
+.big { font: 700 34px/1 ui-monospace, Menlo, Consolas, monospace; font-variant-numeric: tabular-nums; }
+.legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 13px; color: var(--muted); }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 0; margin-right: 6px; vertical-align: -1px; }
+.switch { position: relative; width: 56px; height: 32px; min-height: 32px; padding: 0; border-radius: 0; flex: none; }
+.switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 24px; height: 24px; border-radius: 0; background: var(--muted); transition: transform .15s; }
+.switch[aria-checked="true"] { background: var(--ink); border-color: var(--ink); }
+.switch[aria-checked="true"]::after { transform: translateX(24px); background: var(--onink); }
+input[type="range"] { width: 100%; accent-color: var(--ink); height: 32px; }
+select { font: 600 15px ui-monospace, Menlo, Consolas, monospace; min-height: 38px; border-radius: 0; border: 1px solid var(--line); background: var(--bg); color: var(--fg); padding: 0 8px; }
+#dots { display: flex; gap: 6px; }
+#dots i { width: 14px; height: 14px; border-radius: 0; background: var(--line); transition: background .05s; }
+#dots i.on { background: var(--beat); }
+#dots i.on.first { background: var(--drum); }
+.note { font-size: 13px; color: var(--muted); }
+[hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <header style="display:flex;flex-direction:column;gap:6px">
+    <p class="eyebrow">Практика</p>
+    <h1>Трек с метрономом</h1>
+    <p class="muted small">Загрузи свою песню. Приложение найдёт темп, поставит метроном точно в долю и поможет выделить барабаны или убрать их, чтобы сыграть самому. Файл остаётся на устройстве и никуда не отправляется.</p>
+  </header>
+
+  <section class="card" aria-label="Загрузка трека">
+    <button id="pick" class="primary" type="button">Выбрать аудиофайл</button>
+    <input id="file" type="file" accept="audio/*,.mp3,.wav,.m4a,.aac,.ogg,.oga,.opus,.flac" hidden>
+    <p class="muted small">MP3, WAV, M4A, OGG, FLAC: что умеет открывать ваше устройство.</p>
+    <div id="status" role="status" aria-live="polite"></div>
+    <div class="bar" id="progress" hidden><i></i></div>
+  </section>
+
+  <div id="tool" hidden style="display:flex;flex-direction:column;gap:14px">
+    <section class="card" aria-label="Плеер">
+      <div class="row" style="justify-content:space-between;flex-wrap:nowrap">
+        <h2 id="trackname" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></h2>
+        <span class="time" id="tcur">0:00 / 0:00</span>
+      </div>
+      <canvas id="detail" aria-label="Звук вокруг текущего места: серым весь звук, цветом барабаны, вертикальные линии показывают доли метронома"></canvas>
+      <div class="legend">
+        <span><i style="background:var(--wave)"></i>весь звук</span>
+        <span><i style="background:var(--drum)"></i>барабаны</span>
+        <span><i style="background:var(--beat)"></i>доли метронома</span>
+      </div>
+      <canvas id="overview" aria-label="Весь трек. Нажми, чтобы перейти в это место"></canvas>
+      <div class="row">
+        <button id="bback" class="sm" type="button" aria-label="Назад на 10 секунд">−10 с</button>
+        <button id="bplay" class="primary grow" type="button">Играть</button>
+        <button id="bfwd" class="sm" type="button" aria-label="Вперёд на 10 секунд">+10 с</button>
+      </div>
+      <div class="row">
+        <button id="loopA" class="sm" type="button">Начало А</button>
+        <button id="loopB" class="sm" type="button">Конец Б</button>
+        <button id="loopT" class="sm" type="button" aria-pressed="false" disabled>Повтор</button>
+        <button id="loopR" class="sm" type="button" disabled>Сброс</button>
+        <span class="muted small" id="loopInfo"></span>
+      </div>
+    </section>
+
+    <section class="card" aria-label="Метроном">
+      <div class="row" style="justify-content:space-between;flex-wrap:nowrap">
+        <h2>Метроном</h2>
+        <div id="dots" aria-hidden="true"></div>
+        <button id="mtoggle" class="switch" type="button" role="switch" aria-checked="true" aria-label="Метроном"></button>
+      </div>
+      <div><div class="big" id="bpmval">100.0</div><div class="muted small">ударов в минуту</div></div>
+      <div class="row">
+        <button id="bpmM1" class="sm" type="button">−1</button>
+        <button id="bpmM01" class="sm" type="button">−0,1</button>
+        <button id="bpmP01" class="sm" type="button">+0,1</button>
+        <button id="bpmP1" class="sm" type="button">+1</button>
+      </div>
+      <div class="row">
+        <button id="bpmHalf" class="sm" type="button">÷2</button>
+        <button id="bpmDouble" class="sm" type="button">×2</button>
+        <button id="tap" class="sm" type="button">Тап: стучи в такт</button>
+        <button id="redetect" class="sm" type="button">Определить заново</button>
+      </div>
+      <p class="muted small" id="detected"></p>
+      <div class="row">
+        <span class="small" style="font-weight:600">Сдвиг сетки <span class="time" id="offval">0 мс</span></span>
+        <button id="offM20" class="sm" type="button">−20</button>
+        <button id="offM5" class="sm" type="button">−5</button>
+        <button id="offP5" class="sm" type="button">+5</button>
+        <button id="offP20" class="sm" type="button">+20</button>
+      </div>
+      <div class="row">
+        <button id="hereBeat" class="sm" type="button">Доля здесь</button>
+        <button id="hereBar" class="sm" type="button">«Раз» здесь</button>
+        <label class="small row" style="gap:6px">Долей в такте
+          <select id="bpb"><option>2</option><option>3</option><option selected>4</option><option>5</option><option>6</option><option>7</option></select>
+        </label>
+      </div>
+      <div class="row" style="justify-content:space-between">
+        <label class="small row" style="gap:8px;flex:1 1 160px">Громкость
+          <input id="cvol" type="range" min="0" max="100" value="70" aria-label="Громкость метронома">
+        </label>
+        <button id="countin" class="sm" type="button" aria-pressed="false">Отсчёт перед стартом</button>
+      </div>
+      <p class="note">Если щелчки к концу трека расходятся с барабанами, поправь темп на 0,1 и проверь ещё раз. Метроном ровный, а у песен с живым барабанщиком темп немного плавает.</p>
+    </section>
+
+    <section class="card" aria-label="Барабаны">
+      <h2>Барабаны в треке</h2>
+      <div class="row" id="dmodes">
+        <button class="sm" type="button" data-g="0">Убрать</button>
+        <button class="sm" type="button" data-g="1" aria-pressed="true">Как есть</button>
+        <button class="sm" type="button" data-g="1.8">Выделить</button>
+        <button class="sm" type="button" data-g="solo">Только барабаны</button>
+      </div>
+      <label class="small row" style="gap:8px">
+        <input id="dgain" type="range" min="0" max="200" value="100" aria-label="Громкость барабанов в треке" style="flex:1 1 160px">
+        <span class="time" id="dval" style="min-width:48px;text-align:right">100%</span>
+      </label>
+      <p class="note">«Убрать» оставляет музыку без барабанов: играй сам. «Выделить» делает барабаны громче. Барабаны отделяются расчётом по звуку, а не нейросетью: резкие удары отделяются от протяжных нот. Бас и щипковые инструменты могут частично попасть в барабаны, а долгий звон тарелок остаться в музыке. Для практики этого достаточно, студийного качества не жди.</p>
+    </section>
+  </div>
+</main>
+<script type="text/plain" id="dsp-src">/*__DSP__*/</script>
+<script>/*__DSP__*/</script>
+<script>/*__APP__*/</script>
+</body>
+</html>

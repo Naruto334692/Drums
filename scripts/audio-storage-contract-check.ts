@@ -1,0 +1,109 @@
+import fs from 'node:fs';
+
+const player = fs.readFileSync('src/lib/player.ts', 'utf8');
+const piecePlayer = fs.readFileSync('src/lib/piecePlayer.ts', 'utf8');
+const rhythmScreen = fs.readFileSync('src/app/rhythm/[id].tsx', 'utf8');
+const pieceScreen = fs.readFileSync('src/app/piece/[inst]/[n].tsx', 'utf8');
+
+function check(name: string, ok: boolean): void {
+  console.log(`${ok ? 'OK   ' : 'FAIL '}${name}`);
+  if (!ok) process.exitCode = 1;
+}
+
+check('WAV persistence validates the complete PCM container before storing it',
+  player.includes("import { inspectPcmWav } from '../music/wav'") && player.includes('inspectPcmWav(wav);'));
+check('WAV persistence is asynchronous', /export async function persist\(wav: Uint8Array\): Promise<Stored>/.test(player));
+check('Native WAV write is awaited before returning a playable URI', /await file\.write\(wav\)/.test(player));
+check('Written WAV size is checked before playback', /file\.size !== wav\.byteLength/.test(player));
+check('Both drum and melodic lessons await WAV persistence',
+  (player.match(/await persist\(rendered\.wav\)/g) ?? []).length === 1 &&
+  (piecePlayer.match(/await persist\(rendered\.wav\)/g) ?? []).length === 1);
+check('Instrument lessons request exclusive audio focus while playing', /interruptionMode:\s*mode/.test(player) && /ensureAudioMode\(mode: AudioInterruptionMode = 'doNotMix'\)/.test(player));
+check('Global audio mode changes are serialized through a shared queue',
+  player.includes("import { createAudioModeQueue } from '../music/audioModeQueue'") &&
+  player.includes('const requestAudioMode = createAudioModeQueue<AudioInterruptionMode>') &&
+  player.includes('return requestAudioMode(mode);'));
+const audioOutput = fs.readFileSync('src/music/audioOutput.ts', 'utf8');
+check('Both lesson players share the independently tested audio-output configuration',
+  player.includes("import { configureAudibleOutput, describeAudioPlaybackFailure, shouldTreatPlaybackStopAsInterruption } from '../music/audioOutput'") &&
+  piecePlayer.includes("import { configureAudibleOutput, describeAudioPlaybackFailure, shouldTreatPlaybackStopAsInterruption } from '../music/audioOutput'") &&
+  audioOutput.includes('player.muted = false;') &&
+  audioOutput.includes('player.volume = clampLessonVolume(volume);') &&
+  audioOutput.includes('export function shouldTreatPlaybackStopAsInterruption') &&
+  player.includes('configureAudibleOutput(player, 1);') &&
+  piecePlayer.includes('configureAudibleOutput(player, cur.volume);') &&
+  piecePlayer.includes('configureAudibleOutput(player, volume);'));
+check('Both lesson players configure regular native playback status updates',
+  player.includes('createAudioPlayer({ uri: stored.uri }, { updateInterval: 200 })') &&
+  piecePlayer.includes('createAudioPlayer({ uri: stored.uri }, { updateInterval: 200 })'));
+check('Both lesson players wait until the playback timeline advances',
+  player.includes('await waitForPlaybackProgress(') && piecePlayer.includes('await waitForPlaybackProgress(') &&
+  player.includes('() => player.currentTime') && piecePlayer.includes('() => player.currentTime'));
+check('Both lesson players wait for native playback to become active after play()',
+  player.includes('await waitForPlaybackStart(') && piecePlayer.includes('await waitForPlaybackStart(') &&
+  player.includes('() => player.playing') && piecePlayer.includes('() => player.playing') &&
+  player.includes('readinessController.signal') && piecePlayer.includes('readinessController.signal'));
+check('Both lesson players wait until Expo Audio reports the WAV source loaded',
+  player.includes('await waitForAudioPlayerReady(player, 10000, readinessController.signal)') &&
+  piecePlayer.includes('await waitForAudioPlayerReady(player, 10000, readinessController.signal)'));
+check('Player readiness has timeout, load-error and cancellation paths',
+  player.includes('status.isLoaded') && player.includes('status.error') &&
+  player.includes('Истекло время ожидания загрузки аудио урока') &&
+  player.includes("signal?.addEventListener('abort', onAbort") &&
+  player.includes('signal?.removeEventListener(\'abort\', onAbort)'));
+check('Both lesson players cancel pending readiness waits during teardown',
+  player.includes('readinessAbortRef.current?.abort()') &&
+  piecePlayer.includes('readinessAbortRef.current?.abort()') &&
+  player.includes('10000, readinessController.signal') &&
+  piecePlayer.includes('10000, readinessController.signal'));
+check('Cancelled starts skip WAV rendering after audio-session setup',
+  /await ensureAudioMode\(\);\s*if \(my !== tokenRef\.current\) return;\s*playbackStage = 'генерация ритма';\s*const rendered = renderLoopCached/.test(player) &&
+  /await ensureAudioMode\(\);\s*if \(my !== tokenRef\.current\) return;\s*playbackStage = 'генерация мелодии';\s*const rendered: Rendered = renderPieceCached/.test(piecePlayer));
+check('Both lesson players stop when navigation focus is lost',
+  player.includes("import { useFocusEffect } from 'expo-router';") &&
+  piecePlayer.includes("import { useFocusEffect } from 'expo-router';") &&
+  (player.match(/useFocusEffect\(/g) ?? []).length === 1 &&
+  (piecePlayer.match(/useFocusEffect\(/g) ?? []).length === 1 &&
+  (player.match(/return \(\) => stop\(\);/g) ?? []).length === 1 &&
+  (piecePlayer.match(/return \(\) => stop\(\);/g) ?? []).length === 1);
+check('Both lesson players detect OS audio interruptions after playback has started',
+  (player.match(/let playbackWasActive = false/g) ?? []).length === 1 &&
+  (piecePlayer.match(/let playbackWasActive = false/g) ?? []).length === 1 &&
+  player.includes('status.playing') && piecePlayer.includes('status.playing') &&
+  player.includes('Воспроизведение прервано системой') &&
+  piecePlayer.includes('Воспроизведение прервано системой'));
+check('both lesson players ignore temporary native buffering when detecting interruptions',
+  player.includes('shouldTreatPlaybackStopAsInterruption(status, playbackWasActive)') &&
+  piecePlayer.includes('shouldTreatPlaybackStopAsInterruption(status, playbackWasActive)') &&
+  audioOutput.includes('status.isBuffering !== true') &&
+  audioOutput.includes('status.mediaServicesDidReset !== true'));
+check('Manually created Expo Audio players remove their primary status subscription before release',
+  player.includes("const statusSubscription = player.addListener('playbackStatusUpdate'") &&
+  piecePlayer.includes("const statusSubscription = player.addListener('playbackStatusUpdate'") &&
+  player.includes('if (my === tokenRef.current && playerRef.current === player)') &&
+  piecePlayer.includes('if (my === tokenRef.current && playerRef.current === player)') &&
+  player.includes('statusSubscription.remove();') &&
+  piecePlayer.includes('statusSubscription.remove();') &&
+  player.includes('statusSubscriptionRef.current?.remove();') &&
+  piecePlayer.includes('statusSubscriptionRef.current?.remove();') &&
+  player.includes('statusSubscriptionRef.current = null;') &&
+  piecePlayer.includes('statusSubscriptionRef.current = null;') &&
+  player.includes('pl.release()') && piecePlayer.includes('pl.release()'));
+check('Player errors are surfaced in both lesson screens',
+  player.includes('playbackStatusUpdate') && piecePlayer.includes('playbackStatusUpdate') &&
+  rhythmScreen.includes('player.error') && pieceScreen.includes('player.error'));
+
+
+
+check('both lesson players label the stage where playback fails',
+  player.includes("let playbackStage = 'подготовка';") &&
+  piecePlayer.includes("let playbackStage = 'подготовка';") &&
+  player.includes('describeAudioPlaybackFailure(playbackStage, error)') &&
+  piecePlayer.includes('describeAudioPlaybackFailure(playbackStage, error)'));
+check('both lesson players keep native runtime errors separate from initial startup failures',
+  player.includes("describeAudioPlaybackFailure('активное воспроизведение'") &&
+  piecePlayer.includes("describeAudioPlaybackFailure('активное воспроизведение'") &&
+  audioOutput.includes('export function describeAudioPlaybackFailure'));
+
+if (process.exitCode) throw new Error('Audio storage/playback contract failed');
+console.log('OK audio storage and playback contract');

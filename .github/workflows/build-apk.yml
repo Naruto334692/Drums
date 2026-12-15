@@ -1,0 +1,163 @@
+name: Сборка APK
+
+# Запускается вручную (вкладка Actions → «Сборка APK» → Run workflow) и при каждой загрузке в ветку main/master.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+
+permissions:
+  contents: write # нужно, чтобы выложить APK в раздел Releases
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      CI: '1'
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Установить пакеты
+        run: npm ci
+
+      - name: Проверить нативное C++-ядро аудио
+        run: |
+          cmake -S native/audio-core -B /tmp/music-master-native-audio-core -DCMAKE_BUILD_TYPE=Release
+          cmake --build /tmp/music-master-native-audio-core --parallel 2
+          ctest --test-dir /tmp/music-master-native-audio-core --output-on-failure
+
+      - name: Собрать встроенную страницу студии
+        run: node scripts/build-studio.js
+
+      - name: Проверить DAW-макет студии и встроенную страницу
+        run: node scripts/studio-layout-check.js
+
+      - name: Собрать страницу трека с метрономом
+        run: node scripts/build-track.js
+
+      - name: Собрать страницу аудиотриммера
+        run: node scripts/build-trim.js
+
+      - name: Проверить типы
+        run: npm run typecheck
+
+      - name: Проверить обрезку и экспорт WAV
+        run: node scripts/trim-check.js
+
+      - name: Проверить безопасную политику очистки кэша
+        run: npx esbuild scripts/cache-safety-check.ts --bundle --platform=node --format=cjs --outfile=/tmp/cache-safety-check.js && node /tmp/cache-safety-check.js
+
+      - name: Проверить навигацию и поиск разделов
+        run: npx esbuild scripts/navigation-check.ts --bundle --platform=node --format=cjs --outfile=/tmp/navigation-check.js && node /tmp/navigation-check.js
+
+      - name: Проверить контракт нативного аудиомодуля
+        run: npx esbuild scripts/native-audio-bridge-check.ts --bundle --platform=node --format=cjs --outfile=/tmp/native-audio-bridge-check.js && node /tmp/native-audio-bridge-check.js
+
+      - name: Проверить импорт пользовательских аудиофайлов
+        run: npx esbuild scripts/native-audio-import-check.ts --bundle --platform=node --format=cjs --outfile=/tmp/native-audio-import-check.js && node /tmp/native-audio-import-check.js
+
+      - name: Проверить остановку студии при смене вкладки и поздней загрузке
+        run: npx esbuild scripts/studio-view-lifecycle-check.ts --bundle --platform=node --format=cjs --outfile=/tmp/studio-view-lifecycle-check.js && node /tmp/studio-view-lifecycle-check.js
+
+      - name: Проверить остановку трека при смене вкладки и поздней загрузке
+        run: npx esbuild scripts/track-view-lifecycle-check.ts --bundle --platform=node --format=cjs --outfile=/tmp/track-view-lifecycle-check.js && node /tmp/track-view-lifecycle-check.js
+
+      - name: Проверить чанковый анализ длинных треков
+        run: node scripts/track-dsp-check.js
+
+      - name: Проверить метаданные MP3 WAV и FLAC
+        run: npx esbuild scripts/audio-metadata-check.ts --bundle --platform=node --format=cjs --outfile=/tmp/audio-metadata-check.js && node /tmp/audio-metadata-check.js
+
+      - name: Проверить DSP и звуковые тесты
+        run: npx esbuild scripts/studio-check.ts --bundle --platform=node --format=cjs --outfile=/tmp/studio-check.js && node /tmp/studio-check.js
+
+      - name: Проверить чанковый протокол экспорта студии
+        run: npx esbuild scripts/studio-export-transfer-check.ts --bundle --platform=node --format=cjs --outfile=/tmp/studio-export-transfer-check.js && node /tmp/studio-export-transfer-check.js
+
+      - name: Проверить синхронизацию транспозиции и циклических дорожек
+        run: node scripts/studio-pitch-sync-check.js
+
+      - name: Проверить кэш DSP аудиодорожек
+        run: node scripts/studio-audio-cache-check.js
+
+      - name: Проверить импорт и целостность .mmproj
+        run: npx esbuild scripts/studio-project-check.ts --bundle --platform=node --format=cjs --outfile=/tmp/studio-project-check.js && node /tmp/studio-project-check.js
+
+      - name: Проверить стереозвук обучающих упражнений
+        run: npx esbuild scripts/audio-stereo-check.ts --bundle --platform=node --format=cjs --outfile=/tmp/audio-stereo-check.js && node /tmp/audio-stereo-check.js
+
+      - name: Проверить настройки проигрывателя уроков
+        run: npx esbuild scripts/lesson-player-check.ts --bundle --platform=node --format=cjs --outfile=/tmp/lesson-player-check.js && node /tmp/lesson-player-check.js
+      - name: Проверить общий аудиовыход инструментов и барабанов
+        run: npx esbuild scripts/audio-output-check.ts --bundle --platform=node --format=cjs --outfile=/tmp/audio-output-check.js && node /tmp/audio-output-check.js
+      - name: Проверить подтверждение запуска аудиоплеера
+        run: npx esbuild scripts/audio-playback-gate-check.ts --bundle --platform=node --format=cjs --outfile=/tmp/audio-playback-gate-check.js && node /tmp/audio-playback-gate-check.js
+      - name: Проверить очередь глобальной аудиосессии
+        run: npx esbuild scripts/audio-mode-queue-check.ts --bundle --platform=node --format=cjs --outfile=/tmp/audio-mode-queue-check.js && node /tmp/audio-mode-queue-check.js
+      - name: Проверить контейнер учебного WAV
+        run: npx esbuild scripts/wav-container-check.ts --bundle --platform=node --format=cjs --outfile=/tmp/wav-container-check.js && node /tmp/wav-container-check.js
+
+      - name: Проверить асинхронную запись и запуск учебного WAV
+        run: npx esbuild scripts/audio-storage-contract-check.ts --bundle --platform=node --format=cjs --outfile=/tmp/audio-storage-contract-check.js && node /tmp/audio-storage-contract-check.js
+
+      - name: Проверить диагностику WebView учебных материалов
+        run: npx esbuild scripts/web-media-diagnostics-check.ts --bundle --platform=node --format=cjs --outfile=/tmp/web-media-diagnostics-check.js && node /tmp/web-media-diagnostics-check.js
+
+      - name: Проверить кэш аудиорендера
+        run: npx esbuild scripts/audio-performance-check.ts --bundle --platform=node --format=cjs --outfile=/tmp/audio-performance-check.js && node /tmp/audio-performance-check.js
+
+      - name: Проверить быстрые строки каталога
+        run: npx esbuild scripts/catalog-performance-check.ts --bundle --platform=node --format=cjs --outfile=/tmp/catalog-performance-check.js && node /tmp/catalog-performance-check.js
+
+      - name: Принять лицензии Android SDK
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+
+      - name: Создать Android-проект
+        run: npx expo prebuild --platform android --no-install
+
+
+      - name: Проверить подключение нативного Android-аудио
+        run: node scripts/native-audio-android-check.js
+      - name: Проверить генерацию Turbo Native Module
+        run: |
+          npx @react-native-community/cli codegen --path . --platform android --outputPath android/app/build/generated/source/codegen
+          find android/app/build/generated/source/codegen -type f | grep -q 'MusicMasterAudioSpecJSI.h'
+
+      - name: Собрать APK
+        working-directory: android
+        run: >
+          ./gradlew assembleRelease --no-daemon
+          -PreactNativeArchitectures=arm64-v8a,armeabi-v7a
+          -Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=1g"
+
+      - name: Переименовать файл
+        run: cp android/app/build/outputs/apk/release/app-release.apk music-master.apk
+
+      - name: Сохранить APK как артефакт сборки
+        uses: actions/upload-artifact@v4
+        with:
+          name: music-master-apk
+          path: music-master.apk
+          retention-days: 30
+
+      - name: Выложить APK в Releases
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          gh release create "apk-${{ github.run_number }}" music-master.apk
+          --title "Music Master, сборка ${{ github.run_number }}"
+          --notes "APK для установки на Android. Подписан отладочным ключом, для Google Play нужна сборка со своим ключом."

@@ -1,0 +1,210 @@
+import fs from 'node:fs';
+import vm from 'node:vm';
+import { Buffer } from 'node:buffer';
+import {
+  encodeAudioChunk,
+  getAudioMimeType,
+  NATIVE_AUDIO_CHUNK_BYTES,
+  NATIVE_AUDIO_MAX_BYTES,
+  NATIVE_AUDIO_PROGRESS_BYTES,
+} from '../src/lib/audioImportProtocol';
+
+let failures = 0;
+function check(name: string, condition: boolean): void {
+  console.log(`${condition ? 'OK   ' : 'FAIL '}${name}`);
+  if (!condition) failures += 1;
+}
+for (const length of [0, 1, 2, 3, 4, 5, 7, 48 * 1024]) {
+  const bytes = Uint8Array.from({ length }, (_, i) => (i * 37 + length) & 255);
+  check(`base64 round-trip for ${length} bytes`,
+    Buffer.from(encodeAudioChunk(bytes), 'base64').equals(Buffer.from(bytes)));
+}
+check('audio chunk size is 48 KiB', NATIVE_AUDIO_CHUNK_BYTES === 48 * 1024);
+check('audio file limit is 150 MiB', NATIVE_AUDIO_MAX_BYTES === 150 * 1024 * 1024);
+check('progress updates are throttled to 512 KiB', NATIVE_AUDIO_PROGRESS_BYTES === 512 * 1024);
+const studioImportSource = fs.readFileSync('src/studio/app.js', 'utf8');
+check('Studio import uses memory-aware PCM preparation instead of unconditional channel copies',
+  studioImportSource.includes('E.prepareImportedAudioChannel') &&
+  !studioImportSource.includes('x = Float32Array.from(x);'));
+check('Studio import releases compressed and decoded buffers before storing the track',
+  studioImportSource.includes('file = null;') &&
+  studioImportSource.includes('ab = null;') &&
+  studioImportSource.includes('buf = null;'));
+const trackImportSource = fs.readFileSync('src/track/app.js', 'utf8');
+check('Track analysis releases the source File after reading compressed bytes',
+  trackImportSource.includes("var fileName = file.name || 'Трек';") &&
+  trackImportSource.includes('file = null;'));
+const nativeImportSource = fs.readFileSync('src/lib/nativeAudioImport.ts', 'utf8');
+check('native picker emits measured progress and final byte total',
+  nativeImportSource.includes("t: 'aud-progress'") &&
+  nativeImportSource.includes('NATIVE_AUDIO_PROGRESS_BYTES') &&
+  nativeImportSource.includes('total: reportedSize'));
+check('common audio extensions map to MIME types',
+  getAudioMimeType('voice.MP3') === 'audio/mpeg' &&
+  getAudioMimeType('session.wav') === 'audio/wav' &&
+  getAudioMimeType('take.m4a') === 'audio/mp4' &&
+  getAudioMimeType('bass.flac') === 'audio/flac');
+check('unknown extensions use generic MIME type',
+  getAudioMimeType('recording.unknown') === 'application/octet-stream');
+
+const importSource = fs.readFileSync('src/lib/nativeAudioImport.ts', 'utf8');
+check('zero/unknown picker size is allowed and the file is read to EOF',
+  /const reportedSize = source\.size \?\? 0/.test(importSource) &&
+  /while \(true\)/.test(importSource));
+check('actual streamed bytes are limited independently of picker metadata',
+  /NATIVE_AUDIO_MAX_BYTES - read \+ 1/.test(importSource) &&
+  /read > NATIVE_AUDIO_MAX_BYTES/.test(importSource));
+check('aud-end sends the measured byte count',
+  /t: 'aud-end', id, i: index, size: read/.test(importSource));
+
+class TestFile {
+  name: string;
+  type: string;
+  bytes: Buffer;
+  constructor(parts: Uint8Array[], name: string, options: { type?: string }) {
+    this.name = name;
+    this.type = options.type ?? '';
+    this.bytes = Buffer.concat(parts.map((part) => Buffer.from(part)));
+  }
+}
+function createReceiver(html: string, label: string) {
+  const start = html.search(/window\.__nativeAudioReceive\s*=/);
+  const end = html.indexOf('})();', start);
+  if (start < 0 || end < 0) throw new Error(`${label}: native receiver not found in generated page`);
+  const receiverSource = html.slice(start, end + 5);
+  const statuses: Array<{ message: string; error: boolean }> = [];
+  const loaded: TestFile[] = [];
+  const context = {
+    window: {} as { __nativeAudioReceive?: (message: unknown) => void },
+    atob: (value: string) => Buffer.from(value, 'base64').toString('binary'),
+    File: TestFile,
+    loadFile: (file: TestFile) => loaded.push(file),
+    status: (message: string, error?: boolean) => statuses.push({ message, error: !!error }),
+    setStatus: (message: string, error?: boolean) => statuses.push({ message, error: !!error }),
+  };
+  vm.runInNewContext(receiverSource, context, { timeout: 1000 });
+  if (!context.window.__nativeAudioReceive) throw new Error(`${label}: receiver did not initialize`);
+  return { send: context.window.__nativeAudioReceive, statuses, loaded };
+}
+function htmlFromGeneratedTs(path: string, exportName: string): string {
+  const source = fs.readFileSync(path, 'utf8');
+  const marker = `export const ${exportName} = `;
+  const start = source.indexOf(marker);
+  if (start < 0) throw new Error(`Generated HTML export missing: ${path}`);
+  const raw = source.slice(start + marker.length).trim();
+  if (!raw.endsWith(';')) throw new Error(`Generated HTML export malformed: ${path}`);
+  return JSON.parse(raw.slice(0, -1).trim()) as string;
+}
+const pages = [
+  { label: 'Studio', html: fs.readFileSync('src/studio/studio.built.html', 'utf8') },
+  { label: 'Track', html: htmlFromGeneratedTs('src/track/trackHtml.ts', 'TRACK_HTML') },
+];
+for (const page of pages) {
+  const canceled = createReceiver(page.html, page.label);
+  canceled.send({ t: 'aud-cancel', id: 'cancel-before-start' });
+  check(`${page.label}: cancel is displayed before transfer starts`,
+    canceled.statuses.some((s) => !s.error && s.message.includes('отменён')));
+
+  const pickerError = createReceiver(page.html, page.label);
+  pickerError.send({ t: 'aud-error', id: 'error-before-start', message: 'File picker failed' });
+  check(`${page.label}: picker error is displayed before transfer starts`,
+    pickerError.statuses.some((s) => s.error && s.message === 'File picker failed'));
+
+  const receiver = createReceiver(page.html, page.label);
+  const payload = Uint8Array.from([11, 22, 33, 44, 55]);
+  receiver.send({ t: 'aud-start', id: 'valid', name: 'test.wav', mime: 'audio/wav', size: payload.length });
+  receiver.send({ t: 'aud-chunk', id: 'valid', i: 0, b: encodeAudioChunk(payload.subarray(0, 2)) });
+  receiver.send({ t: 'aud-progress', id: 'valid', size: 2, total: payload.length });
+  receiver.send({ t: 'aud-chunk', id: 'valid', i: 1, b: encodeAudioChunk(payload.subarray(2)) });
+  receiver.send({ t: 'aud-progress', id: 'valid', size: payload.length, total: payload.length });
+  receiver.send({ t: 'aud-end', id: 'valid', i: 2, size: payload.length });
+  check(`${page.label}: ordered chunks reconstruct the original file`,
+    receiver.loaded.length === 1 &&
+    receiver.loaded[0].bytes.equals(Buffer.from(payload)) &&
+    receiver.loaded[0].name === 'test.wav' &&
+    receiver.loaded[0].type === 'audio/wav');
+  check(`${page.label}: known-size import displays percentage progress`,
+    receiver.statuses.some((s) => s.message === 'Импорт аудио: 40%') &&
+    receiver.statuses.some((s) => s.message === 'Импорт аудио: 100%'));
+
+  const unknownSize = createReceiver(page.html, page.label);
+  unknownSize.send({ t: 'aud-start', id: 'unknown-size', name: 'unknown.wav', mime: 'audio/wav', size: 0 });
+  unknownSize.send({ t: 'aud-chunk', id: 'unknown-size', i: 0, b: encodeAudioChunk(payload.subarray(0, 3)) });
+  unknownSize.send({ t: 'aud-progress', id: 'unknown-size', size: 3, total: 0 });
+  unknownSize.send({ t: 'aud-chunk', id: 'unknown-size', i: 1, b: encodeAudioChunk(payload.subarray(3)) });
+  unknownSize.send({ t: 'aud-end', id: 'unknown-size', i: 2, size: payload.length });
+  check(`${page.label}: unknown picker size is accepted when final byte count matches`,
+    unknownSize.loaded.length === 1 &&
+    unknownSize.loaded[0].bytes.equals(Buffer.from(payload)));
+  check(`${page.label}: unknown-size import displays transferred megabytes`,
+    unknownSize.statuses.some((s) => s.message.includes('Импорт аудио: ') && s.message.includes('МБ')));
+
+  const badProgress = createReceiver(page.html, page.label);
+  badProgress.send({ t: 'aud-start', id: 'bad-progress', size: payload.length });
+  badProgress.send({ t: 'aud-chunk', id: 'bad-progress', i: 0, b: encodeAudioChunk(payload.subarray(0, 2)) });
+  badProgress.send({ t: 'aud-progress', id: 'bad-progress', size: 3, total: payload.length });
+  check(`${page.label}: inconsistent progress byte counts are rejected`,
+    badProgress.loaded.length === 0 &&
+    badProgress.statuses.some((s) => s.error && s.message.includes('прогресс')));
+
+  const empty = createReceiver(page.html, page.label);
+  empty.send({ t: 'aud-start', id: 'empty', size: 0 });
+  empty.send({ t: 'aud-end', id: 'empty', i: 0, size: 0 });
+  check(`${page.label}: an empty file is rejected even when start size is unknown`,
+    empty.loaded.length === 0 && empty.statuses.some((s) => s.error));
+
+  const declaredMismatch = createReceiver(page.html, page.label);
+  declaredMismatch.send({ t: 'aud-start', id: 'declared-mismatch', size: payload.length + 1 });
+  declaredMismatch.send({ t: 'aud-chunk', id: 'declared-mismatch', i: 0, b: encodeAudioChunk(payload) });
+  declaredMismatch.send({ t: 'aud-end', id: 'declared-mismatch', i: 1, size: payload.length });
+  check(`${page.label}: a mismatch against a known declared size is rejected`,
+    declaredMismatch.loaded.length === 0 && declaredMismatch.statuses.some((s) => s.error));
+
+  const wrongOrder = createReceiver(page.html, page.label);
+  wrongOrder.send({ t: 'aud-start', id: 'order', size: 4 });
+  wrongOrder.send({ t: 'aud-chunk', id: 'order', i: 1, b: encodeAudioChunk(Uint8Array.from([1, 2])) });
+  check(`${page.label}: out-of-order chunks are rejected`,
+    wrongOrder.loaded.length === 0 && wrongOrder.statuses.some((s) => s.error));
+
+  const incomplete = createReceiver(page.html, page.label);
+  incomplete.send({ t: 'aud-start', id: 'short', size: 4 });
+  incomplete.send({ t: 'aud-chunk', id: 'short', i: 0, b: encodeAudioChunk(Uint8Array.from([1, 2])) });
+  incomplete.send({ t: 'aud-end', id: 'short', i: 1 });
+  check(`${page.label}: incomplete files are rejected`,
+    incomplete.loaded.length === 0 && incomplete.statuses.some((s) => s.error));
+
+  const oversized = createReceiver(page.html, page.label);
+  oversized.send({ t: 'aud-start', id: 'large', size: NATIVE_AUDIO_MAX_BYTES + 1 });
+  check(`${page.label}: oversized files are rejected`,
+    oversized.loaded.length === 0 && oversized.statuses.some((s) => s.error));
+
+  const fractionalSize = createReceiver(page.html, page.label);
+  fractionalSize.send({ t: 'aud-start', id: 'fractional', size: 1.5 });
+  check(`${page.label}: non-integer declared file sizes are rejected`,
+    fractionalSize.loaded.length === 0 && fractionalSize.statuses.some((s) => s.error));
+}
+
+for (const [path, eventToken] of [
+  ['src/studio/app.js', `if (window.ReactNativeWebView) post({ t: 'aud-pick' })`],
+  ['src/track/app.js', `JSON.stringify({ t: 'aud-pick' })`],
+] as const) {
+  const source = fs.readFileSync(path, 'utf8');
+  check(`${path}: native picker event is wired`, source.includes(eventToken));
+}
+for (const path of ['src/studio/app.js', 'src/track/app.js']) {
+  const sourceWithProgress = fs.readFileSync(path, 'utf8');
+  check(`${path}: receiver handles progress events`, sourceWithProgress.includes("message.t === 'aud-progress'") && sourceWithProgress.includes('Импорт аудио: '));
+  const source = fs.readFileSync(path, 'utf8');
+  check(`${path}: browser file picker fallback remains available`, source.includes("$('file').click()"));
+}
+for (const path of ['src/studio/StudioView.tsx', 'src/track/TrackView.tsx']) {
+  const source = fs.readFileSync(path, 'utf8');
+  check(`${path}: React Native receives aud-pick messages`, source.includes('pickNativeAudioFile') && source.includes('aud-pick'));
+}
+
+if (failures > 0) {
+  console.error(`Native audio import checks failed: ${failures}`);
+  process.exitCode = 1;
+} else {
+  console.log('All native audio import checks passed.');
+}
