@@ -95,6 +95,17 @@ check('Trim UI exposes independent fade-in and fade-out sliders',
   app.includes("$('fadeOutRange').addEventListener('input'") &&
   fs.readFileSync('src/trim/template.html', 'utf8').includes('id="fadeInRange"') &&
   fs.readFileSync('src/trim/template.html', 'utf8').includes('id="fadeOutRange"'));
+check('Waveform draws separate editable fade-in and fade-out curves',
+  app.includes('ctx.bezierCurveTo(') &&
+  app.includes('rgba(125,255,107,0.12)') &&
+  app.includes('rgba(252,238,10,0.11)') &&
+  fs.readFileSync('src/trim/template.html', 'utf8').includes('Зелёная кривая'));
+check('Fade handles can be dragged without replacing trim-boundary selection',
+  app.includes('canvas.setPointerCapture') &&
+  app.includes("S.dragFade = inDistance <= outDistance ? 'in' : 'out'") &&
+  app.includes("addEventListener('pointermove'") &&
+  app.includes("addEventListener('pointercancel'") &&
+  app.includes('updateFrom(which, time);'));
 check('Trim app never uploads source audio or calls a remote API', !/fetch\s*\(|XMLHttpRequest|WebSocket/.test(app));
 if (failures) process.exitCode = 1;
 else console.log('All trim checks passed.');

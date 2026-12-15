@@ -9,7 +9,7 @@
   var MIN_TRIM_SECONDS = 0.02;
   var S = {
     ctx: null, buffer: null, name: '', duration: 0,
-    start: 0, end: 0, fadeInMs: 5, fadeOutMs: 5,
+    start: 0, end: 0, fadeInMs: 5, fadeOutMs: 5, dragFade: null,
     source: null, gainNode: null, playing: false, raf: 0,
     playStartedAt: 0, nativeImport: null, nativeExportBusy: false,
     exportSequence: 0, ackWaiters: Object.create(null)
@@ -82,6 +82,54 @@
       ctx.lineTo(x + 0.5, center - min * (h * 0.43));
     }
     ctx.stroke();
+
+    // Отображаем огибающие поверх волны: зелёная — fade-in, жёлтая — fade-out.
+    var selectedDuration = Math.max(0, S.end - S.start);
+    var fadeInSeconds = Math.min(selectedDuration / 2, Math.max(0, S.fadeInMs / 1000));
+    var fadeOutSeconds = Math.min(selectedDuration / 2, Math.max(0, S.fadeOutMs / 1000));
+    var fadeInX = x0 + fadeInSeconds / S.duration * w;
+    var fadeOutX = x1 - fadeOutSeconds / S.duration * w;
+    var envelopeTop = h * 0.18;
+    var envelopeBottom = h * 0.82;
+    ctx.save();
+    if (fadeInSeconds > 0) {
+      ctx.fillStyle = 'rgba(125,255,107,0.12)';
+      ctx.fillRect(x0, 0, Math.max(0, fadeInX - x0), h);
+      ctx.strokeStyle = '#7dff6b';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(x0, envelopeBottom);
+      ctx.bezierCurveTo(
+        x0 + (fadeInX - x0) * 0.42, envelopeBottom,
+        x0 + (fadeInX - x0) * 0.62, envelopeTop,
+        fadeInX, envelopeTop
+      );
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(fadeInX, envelopeTop, 5, 0, Math.PI * 2);
+      ctx.fillStyle = '#7dff6b';
+      ctx.fill();
+    }
+    if (fadeOutSeconds > 0) {
+      ctx.fillStyle = 'rgba(252,238,10,0.11)';
+      ctx.fillRect(fadeOutX, 0, Math.max(0, x1 - fadeOutX), h);
+      ctx.strokeStyle = '#fcee0a';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(fadeOutX, envelopeTop);
+      ctx.bezierCurveTo(
+        fadeOutX + (x1 - fadeOutX) * 0.38, envelopeTop,
+        fadeOutX + (x1 - fadeOutX) * 0.58, envelopeBottom,
+        x1, envelopeBottom
+      );
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(fadeOutX, envelopeBottom, 5, 0, Math.PI * 2);
+      ctx.fillStyle = '#fcee0a';
+      ctx.fill();
+    }
+    ctx.restore();
+
     ctx.strokeStyle = '#fff6a6'; ctx.lineWidth = 3; ctx.beginPath();
     ctx.moveTo(x0, 0); ctx.lineTo(x0, h); ctx.moveTo(x1, 0); ctx.lineTo(x1, h); ctx.stroke();
     if (S.playing && S.ctx) {
@@ -415,11 +463,44 @@
   $('export').addEventListener('click', exportSelection);
   $('waveform').addEventListener('pointerdown', function (event) {
     if (!S.buffer) return;
-    var rect = $('waveform').getBoundingClientRect();
+    var canvas = $('waveform');
+    var rect = canvas.getBoundingClientRect();
+    var pointerX = (event.clientX - rect.left) / Math.max(1, rect.width) * canvas.width;
+    var width = canvas.width;
+    var fadeInX = (S.start + Math.min((S.end - S.start) / 2, S.fadeInMs / 1000)) / S.duration * width;
+    var fadeOutX = (S.end - Math.min((S.end - S.start) / 2, S.fadeOutMs / 1000)) / S.duration * width;
+    var inDistance = S.fadeInMs > 0 ? Math.abs(pointerX - fadeInX) : Infinity;
+    var outDistance = S.fadeOutMs > 0 ? Math.abs(pointerX - fadeOutX) : Infinity;
+    if (Math.min(inDistance, outDistance) <= 18) {
+      S.dragFade = inDistance <= outDistance ? 'in' : 'out';
+      if (canvas.setPointerCapture && event.pointerId !== undefined) {
+        try { canvas.setPointerCapture(event.pointerId); } catch (e) {}
+      }
+      event.preventDefault();
+      return;
+    }
     var time = Math.max(0, Math.min(1, (event.clientX - rect.left) / Math.max(1, rect.width))) * S.duration;
     var which = Math.abs(time - S.start) <= Math.abs(time - S.end) ? 'start' : 'end';
     updateFrom(which, time);
   });
+  $('waveform').addEventListener('pointermove', function (event) {
+    if (!S.buffer || !S.dragFade) return;
+    var rect = $('waveform').getBoundingClientRect();
+    var time = Math.max(0, Math.min(1, (event.clientX - rect.left) / Math.max(1, rect.width))) * S.duration;
+    var maxMs = Math.min(3000, (S.end - S.start) * 500);
+    if (S.dragFade === 'in') {
+      S.fadeInMs = Math.round(Math.max(0, Math.min(maxMs, (time - S.start) * 1000)) / 5) * 5;
+    } else {
+      S.fadeOutMs = Math.round(Math.max(0, Math.min(maxMs, (S.end - time) * 1000)) / 5) * 5;
+    }
+    updateFadeControls();
+    drawWaveform();
+    event.preventDefault();
+  });
+  function finishFadeDrag() { S.dragFade = null; }
+  $('waveform').addEventListener('pointerup', finishFadeDrag);
+  $('waveform').addEventListener('pointercancel', finishFadeDrag);
+  $('waveform').addEventListener('lostpointercapture', finishFadeDrag);
   window.addEventListener('resize', drawWaveform);
   document.addEventListener('visibilitychange', function () { if (document.hidden) pause(); });
   window.TrimApp = { pause: pause };
