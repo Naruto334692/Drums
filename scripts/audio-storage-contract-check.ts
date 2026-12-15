@@ -56,7 +56,8 @@ check('Both lesson players wait for native playback to become active after play(
   player.includes('readinessController.signal') && piecePlayer.includes('readinessController.signal'));
 check('Both lesson players wait until Expo Audio reports the WAV source loaded',
   player.includes('await waitForAudioPlayerReady(player, 10000, readinessController.signal)') &&
-  piecePlayer.includes('await waitForAudioPlayerReady(player, 10000, readinessController.signal)'));
+  piecePlayer.includes('await waitForAudioPlayerReady(stereoPlayer, 10000, readinessController.signal)') &&
+  piecePlayer.includes('await waitForAudioPlayerReady(monoPlayer, 10000, readinessController.signal)'));
 check('Player readiness has timeout, load-error and cancellation paths',
   player.includes('status.isLoaded') && player.includes('status.error') &&
   player.includes('Истекло время ожидания загрузки аудио урока') &&
@@ -116,7 +117,6 @@ check('both lesson players keep native runtime errors separate from initial star
   piecePlayer.includes("describeAudioPlaybackFailure('активное воспроизведение'") &&
   audioOutput.includes('export function describeAudioPlaybackFailure'));
 
-if (process.exitCode) throw new Error('Audio storage/playback contract failed');
 console.log('OK audio storage and playback contract');
 
 async function testInstrumentMonoFallback(): Promise<void> {
@@ -181,7 +181,10 @@ async function testInstrumentMonoFallback(): Promise<void> {
     doubleCleanup === 2);
 }
 
-void testInstrumentMonoFallback().catch((error) => {
+void testInstrumentMonoFallback().then(() => {
+  if (process.exitCode) throw new Error('Audio storage/playback contract failed');
+  console.log('All instrument mono-fallback checks passed.');
+}).catch((error) => {
   console.error(error);
   process.exitCode = 1;
 });
