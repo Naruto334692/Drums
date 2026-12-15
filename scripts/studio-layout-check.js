@@ -3,6 +3,7 @@ const template = fs.readFileSync('src/studio/template.html', 'utf8');
 const generatedSource = fs.readFileSync('src/studio/studioHtml.ts', 'utf8');
 const workflow = fs.readFileSync('.github/workflows/build-apk.yml', 'utf8');
 const app = fs.readFileSync('src/studio/app.js', 'utf8');
+const audio = fs.readFileSync('src/music/audio.ts', 'utf8');
 const marker = 'export const STUDIO_HTML = ';
 const at = generatedSource.indexOf(marker);
 if (at < 0) throw new Error('Встроенная страница студии не найдена.');
