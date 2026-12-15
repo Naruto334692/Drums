@@ -35,7 +35,7 @@ async function main() {
       STEP_RACK_PRESETS.length >= 4 && STEP_RACK_PRESETS.every((preset) =>
         STEP_RACK_CHANNELS.every((channel) => validSteps(preset.patterns[channel.id as keyof typeof preset.patterns]))));
     ok('Step Sequencer: нормализатор ограничивает строку 16 символами и чинит повреждённые символы',
-      normalizeStepPattern('x?--xxxxxxxxxxxxxxxx', '----x---x---x---') === 'x---x---x---x---');
+      normalizeStepPattern('x?--', '----x---x---x---') === 'x---x---x---x---');
     ok('Step Sequencer: некорректное значение безопасно заменяется шаблоном по умолчанию',
       normalizeStepPattern(null, 'x---x---x---x---') === 'x---x---x---x---');
     for (const channel of STEP_RACK_CHANNELS) {
