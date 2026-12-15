@@ -1,6 +1,7 @@
 import {
   clampLessonSpeed,
   clampLessonVolume,
+  configureLessonPlaybackRate,
   getLessonLoopRange,
   DEFAULT_LESSON_SETTINGS,
   LESSON_SPEEDS,
@@ -18,6 +19,26 @@ if (clampLessonVolume(0) !== 0.25 || clampLessonVolume(-1) !== 0.25) throw new E
 if (clampLessonVolume(Number.POSITIVE_INFINITY) !== 0.8) throw new Error('Infinite volume fallback is not safe');
 if (clampLessonSpeed(0.1) !== 0.5 || clampLessonSpeed(2) !== 1.5) throw new Error('Speed clamp failed');
 if (clampLessonSpeed(Number.NaN) !== 1) throw new Error('NaN speed fallback is not normal speed');
+let configuredRate = 0;
+let pitchCorrectionEnabled = false;
+let legacyPlaybackRateSetterUsed = false;
+const fakePlayer = {
+  set shouldCorrectPitch(value: boolean) { pitchCorrectionEnabled = value; },
+  setPlaybackRate(rate: number) { configuredRate = rate; },
+  set playbackRate(_value: number) {
+    legacyPlaybackRateSetterUsed = true;
+    throw new Error('Legacy playbackRate setter must not be used');
+  },
+};
+configureLessonPlaybackRate(fakePlayer, 1.25);
+if (!pitchCorrectionEnabled || configuredRate !== 1.25 || legacyPlaybackRateSetterUsed) {
+  throw new Error('Lesson playback speed must use setPlaybackRate(rate) and enable pitch correction');
+}
+configureLessonPlaybackRate(fakePlayer, Number.NaN);
+if (configuredRate !== 1) throw new Error('Invalid playback speed must fall back to normal speed');
+configureLessonPlaybackRate(fakePlayer, 2);
+if (configuredRate !== 1.5) throw new Error('Playback speed must be clamped to 1.5x');
+console.log('OK lesson playback rate uses setPlaybackRate() instead of the SDK 58 read-only property');
 if (LESSON_SPEEDS.some((x) => x < 0.5 || x > 1.5) || !LESSON_SPEEDS.includes(1)) throw new Error('Invalid speed presets');
 if (LESSON_VOLUMES.some((x) => x < 0 || x > 1) || !LESSON_VOLUMES.includes(1)) throw new Error('Invalid volume presets');
 

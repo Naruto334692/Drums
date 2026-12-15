@@ -8,7 +8,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import { onsetIndexAt, renderPieceCached, type Rendered, type Timbre } from '../music/audio';
 import type { Score } from '../music/core';
-import { clampLessonSpeed, getLessonLoopRange } from '../music/playback';
+import { configureLessonPlaybackRate, getLessonLoopRange } from '../music/playback';
 import { configureAudibleOutput, describeAudioPlaybackFailure, shouldTreatPlaybackStopAsInterruption } from '../music/audioOutput';
 import { ensureAudioMode, persist, waitForAudioPlayerReady, type Stored } from './player';
 import { waitForPlaybackProgress, waitForPlaybackStart } from '../music/audioPlaybackGate';
@@ -111,13 +111,12 @@ export function usePiecePlayer(id: string, score: Score, bpm: number, metronome:
       storedRef.current = stored;
       playbackStage = 'создание аудиоплеера';
       const player = createAudioPlayer({ uri: stored.uri }, { updateInterval: 200 });
+      playerRef.current = player;
+      playbackStage = 'настройка аудиоплеера';
       player.loop = true;
       configureAudibleOutput(player, cur.volume);
-      // Expo Audio supports pitch correction for playback-rate changes on Android, iOS and web.
-      player.shouldCorrectPitch = true;
-      player.playbackRate = clampLessonSpeed(cur.speed);
-      playerRef.current = player;
       let playbackWasActive = false;
+      playbackStage = 'подписка на статус аудиоплеера';
       const statusSubscription = player.addListener('playbackStatusUpdate', (status) => {
         if (playerRef.current !== player) return;
         if (status.error) {
@@ -147,6 +146,8 @@ export function usePiecePlayer(id: string, score: Score, bpm: number, metronome:
       await waitForAudioPlayerReady(player, 10000, readinessController.signal);
       if (my !== tokenRef.current) return;
 
+      playbackStage = 'настройка скорости воспроизведения';
+      configureLessonPlaybackRate(player, cur.speed);
       playbackStage = 'подготовка позиции упражнения';
       const initialRange = getLessonLoopRange(
         rendered.onsets,
@@ -249,12 +250,12 @@ export function usePiecePlayer(id: string, score: Score, bpm: number, metronome:
     if (!player) return;
     try {
       configureAudibleOutput(player, volume);
-      player.shouldCorrectPitch = true;
-      player.playbackRate = clampLessonSpeed(speed);
-    } catch {
-      /* проигрыватель мог завершить работу в этот момент */
+      configureLessonPlaybackRate(player, speed);
+    } catch (error) {
+      setError(describeAudioPlaybackFailure('настройка скорости воспроизведения', error));
+      stop();
     }
-  }, [volume, speed]);
+  }, [volume, speed, stop]);
 
   // Изменили темп, метроном или тембр во время игры: пересобрать звук
   useEffect(() => {
