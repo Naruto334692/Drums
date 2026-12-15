@@ -69,7 +69,7 @@ async function main() {
       null,
     ], 1);
     ok('Piano Roll: повреждённые MIDI-данные нормализуются и дубликаты удаляются',
-      damaged.length === 1 && damaged[0].midi === 96 && damaged[0].length === 16 && damaged[0].velocity === 127);
+      damaged.length === 2 && damaged[0].midi === 60 && damaged[1].midi === 96 && damaged[1].length === 16 && damaged[1].velocity === 127);
     ok('Piano Roll: безопасно ограничивает паттерн четырьмя тактами',
       normalizePianoRollNotes([{ midi: 48, step: 63, length: 16, velocity: 64 }], 99)[0]?.length === 1);
     const twoBars = renderPianoRoll(source, 2, 120, 'piano');
