@@ -303,6 +303,8 @@ function renderMusic(score: Score, bpm: number, timbre: Timbre, loopSamples: num
     const notes = [...e.n].sort((a, b) => (e.strum === 'U' ? b.m - a.m : a.m - b.m));
     const stringed = inst !== 'sy';
     notes.forEach((n, k) => {
+      const velocity = n.velocity !== undefined && Number.isFinite(n.velocity)
+        ? Math.max(0, Math.min(1, n.velocity)) : 1;
       const spread = stringed && (e.n.length > 1 || e.slash) ? k * (e.strum ? 0.009 : 0.005) : 0;
       const at = base + Math.round(spread * SR);
       const sound = dsec - spread;
@@ -311,7 +313,7 @@ function renderMusic(score: Score, bpm: number, timbre: Timbre, loopSamples: num
         const rel = timbre === 'pad' ? 0.28 : timbre === 'organ' ? 0.06 : 0.16;
         const len = Math.round((sound + rel) * SR);
         const b = keyNote(timbre, n.m, len);
-        const gain = (timbre === 'piano' ? 0.5 : timbre === 'organ' ? 0.32 : 0.45) / Math.sqrt(Math.max(1, e.n.length)) ** 0.6;
+        const gain = ((timbre === 'piano' ? 0.5 : timbre === 'organ' ? 0.32 : 0.45) * velocity) / Math.sqrt(Math.max(1, e.n.length)) ** 0.6;
         // у пианино нота отпускается раньше, чем кончается: пока клавиша нажата, звук затухает сам
         add(b, at, len, Math.round(sound * SR), gain, notePan(inst, e, n, k, notes.length));
         return;
@@ -340,7 +342,7 @@ function renderMusic(score: Score, bpm: number, timbre: Timbre, loopSamples: num
         colour(inst, b, n.m, kind);
       } else b = stringNote(inst, n.m, kind, len);
       const per = Math.sqrt(Math.max(1, e.n.length));
-      add(b, at, Math.min(len, b.length), Math.round(hold * SR), (((kind === 1 ? 0.55 : 0.8) * (eg ? 1.4 : 1)) / per), notePan(inst, e, n, k, notes.length));
+      add(b, at, Math.min(len, b.length), Math.round(hold * SR), ((((kind === 1 ? 0.55 : 0.8) * (eg ? 1.4 : 1)) / per) * velocity), notePan(inst, e, n, k, notes.length));
     });
     lastSingle = e.n.length === 1 ? e.n[0].m : null;
   }

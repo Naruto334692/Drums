@@ -4,7 +4,7 @@
  */
 import { renderPatternPcm } from '../lib/synth';
 import { getPiece, INSTRUMENTS, metaOf, SECTIONS, totalOf } from '../music/catalog';
-import type { InstId } from '../music/core';
+import { spellMidi, type InstId, type Score } from '../music/core';
 import { renderMusicPcm, TIMBRES, type Timbre } from '../music/audio';
 import { bandpass, filterInPlace, fitTo, highpass, lowpass, RATE } from './dsp';
 
@@ -414,6 +414,77 @@ export function normalizeStepPattern(value: unknown, fallback = '---------------
     const char = source[index];
     return char === 'x' || char === '-' ? char : safeFallback[index];
   }).join('');
+}
+
+
+export interface PianoRollNote {
+  midi: number;
+  /** Позиция в шестнадцатых долях от начала паттерна. */
+  step: number;
+  /** Длительность в шестнадцатых долях. */
+  length: number;
+  /** MIDI velocity: 1…127. */
+  velocity: number;
+}
+
+/** Проверяет MIDI-данные редактора и возвращает независимый, ограниченный набор нот. */
+export function normalizePianoRollNotes(value: unknown, barsValue: number): PianoRollNote[] {
+  const bars = Number.isFinite(barsValue) ? Math.max(1, Math.min(4, Math.round(barsValue))) : 1;
+  const maxSteps = bars * 16;
+  if (!Array.isArray(value)) return [];
+  const notes: PianoRollNote[] = [];
+  const seen = new Set<string>();
+  for (const item of value.slice(0, 128)) {
+    if (!item || typeof item !== 'object') continue;
+    const raw = item as Record<string, unknown>;
+    const midiValue = Number(raw.midi);
+    const stepValue = Number(raw.step);
+    const lengthValue = Number(raw.length);
+    const velocityValue = Number(raw.velocity);
+    if (![midiValue, stepValue, lengthValue].every(Number.isFinite)) continue;
+    const midi = Math.max(24, Math.min(96, Math.round(midiValue)));
+    const step = Math.round(stepValue);
+    if (step < 0 || step >= maxSteps) continue;
+    const length = Math.max(1, Math.min(maxSteps - step, Math.round(lengthValue)));
+    const velocity = Number.isFinite(velocityValue)
+      ? Math.max(1, Math.min(127, Math.round(velocityValue)))
+      : 96;
+    const key = midi + ':' + step;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    notes.push({ midi, step, length, velocity });
+  }
+  return notes.sort((a, b) => a.step - b.step || a.midi - b.midi);
+}
+
+/** Рендерит MIDI-ноты Piano Roll в один или несколько тактов 4/4. */
+export function renderPianoRoll(
+  sourceNotes: unknown,
+  barsValue: number,
+  bpmValue: number,
+  timbreValue: Timbre = 'piano',
+): Unit {
+  const bars = Number.isFinite(barsValue) ? Math.max(1, Math.min(4, Math.round(barsValue))) : 1;
+  const bpm = Number.isFinite(bpmValue) ? Math.max(40, Math.min(240, bpmValue)) : 100;
+  const timbre: Timbre = timbreValue === 'organ' || timbreValue === 'pad' ? timbreValue : 'piano';
+  const notes = normalizePianoRollNotes(sourceNotes, bars);
+  const score: Score = {
+    inst: 'sy',
+    beats: 4,
+    bars,
+    key: { sharps: 0, minor: false, label: 'До мажор' },
+    evs: notes.map((note) => {
+      const pitch = spellMidi(note.midi, false);
+      return {
+        t: note.step * 3,
+        d: note.length * 3,
+        n: [{ m: note.midi, l: pitch.l, a: pitch.a, o: pitch.o, velocity: note.velocity / 127 }],
+      };
+    }),
+  };
+  const rendered = renderMusicPcm(score, bpm, timbre);
+  const expectedSamples = Math.round(((4 * 60 * bars) / bpm) * RATE);
+  return { pcm: fitTo(rendered, expectedSamples), bars, beats: 4 };
 }
 
 export const NOTE_NAMES = ['До', 'До#', 'Ре', 'Ре#', 'Ми', 'Фа', 'Фа#', 'Соль', 'Соль#', 'Ля', 'Ля#', 'Си'];
