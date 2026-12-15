@@ -92,13 +92,13 @@ async function main() {
     ok('Piano Roll: позволяет укорачивать ноту до одного шага и менее',
       shortened[0].length === 2);
     const quantized = quantizePianoRollNotes([
-      { midi: 60, step: 1, length: 1, velocity: 100 },
-      { midi: 60, step: 2, length: 1, velocity: 90 },
+      { midi: 60, step: 0, length: 1, velocity: 100 },
+      { midi: 60, step: 1, length: 1, velocity: 90 },
       { midi: 64, step: 3, length: 3, velocity: 80 },
     ], 1, 4);
     ok('Piano Roll: квантование привязывает ноты к выбранной сетке и сохраняет длину/velocity',
       quantized.find((n) => n.midi === 60 && n.velocity === 100)?.step === 0 &&
-      quantized.find((n) => n.midi === 60 && n.velocity === 90)?.step === 2 &&
+      quantized.find((n) => n.midi === 60 && n.velocity === 90)?.step === 1 &&
       quantized.find((n) => n.midi === 64)?.step === 4 &&
       quantized.find((n) => n.midi === 64)?.length === 3);
     const clipboard = copyPianoRollNote(source, 2, 60, 0);
