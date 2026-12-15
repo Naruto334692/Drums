@@ -1340,7 +1340,7 @@ export function applyClipFades(
     }
     if (fadeOutSamples > 0 && i >= L.length - fadeOutSamples) {
       const relative = i - (L.length - fadeOutSamples);
-      const outGain = fadeOutSamples === 1 ? 0 : Math.cos((relative / (fadeOutSamples - 1)) * Math.PI / 2);
+      const outGain = fadeOutSamples === 1 || relative === fadeOutSamples - 1 ? 0 : Math.cos((relative / (fadeOutSamples - 1)) * Math.PI / 2);
       gain = Math.min(gain, outGain);
     }
     if (gain !== 1) {
