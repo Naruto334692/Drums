@@ -1784,7 +1784,10 @@
         velocityOut,
         h('button', { class: 'sm', type: 'button', text: 'Копировать', disabled: !selectedNote, onclick: function () {
           P.clipboard = selectedNote ? E.copyPianoRollNote(p.notes, p.bars, selectedNote.midi, selectedNote.step) : null;
-          if (P.clipboard) status('Нота скопирована. Выбери ноту-якорь и нажми «Вставить».');
+          if (P.clipboard) {
+            status('Нота скопирована. Выбери ноту-якорь и нажми «Вставить».');
+            renderPanel();
+          }
         } }),
         h('button', { class: 'sm', type: 'button', text: 'Вставить', disabled: !selectedNote || !P.clipboard, onclick: function () {
           if (!selectedNote || !P.clipboard) return;
