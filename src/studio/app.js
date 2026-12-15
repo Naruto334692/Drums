@@ -419,7 +419,6 @@
       L = t.clean ? E.cleanVoice(t.L) : Float32Array.from(t.L);
       R = t.R ? Float32Array.from(t.R) : null;
       play = t.L.length;
-      E.applyClipFades(L, R, t.fadeInMs || 0, t.fadeOutMs || 0, RATE);
     }
     // Транспозиция — самой первой, до любой обработки.
     // Для компактных циклических источников сохраняем число повторов после изменения длины PCM.
@@ -484,6 +483,8 @@
     if (fx.flangerDepth) {
       E.applyFlanger(L, R, { depth: fx.flangerDepth }, RATE);
     }
+    // Fade-out covers the complete rendered clip, including Delay/Reverb tails.
+    if (!genKind(t)) E.applyClipFades(L, R, t.fadeInMs || 0, t.fadeOutMs || 0, RATE);
     var rendered = { L: L, R: R, play: play };
     trackAudioCache.set(t, cacheKey, rendered);
     return rendered;
