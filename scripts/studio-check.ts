@@ -4,7 +4,7 @@ import {
   RATE, loudness, truePeak, samplePeak, toDb, fromDb, meterPercent, limit, compress, master, MASTER_PRESETS, normalizeMasterSettings, DEFAULT_MASTER_SETTINGS, mixdown, guardPeaks, mixAutomationEffect, noiseGateStereo, applyTrackEq, applyTrackEqAutomation, applyTrackCompressor, applyTrackCompressorAutomation, applyTrackDelay, applyTrackReverb, normalizeTrackFx, copyTrackFx, DEFAULT_TRACK_FX, normalizeAutomationPoints, normalizeTrackAutomation, evaluateAutomation, pitchShiftLength, scalePlaybackLength, applyPitchShift,
   fitTo, collectPcmChunks, resamplePcmChunks, prepareImportedAudioChannel, trimPcm, cleanVoice, encodeWav16, encodeWav16Chunks, peaksOf, measure,
 } from '../src/studio/dsp';
-import { GROOVES, SOUNDS, renderGroove, renderInstrument, renderSound, pieceInfo, INSTRUMENTS } from '../src/studio/gen';
+import { GROOVES, SOUNDS, renderGroove, renderInstrument, renderSound, pieceInfo, INSTRUMENTS, STEP_RACK_CHANNELS, STEP_RACK_PRESETS, normalizeStepPattern } from '../src/studio/gen';
 
 let fails = 0;
 const ok = (name: string, cond: boolean, info = '') => {
@@ -23,6 +23,33 @@ let sd = 12345;
 const rnd = () => ((sd = (sd * 1664525 + 1013904223) >>> 0) / 4294967296) * 2 - 1;
 
 async function main() {
+  // Step Sequencer: каждый канал — валидный 16-шаговый рисунок, рендерится в такт текущего BPM.
+  {
+    const soundIds = new Set(SOUNDS.map((sound) => sound.id));
+    const validSteps = (value: string) => value.length === 16 && /^[x-]{16}$/.test(value);
+    ok('Step Sequencer: каналы по умолчанию ссылаются на существующие звуки',
+      STEP_RACK_CHANNELS.length >= 5 && STEP_RACK_CHANNELS.every((channel) => soundIds.has(channel.sound)));
+    ok('Step Sequencer: у всех каналов ровно 16 допустимых шагов',
+      STEP_RACK_CHANNELS.every((channel) => validSteps(channel.steps)));
+    ok('Step Sequencer: у всех пресетов ровно 16 шагов для каждого канала',
+      STEP_RACK_PRESETS.length >= 4 && STEP_RACK_PRESETS.every((preset) =>
+        STEP_RACK_CHANNELS.every((channel) => validSteps(preset.patterns[channel.id as keyof typeof preset.patterns]))));
+    ok('Step Sequencer: нормализатор ограничивает строку 16 символами и чинит повреждённые символы',
+      normalizeStepPattern('x?--xxxxxxxxxxxxxxxx', '----x---x---x---') === 'x---x---x---x---');
+    ok('Step Sequencer: некорректное значение безопасно заменяется шаблоном по умолчанию',
+      normalizeStepPattern(null, 'x---x---x---x---') === 'x---x---x---x---');
+    for (const channel of STEP_RACK_CHANNELS) {
+      const unit = renderSound(channel.sound, channel.note, channel.steps, 120);
+      ok('Step Sequencer: рендер канала «' + channel.name + '» создаёт один такт',
+        unit.bars === 1 && unit.pcm.length === Math.round((4 * 60 / 120) * RATE));
+      ok('Step Sequencer: канал «' + channel.name + '» создаёт аудиосигнал',
+        unit.pcm.some((sample) => Math.abs(sample) > 1e-6));
+    }
+    const silent = renderSound('kick', 40, '----------------', 120);
+    ok('Step Sequencer: пустой паттерн не генерирует случайные удары',
+      silent.pcm.every((sample) => sample === 0));
+  }
+
   // Audio trim: sample-accurate, non-destructive source slicing.
   {
     const sourceL = Float32Array.from({ length: RATE }, (_, i) => i / RATE);

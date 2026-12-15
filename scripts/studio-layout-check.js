@@ -2,6 +2,7 @@ const fs = require('node:fs');
 const template = fs.readFileSync('src/studio/template.html', 'utf8');
 const generatedSource = fs.readFileSync('src/studio/studioHtml.ts', 'utf8');
 const workflow = fs.readFileSync('.github/workflows/build-apk.yml', 'utf8');
+const app = fs.readFileSync('src/studio/app.js', 'utf8');
 const marker = 'export const STUDIO_HTML = ';
 const at = generatedSource.indexOf(marker);
 if (at < 0) throw new Error('Встроенная страница студии не найдена.');
@@ -12,6 +13,9 @@ const checks = [
   ['Playlist связан с рабочей областью дорожек', template.includes('id="playlist"') && html.includes('id="playlist"')],
   ['Browser связан с инструментами и звуками', template.includes('id="browser"') && html.includes('id="browser"')],
   ['Mixer связан с мастер-шиной', template.includes('id="mixer"') && html.includes('id="mixer"')],
+  ['Кнопка Step Sequencer доступна в Browser', template.includes('data-add="rack"') && html.includes('data-add="rack"')],
+  ['Стойка Step Sequencer встроена в HTML и имеет мобильную прокрутку', template.includes('.rack-steps') && html.includes('.rack-step-scroll')],
+  ['Step Sequencer создаёт отдельные синхронные дорожки', app.includes('function commitRackPanel') && app.includes("kind: 'sound'") && app.includes('E.STEP_RACK_PRESETS')],
   ['Кнопка записи ведёт к настройкам микрофона', template.includes('href="#voiceInput"') && html.includes('href="#voiceInput"')],
   ['Адаптивная сетка для широких экранов', template.includes('@media (min-width:900px)') && html.includes('@media (min-width:900px)')],
   ['Сборка встроенной страницы выполняется в CI до тестов', workflow.includes('node scripts/build-studio.js') && workflow.indexOf('node scripts/build-studio.js') < workflow.indexOf('node scripts/studio-layout-check.js')],

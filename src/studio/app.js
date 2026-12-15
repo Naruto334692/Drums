@@ -244,6 +244,20 @@
     var s = E.SOUNDS.filter(function (x) { return x.id === p.sound; })[0];
     return s.name + (s.tonal ? ' ' + noteLabel(p.note) : '');
   }
+  function createRackChannels() {
+    return E.STEP_RACK_CHANNELS.map(function (channel) {
+      return {
+        id: channel.id,
+        name: channel.name,
+        sound: channel.sound,
+        note: channel.note,
+        steps: E.normalizeStepPattern(channel.steps),
+        gainDb: channel.gainDb,
+        enabled: true,
+      };
+    });
+  }
+
   function addTrack(t) {
     t.id = S.nextId++;
     if (t.gainDb == null) t.gainDb = t.kind === 'voice' || t.kind === 'file' ? 0 : -3;
@@ -1401,6 +1415,7 @@
     var t = trackId ? S.tracks.filter(function (x) { return x.id === trackId; })[0] : null;
     if (kind === 'inst') base.p = t ? Object.assign({}, t.params) : { inst: 'gt', n: 1, timbre: 'piano' };
     else if (kind === 'drums') base.p = t ? Object.assign({}, t.params) : { groove: 0 };
+    else if (kind === 'rack') { base.channels = createRackChannels(); base.name = 'Новый бит'; }
     else base.p = t ? Object.assign({}, t.params) : { sound: 'kick', note: 40, steps: E.SOUNDS[0].steps };
     base.repeats = t ? t.repeats : 0;
     S.panel = base;
@@ -1412,9 +1427,90 @@
     if (kind === 'drums') return E.renderGroove(p.groove, S.bpm);
     return E.renderSound(p.sound, p.note, p.steps, S.bpm);
   }
+  function previewRack(channels) {
+    var active = (channels || []).filter(function (channel) {
+      return channel.enabled && E.normalizeStepPattern(channel.steps).indexOf('x') >= 0;
+    });
+    if (!active.length) { status('Включи хотя бы один канал и добавь в него удары.', true); return; }
+    try {
+      var units = active.map(function (channel) {
+        var note = Number.isFinite(Number(channel.note)) ? Number(channel.note) : (SOUND_NOTE[channel.sound] || 45);
+        var pcm = E.renderSound(channel.sound, note, E.normalizeStepPattern(channel.steps), S.bpm).pcm;
+        return { pcm: pcm, gain: Math.pow(10, clamp(Number(channel.gainDb) || 0, -40, 6) / 20) };
+      });
+      var length = units.reduce(function (max, unit) { return Math.max(max, unit.pcm.length); }, 0);
+      var mix = new Float32Array(length);
+      var peak = 0;
+      units.forEach(function (unit) {
+        for (var i = 0; i < unit.pcm.length; i++) {
+          mix[i] += unit.pcm[i] * unit.gain;
+          peak = Math.max(peak, Math.abs(mix[i]));
+        }
+      });
+      if (peak > 0.95) {
+        var scale = 0.95 / peak;
+        for (var j = 0; j < mix.length; j++) mix[j] *= scale;
+      }
+      playPreview(mix, 1);
+      status('Предпрослушивание паттерна · ' + S.bpm + ' BPM.');
+    } catch (e) {
+      status('Не удалось прослушать паттерн: ' + e.message, true);
+    }
+  }
+
+  function commitRackPanel() {
+    var P = S.panel;
+    if (!P || P.kind !== 'rack') return;
+    var active = (P.channels || []).filter(function (channel) {
+      return channel.enabled && E.normalizeStepPattern(channel.steps).indexOf('x') >= 0;
+    });
+    if (!active.length) { status('Паттерн пустой: включи канал и добавь хотя бы один шаг.', true); return; }
+    if (S.tracks.length + active.length > 64) { status('В проекте достигнут лимит 64 дорожки. Удали лишние дорожки перед добавлением паттерна.', true); return; }
+
+    var prepared;
+    try {
+      prepared = active.map(function (channel) {
+        var sound = E.SOUNDS.filter(function (item) { return item.id === channel.sound; })[0];
+        if (!sound) throw new Error('Не найден звук канала «' + channel.name + '».');
+        var params = {
+          sound: sound.id,
+          note: clamp(Math.round(Number(channel.note) || SOUND_NOTE[sound.id] || 45), 24, 96),
+          steps: E.normalizeStepPattern(channel.steps),
+        };
+        return { channel: channel, sound: sound, params: params, unit: E.renderSound(params.sound, params.note, params.steps, S.bpm) };
+      });
+    } catch (e) {
+      status('Паттерн не добавлен: ' + e.message, true);
+      return;
+    }
+
+    var repeats = P.repeats > 0
+      ? clamp(Math.round(P.repeats), 1, 99)
+      : defaultRepeats(prepared[0].unit.pcm.length / RATE);
+    var rackName = String(P.name || 'Новый бит').trim().slice(0, 40) || 'Новый бит';
+    prepared.forEach(function (entry) {
+      var track = addTrack({
+        kind: 'sound',
+        params: entry.params,
+        repeats: repeats,
+        gainDb: clamp(Number(entry.channel.gainDb), -40, 6),
+      });
+      track.name = (rackName + ' · ' + entry.sound.name).slice(0, 120);
+      track.unit = entry.unit.pcm;
+      track.pk = E.peaksOf(entry.unit.pcm, 40);
+      track.repeats = repeats;
+      clampRepeats(track);
+    });
+
+    closePanel();
+    changed(true);
+    status('Step Sequencer добавлен: ' + prepared.length + ' отдельных синхронных дорожек.');
+  }
+
   function commitPanel() {
     var P = S.panel;
     if (!P) return;
+    if (P.kind === 'rack') { commitRackPanel(); return; }
     var unit;
     try { unit = panelUnit(P.p, P.kind); } catch (e) { status('Не получилось создать звук: ' + e.message, true); return; }
     if (!unit) { status('Такого упражнения нет.', true); return; }
@@ -1441,6 +1537,7 @@
     var repIn = h('input', { type: 'number', min: 1, max: 99, value: P.repeats || '', placeholder: 'авто', inputmode: 'numeric', style: 'width:84px', 'aria-label': 'Сколько раз повторить' });
     repIn.addEventListener('change', function () { P.repeats = parseInt(repIn.value, 10) || 0; });
     var preview = h('button', { type: 'button', text: '▶ Прослушать', onclick: function () {
+      if (P.kind === 'rack') { previewRack(P.channels); return; }
       try { var u = panelUnit(p, P.kind); if (u) playPreview(u.pcm, u.pcm.length / RATE < 3 ? 2 : 1); } catch (e) { status('Не получилось: ' + e.message, true); }
     } });
     var chipsOf = function (items, cur, onPick) {
@@ -1448,7 +1545,97 @@
         return h('button', { type: 'button', 'aria-pressed': String(cur(it, i)), text: it.name, onclick: function () { onPick(it, i); renderPanel(); } });
       }));
     };
-    if (P.kind === 'inst') {
+    if (P.kind === 'rack') {
+      panel.appendChild(h('p', { class: 'hint', text: 'Каждая строка — отдельный канал. Включай шаги, выбирай звук и уровень. При добавлении каналы станут синхронными дорожками Playlist.' }));
+      var nameIn = h('input', { type: 'text', maxlength: 40, value: P.name || 'Новый бит', placeholder: 'Название паттерна', 'aria-label': 'Название паттерна', style: 'flex:1 1 160px' });
+      nameIn.addEventListener('input', function () { P.name = nameIn.value.slice(0, 40); });
+      panel.appendChild(h('div', { class: 'row' }, h('label', { text: 'Паттерн' }), nameIn));
+
+      var rack = h('div', { class: 'rack-channels' });
+      P.channels.forEach(function (channel) {
+        var sound = E.SOUNDS.filter(function (item) { return item.id === channel.sound; })[0] || E.SOUNDS[0];
+        var soundSel = h('select', { 'aria-label': 'Звук канала ' + channel.name }, E.SOUNDS.map(function (item) {
+          return h('option', { value: item.id, text: item.name, selected: item.id === channel.sound });
+        }));
+        soundSel.addEventListener('change', function () {
+          channel.sound = soundSel.value;
+          var nextSound = E.SOUNDS.filter(function (item) { return item.id === channel.sound; })[0];
+          if (nextSound && nextSound.tonal) channel.note = SOUND_NOTE[channel.sound] || channel.note || 45;
+          renderPanel();
+        });
+
+        var enable = h('button', { class: 'sm', type: 'button', 'aria-pressed': String(!!channel.enabled), text: channel.enabled ? 'ВКЛ' : 'ВЫКЛ', 'aria-label': 'Включить канал ' + channel.name });
+        enable.addEventListener('click', function () {
+          channel.enabled = !channel.enabled;
+          enable.setAttribute('aria-pressed', String(channel.enabled));
+          enable.textContent = channel.enabled ? 'ВКЛ' : 'ВЫКЛ';
+        });
+
+        var head = h('div', { class: 'rack-channel-head' },
+          h('span', { class: 'rack-channel-name', text: channel.name }),
+          soundSel,
+          enable
+        );
+
+        var gain = h('input', { type: 'range', min: -24, max: 6, step: 1, value: channel.gainDb, 'aria-label': 'Громкость канала ' + channel.name });
+        var gainOut = h('output', { text: Number(channel.gainDb).toFixed(0) + ' дБ' });
+        gain.addEventListener('input', function () {
+          channel.gainDb = clamp(Number(gain.value), -24, 6);
+          gainOut.textContent = channel.gainDb.toFixed(0) + ' дБ';
+        });
+        var controls = h('div', { class: 'rack-channel-controls' },
+          h('label', { text: 'Уровень' }),
+          gain,
+          gainOut
+        );
+        if (sound.tonal) {
+          var noteOptions = [];
+          for (var midi = 24; midi <= 84; midi++) {
+            noteOptions.push(h('option', { value: midi, text: noteLabel(midi), selected: midi === Number(channel.note) }));
+          }
+          var noteSel = h('select', { 'aria-label': 'Нота канала ' + channel.name }, noteOptions);
+          noteSel.addEventListener('change', function () { channel.note = clamp(parseInt(noteSel.value, 10) || 36, 24, 84); });
+          controls.appendChild(h('label', { text: 'Нота' }));
+          controls.appendChild(noteSel);
+        }
+
+        var steps = h('div', { class: 'rack-steps' });
+        for (var step = 0; step < 16; step++) {
+          (function (stepIndex) {
+            var activeStep = channel.steps[stepIndex] === 'x';
+            var cell = h('button', {
+              type: 'button',
+              'aria-pressed': String(activeStep),
+              'aria-label': channel.name + ', шаг ' + (stepIndex + 1),
+              text: String(stepIndex + 1),
+            });
+            cell.addEventListener('click', function () {
+              var chars = E.normalizeStepPattern(channel.steps).split('');
+              chars[stepIndex] = chars[stepIndex] === 'x' ? '-' : 'x';
+              channel.steps = chars.join('');
+              cell.setAttribute('aria-pressed', String(chars[stepIndex] === 'x'));
+            });
+            steps.appendChild(cell);
+          })(step);
+        }
+
+        rack.appendChild(h('div', { class: 'rack-channel' },
+          head,
+          controls,
+          h('div', { class: 'rack-step-scroll' }, steps)
+        ));
+      });
+      panel.appendChild(rack);
+      panel.appendChild(h('div', { class: 'chips' }, E.STEP_RACK_PRESETS.map(function (preset) {
+        return h('button', { type: 'button', text: preset.name, onclick: function () {
+          P.channels.forEach(function (channel) {
+            if (preset.patterns[channel.id]) channel.steps = E.normalizeStepPattern(preset.patterns[channel.id], channel.steps);
+          });
+          renderPanel();
+        } });
+      })));
+      panel.appendChild(h('p', { class: 'hint', text: '16 шагов = один такт 4/4. Шаги синхронизированы с BPM. После добавления каждый канал можно отдельно перемещать, отключать, обрабатывать и регулировать в Playlist.' }));
+    } else if (P.kind === 'inst') {
       var instSel = h('select', { 'aria-label': 'Инструмент' }, E.INSTRUMENTS.map(function (i) { return h('option', { value: i.id, text: i.name, selected: i.id === p.inst }); }));
       instSel.addEventListener('change', function () { p.inst = instSel.value; p.n = clamp(p.n, 1, E.pieceCount(p.inst)); renderPanel(); });
       var numIn = h('input', { type: 'number', min: 1, max: E.pieceCount(p.inst), value: p.n, inputmode: 'numeric', style: 'width:92px', 'aria-label': 'Номер упражнения' });
@@ -1501,7 +1688,7 @@
     }
     panel.appendChild(h('div', { class: 'row' }, h('label', { text: 'Повторов' }), repIn, preview));
     panel.appendChild(h('div', { class: 'row' },
-      h('button', { class: 'primary grow', type: 'button', text: editing ? 'Применить' : 'Добавить на дорожку', onclick: commitPanel }),
+      h('button', { class: 'primary grow', type: 'button', text: editing ? 'Применить' : (P.kind === 'rack' ? 'Добавить каналы в Playlist' : 'Добавить на дорожку'), onclick: commitPanel }),
       h('button', { type: 'button', text: 'Отмена', onclick: closePanel })));
     box.appendChild(panel);
   }

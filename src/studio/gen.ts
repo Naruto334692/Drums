@@ -387,6 +387,35 @@ export const SOUNDS: SoundDef[] = [
   },
 ];
 
+
+/** Каналы и готовые рисунки для многоканального Step Sequencer. */
+export const STEP_RACK_CHANNELS = [
+  { id: 'kick', name: 'Бочка', sound: 'kick', note: 40, steps: 'x---x---x---x---', gainDb: -3 },
+  { id: 'snare', name: 'Малый', sound: 'snare', note: 40, steps: '----x-------x---', gainDb: -5 },
+  { id: 'hat', name: 'Закрытый хэт', sound: 'hat', note: 40, steps: 'x-x-x-x-x-x-x-x-', gainDb: -9 },
+  { id: 'clap', name: 'Хлопок', sound: 'clap', note: 40, steps: '----x-------x---', gainDb: -8 },
+  { id: 'sub', name: 'Бас 808', sound: 'sub', note: 36, steps: 'x-----x-----x---', gainDb: -8 },
+] as const;
+
+export const STEP_RACK_PRESETS = [
+  { id: 'rock', name: 'Rock', patterns: { kick: 'x---x---x---x---', snare: '----x-------x---', hat: 'x-x-x-x-x-x-x-x-', clap: '----x-------x---', sub: 'x-----x-----x---' } },
+  { id: 'trap', name: 'Trap', patterns: { kick: 'x-----x---x-----', snare: '--------x-------', hat: 'x-xx-x-x-x-xx-x-', clap: '--------x-------', sub: 'x-----x---x-----' } },
+  { id: 'house', name: 'House', patterns: { kick: 'x---x---x---x---', snare: '----x-------x---', hat: '--x---x---x---x-', clap: '----x-------x---', sub: 'x-----x-----x---' } },
+  { id: 'clear', name: 'Очистить', patterns: { kick: '----------------', snare: '----------------', hat: '----------------', clap: '----------------', sub: '----------------' } },
+] as const;
+
+/** Возвращает безопасный рисунок ровно из 16 шестнадцатых шагов. */
+export function normalizeStepPattern(value: unknown, fallback = '----------------'): string {
+  const safeFallback = typeof fallback === 'string' && fallback.length === 16
+    ? fallback.replace(/[^x-]/g, '-')
+    : '----------------';
+  const source = typeof value === 'string' ? value : '';
+  return Array.from({ length: 16 }, (_, index) => {
+    const char = source[index];
+    return char === 'x' || char === '-' ? char : safeFallback[index];
+  }).join('');
+}
+
 export const NOTE_NAMES = ['До', 'До#', 'Ре', 'Ре#', 'Ми', 'Фа', 'Фа#', 'Соль', 'Соль#', 'Ля', 'Ля#', 'Си'];
 
 /** Звук по шагам: steps — строка из 16 символов, «x» играет звук. Возвращает один такт 4/4 */

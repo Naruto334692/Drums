@@ -219,6 +219,34 @@ label { font-size: 12px; color: var(--muted); }
 .grid16 button:nth-child(4n+1) { border-color: rgba(168,255,0,.3); }
 .grid16 button[aria-pressed="true"] { background: var(--lime); color: var(--onlime); border-color: var(--lime); box-shadow: var(--glow-l-box); }
 
+/* ─── Multi-channel Step Sequencer ────────────────────────────────── */
+.rack-channels { display:grid; gap:8px; }
+.rack-channel {
+  min-width:0; display:grid; gap:7px; padding:8px;
+  border:1px solid rgba(168,255,0,.18); border-left:2px solid var(--lime);
+  border-radius:6px; background:linear-gradient(110deg,rgba(168,255,0,.035),transparent 55%),#060605;
+}
+.rack-channel-head {
+  display:grid; grid-template-columns:minmax(74px,.65fr) minmax(110px,1.35fr) auto;
+  align-items:center; gap:6px;
+}
+.rack-channel-name { color:var(--ink); font:800 11px var(--mono); letter-spacing:.08em; text-transform:uppercase; }
+.rack-channel-head select { width:100%; min-width:0; }
+.rack-channel-controls { display:grid; grid-template-columns:52px minmax(70px,1fr) 48px; align-items:center; gap:7px; }
+.rack-channel-controls label { font-size:11px; }
+.rack-channel-controls output { color:var(--lime); font:600 11px var(--mono); text-align:right; }
+.rack-channel-controls input[type="range"] { min-width:0; }
+.rack-step-scroll { width:100%; overflow-x:auto; padding-bottom:3px; scrollbar-width:thin; }
+.rack-steps { display:grid; grid-template-columns:repeat(16,minmax(22px,1fr)); gap:3px; min-width:405px; }
+.rack-steps button { min-width:0; min-height:32px; padding:0 2px; border-radius:3px; font:700 10px var(--mono); }
+.rack-steps button:nth-child(4n+1) { border-color:rgba(168,255,0,.48); }
+.rack-steps button[aria-pressed="true"] { color:#030400; background:var(--lime); border-color:var(--lime); box-shadow:var(--glow-l-box); }
+@media (max-width:520px) {
+  .rack-channel { padding:7px 6px; }
+  .rack-channel-head { grid-template-columns:66px minmax(95px,1fr) 48px; }
+  .rack-channel-controls { grid-template-columns:46px minmax(70px,1fr) 42px; }
+}
+
 /* ─── Panel ───────────────────────────────────────────────────────── */
 .panel { border: 1px solid rgba(252,238,10,.1); border-radius: 6px; padding: 8px; display: flex; flex-direction: column; gap: 7px; background: #050504; }
 
@@ -434,6 +462,7 @@ header { position: relative; }
       <button type="button" data-add="inst">Инструмент</button>
       <button type="button" data-add="drums">Барабаны</button>
       <button type="button" data-add="sound">Звук</button>
+      <button type="button" data-add="rack">Step Sequencer</button>
       <button type="button" data-add="file">Свой файл</button>
     </div>
     <input id="file" type="file" accept="audio/*,.wav,.mp3,.m4a,.ogg,.flac" hidden>
