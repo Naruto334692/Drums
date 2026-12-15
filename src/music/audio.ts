@@ -323,8 +323,9 @@ function renderMusic(score: Score, bpm: number, timbre: Timbre, loopSamples: num
         let b: Buf;
         if (pitchStart !== 0 || pitchEnd !== 0) {
           // Generate extra source samples for downward bends, then resample the note with a linear pitch envelope.
-          const lowest = Math.min(pitchStart, pitchEnd);
-          const sourceLength = Math.ceil(len * Math.pow(2, Math.max(0, -lowest) / 12)) + 8;
+          const highest = Math.max(pitchStart, pitchEnd);
+          // The source must cover the fastest playback ratio (up to 2× at +12 semitones).
+          const sourceLength = Math.ceil(len * Math.pow(2, Math.max(0, highest) / 12)) + 8;
           const source = keyNote(timbre, n.m, sourceLength);
           b = resample(source, (t) => {
             const progress = Math.min(1, t / Math.max(0.01, sound));

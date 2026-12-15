@@ -173,10 +173,11 @@ async function main() {
     const risingPitch = renderPianoRoll([{
       midi: 60, step: 0, length: 16, velocity: 127, pitchStart: 0, pitchEnd: 12,
     }], 1, 120, 'organ').pcm;
-    ok('Piano Roll: огибающая высоты меняет звук и сохраняет конечные PCM-отсчёты',
+    ok('Piano Roll: огибающая высоты меняет звук и не обрезает хвост ноты при подъёме тона',
       flatPitch.length === risingPitch.length &&
       flatPitch.some((sample, index) => Math.abs(sample - risingPitch[index]) > 1e-4) &&
-      risingPitch.every(Number.isFinite));
+      risingPitch.every(Number.isFinite) &&
+      rmsAt(risingPitch, 1.45, 1.6) > 0.01);
   }
 
   // Audio trim: sample-accurate, non-destructive source slicing.
