@@ -277,13 +277,17 @@ function renderMusic(score: Score, bpm: number, timbre: Timbre, loopSamples: num
   const inst: InstId = score.inst;
   const hasChords = !!score.shapes || score.evs.some((e) => e.chord && !e.slash);
   /** Equal-power pan: сохраняет субъективную громкость при перемещении ноты по стереополю. */
-  const add = (b: Buf, at: number, len: number, fadeFrom: number, gain: number, pan: number) => {
+  const add = (
+    b: Buf, at: number, len: number, fadeFrom: number, gain: number, pan: number,
+    gainCurve?: (progress: number) => number,
+  ) => {
     let idx = at % loopSamples;
     const angle = (Math.max(-1, Math.min(1, pan)) + 1) * Math.PI / 4;
     const left = Math.cos(angle), right = Math.sin(angle);
     const span = Math.max(1, len - fadeFrom);
     for (let i = 0; i < len; i++) {
-      const sample = b[i] * (i < fadeFrom ? gain : (gain * (len - i)) / span);
+      const envelope = gainCurve ? gainCurve(Math.min(1, i / Math.max(1, fadeFrom))) : 1;
+      const sample = b[i] * (i < fadeFrom ? gain : (gain * (len - i)) / span) * envelope;
       mixL[idx] += sample * left;
       mixR[idx] += sample * right;
       if (++idx === loopSamples) idx = 0;
@@ -312,10 +316,32 @@ function renderMusic(score: Score, bpm: number, timbre: Timbre, loopSamples: num
       if (inst === 'sy') {
         const rel = timbre === 'pad' ? 0.28 : timbre === 'organ' ? 0.06 : 0.16;
         const len = Math.round((sound + rel) * SR);
-        const b = keyNote(timbre, n.m, len);
+        const pitchStart = typeof n.pitchStart === 'number' && Number.isFinite(n.pitchStart)
+          ? Math.max(-12, Math.min(12, n.pitchStart)) : 0;
+        const pitchEnd = typeof n.pitchEnd === 'number' && Number.isFinite(n.pitchEnd)
+          ? Math.max(-12, Math.min(12, n.pitchEnd)) : 0;
+        let b: Buf;
+        if (pitchStart !== 0 || pitchEnd !== 0) {
+          // Generate extra source samples for downward bends, then resample the note with a linear pitch envelope.
+          const lowest = Math.min(pitchStart, pitchEnd);
+          const sourceLength = Math.ceil(len * Math.pow(2, Math.max(0, -lowest) / 12)) + 8;
+          const source = keyNote(timbre, n.m, sourceLength);
+          b = resample(source, (t) => {
+            const progress = Math.min(1, t / Math.max(0.01, sound));
+            const semitones = pitchStart + (pitchEnd - pitchStart) * progress;
+            return Math.pow(2, semitones / 12);
+          }, len);
+        } else {
+          b = keyNote(timbre, n.m, len);
+        }
         const gain = ((timbre === 'piano' ? 0.5 : timbre === 'organ' ? 0.32 : 0.45) * velocity) / Math.sqrt(Math.max(1, e.n.length)) ** 0.6;
+        const gainStart = typeof n.gainStart === 'number' && Number.isFinite(n.gainStart)
+          ? Math.max(0, Math.min(100, n.gainStart)) : 100;
+        const gainEnd = typeof n.gainEnd === 'number' && Number.isFinite(n.gainEnd)
+          ? Math.max(0, Math.min(100, n.gainEnd)) : 100;
+        const gainCurve = (progress: number) => (gainStart + (gainEnd - gainStart) * progress) / 100;
         // у пианино нота отпускается раньше, чем кончается: пока клавиша нажата, звук затухает сам
-        add(b, at, len, Math.round(sound * SR), gain, notePan(inst, e, n, k, notes.length));
+        add(b, at, len, Math.round(sound * SR), gain, notePan(inst, e, n, k, notes.length), gainCurve);
         return;
       }
       const eg = inst === 'eg';

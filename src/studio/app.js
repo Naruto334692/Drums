@@ -1773,6 +1773,32 @@
       else P.defaultVelocity = value;
       velocityOut.textContent = String(value);
     });
+    function envelopeControl(label, field, min, max, step, fallback, suffix, decimals) {
+      var value = selectedNote && typeof selectedNote[field] === 'number' ? selectedNote[field] : fallback;
+      var input = h('input', {
+        type: 'range', min: min, max: max, step: step, value: value,
+        disabled: !selectedNote, 'aria-label': label,
+      });
+      var output = h('output', { class: 'piano-envelope-value', text: Number(value).toFixed(decimals || 0) + suffix });
+      input.addEventListener('input', function () {
+        if (!selectedNote) return;
+        var next = Number(input.value);
+        selectedNote[field] = next;
+        output.textContent = next.toFixed(decimals || 0) + suffix;
+      });
+      return h('div', { class: 'piano-envelope-control' },
+        h('label', { text: label }), input, output
+      );
+    }
+    var envelope = h('div', { class: 'piano-envelope' },
+      h('div', { class: 'piano-inspector-title', text: 'Огибающая выбранной ноты' }),
+      h('div', { class: 'piano-envelope-grid' },
+        envelopeControl('Громкость · начало', 'gainStart', 0, 100, 1, 100, '%'),
+        envelopeControl('Громкость · конец', 'gainEnd', 0, 100, 1, 100, '%'),
+        envelopeControl('Высота · начало', 'pitchStart', -12, 12, 0.5, 0, ' st', 1),
+        envelopeControl('Высота · конец', 'pitchEnd', -12, 12, 0.5, 0, ' st', 1)
+      )
+    );
     var noteInfo = selectedNote
       ? 'Выбрана ' + noteLabel(selectedNote.midi) + ' · шаг ' + (selectedNote.step + 1)
       : 'Нота не выбрана · новые ноты добавятся со стандартными параметрами';
@@ -1811,7 +1837,8 @@
       )
     );
     panel.appendChild(inspector);
-    panel.appendChild(h('p', { class: 'hint', text: 'Нажимай на пустые клетки, чтобы добавлять ноты. Ширина цветного блока показывает длительность; можно выбрать ноту, изменить длину и velocity. Паттерн использует темп проекта.' }));
+    panel.appendChild(envelope);
+    panel.appendChild(h('p', { class: 'hint', text: 'Огибающая линейно изменяет громкость и высоту от начала до конца выбранной ноты. Старая MIDI-нота без этих параметров звучит как раньше.' }));
   }
 
   function commitPanel() {

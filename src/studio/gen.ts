@@ -425,6 +425,12 @@ export interface PianoRollNote {
   length: number;
   /** MIDI velocity: 1…127. */
   velocity: number;
+  /** Огибающая уровня, начало/конец в процентах. Необязательна для старых проектов. */
+  gainStart?: number;
+  gainEnd?: number;
+  /** Огибающая высоты в полутонах относительно базовой ноты. */
+  pitchStart?: number;
+  pitchEnd?: number;
 }
 
 /** Проверяет MIDI-данные редактора и возвращает независимый, ограниченный набор нот. */
@@ -452,7 +458,20 @@ export function normalizePianoRollNotes(value: unknown, barsValue: number): Pian
     const key = midi + ':' + step;
     if (seen.has(key)) continue;
     seen.add(key);
-    notes.push({ midi, step, length, velocity });
+    const note: PianoRollNote = { midi, step, length, velocity };
+    for (const field of ['gainStart', 'gainEnd'] as const) {
+      const rawValue = raw[field];
+      if (typeof rawValue === 'number' && Number.isFinite(rawValue)) {
+        note[field] = Math.max(0, Math.min(100, Math.round(rawValue)));
+      }
+    }
+    for (const field of ['pitchStart', 'pitchEnd'] as const) {
+      const rawValue = raw[field];
+      if (typeof rawValue === 'number' && Number.isFinite(rawValue)) {
+        note[field] = Math.round(Math.max(-12, Math.min(12, rawValue)) * 10) / 10;
+      }
+    }
+    notes.push(note);
   }
   return notes.sort((a, b) => a.step - b.step || a.midi - b.midi);
 }
@@ -556,16 +575,10 @@ export function pastePianoRollNote(
   const notes = normalizePianoRollNotes(value, bars);
   if (!clipboardValue || typeof clipboardValue !== 'object' || !Number.isFinite(stepValue) || notes.length >= 128) return notes;
   const raw = clipboardValue as Record<string, unknown>;
-  const midiValue = Number(raw.midi), lengthValue = Number(raw.length), velocityValue = Number(raw.velocity);
-  if (![midiValue, lengthValue, velocityValue].every(Number.isFinite)) return notes;
   const step = Math.round(stepValue);
   if (step < 0 || step >= maxSteps) return notes;
-  const note: PianoRollNote = {
-    midi: Math.max(24, Math.min(96, Math.round(midiValue))),
-    step,
-    length: Math.max(1, Math.min(maxSteps - step, Math.round(lengthValue))),
-    velocity: Math.max(1, Math.min(127, Math.round(velocityValue))),
-  };
+  const note = normalizePianoRollNotes([{ ...raw, step }], bars)[0];
+  if (!note) return notes;
   const collides = notes.some((other) =>
     other.midi === note.midi &&
     note.step < other.step + other.length &&
@@ -600,7 +613,11 @@ export function renderPianoRoll(
       return {
         t: note.step * 3 + (note.step % 4 === 2 ? swingTicks : 0),
         d: note.length * 3,
-        n: [{ m: note.midi, l: pitch.l, a: pitch.a, o: pitch.o, velocity: note.velocity / 127 }],
+        n: [{
+          m: note.midi, l: pitch.l, a: pitch.a, o: pitch.o, velocity: note.velocity / 127,
+          gainStart: note.gainStart, gainEnd: note.gainEnd,
+          pitchStart: note.pitchStart, pitchEnd: note.pitchEnd,
+        }],
       };
     }),
   };

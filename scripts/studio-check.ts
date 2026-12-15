@@ -91,6 +91,21 @@ async function main() {
     const shortened = resizePianoRollNote(source, 2, 60, 0, 2);
     ok('Piano Roll: позволяет укорачивать ноту до одного шага и менее',
       shortened[0].length === 2);
+    const enveloped = normalizePianoRollNotes([{
+      midi: 60, step: 0, length: 8, velocity: 90,
+      gainStart: -30, gainEnd: 145, pitchStart: -18.6, pitchEnd: 7.25,
+    }], 1)[0];
+    ok('Piano Roll: нормализует диапазоны огибающих громкости и высоты',
+      enveloped.gainStart === 0 && enveloped.gainEnd === 100 &&
+      enveloped.pitchStart === -12 && enveloped.pitchEnd === 7.3);
+    const envelopeClipboard = copyPianoRollNote([{
+      midi: 60, step: 0, length: 4, velocity: 96,
+      gainStart: 25, gainEnd: 80, pitchStart: -2, pitchEnd: 5,
+    }], 1, 60, 0);
+    const envelopePaste = pastePianoRollNote([], 1, envelopeClipboard, 8)[0];
+    ok('Piano Roll: копирование/вставка сохраняет огибающие MIDI-ноты',
+      envelopePaste?.gainStart === 25 && envelopePaste.gainEnd === 80 &&
+      envelopePaste.pitchStart === -2 && envelopePaste.pitchEnd === 5);
     const quantized = quantizePianoRollNotes([
       { midi: 60, step: 0, length: 1, velocity: 100 },
       { midi: 60, step: 1, length: 1, velocity: 90 },
@@ -138,6 +153,21 @@ async function main() {
     ], 1, 120, 'organ').pcm;
     ok('Piano Roll: velocity меняет относительную громкость повторных нот',
       rmsAt(dynamic, 1.04, 1.12) < rmsAt(dynamic, 0.04, 0.12) * 0.5);
+    const swell = renderPianoRoll([{
+      midi: 60, step: 0, length: 16, velocity: 127, gainStart: 0, gainEnd: 100,
+    }], 1, 120, 'organ').pcm;
+    ok('Piano Roll: огибающая громкости нарастает от тихого начала к полному уровню',
+      rmsAt(swell, 0.25, 0.4) < rmsAt(swell, 1.45, 1.6) * 0.25);
+    const flatPitch = renderPianoRoll([{
+      midi: 60, step: 0, length: 16, velocity: 127, pitchStart: 0, pitchEnd: 0,
+    }], 1, 120, 'organ').pcm;
+    const risingPitch = renderPianoRoll([{
+      midi: 60, step: 0, length: 16, velocity: 127, pitchStart: 0, pitchEnd: 12,
+    }], 1, 120, 'organ').pcm;
+    ok('Piano Roll: огибающая высоты меняет звук и сохраняет конечные PCM-отсчёты',
+      flatPitch.length === risingPitch.length &&
+      flatPitch.some((sample, index) => Math.abs(sample - risingPitch[index]) > 1e-4) &&
+      risingPitch.every(Number.isFinite));
   }
 
   // Audio trim: sample-accurate, non-destructive source slicing.
