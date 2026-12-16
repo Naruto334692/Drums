@@ -53,7 +53,7 @@
   }
   function historyKey(s) {
     return JSON.stringify({bpm:s.bpm,metro:s.metro,countIn:s.countIn,latency:s.latency,settings:s.settings,preset:s.preset,
-      tracks:s.tracks.map(function(t){return {id:t.id,kind:t.kind,name:t.name,gainDb:t.gainDb,pan:t.pan,mute:t.mute,solo:t.solo,offset:t.offset,sourceLength:t.L?t.L.length:(t.unit?t.unit.length:0),rightLength:t.R?t.R.length:0,fadeInMs:t.fadeInMs||0,fadeOutMs:t.fadeOutMs||0,trimStartSample:clipStartSample(t),trimEndSample:clipEndSample(t),params:t.params,fx:t.fx,automation:t.automation,repeats:t.repeats,clean:t.clean};})});
+      tracks:s.tracks.map(function(t){return {id:t.id,kind:t.kind,name:t.name,gainDb:t.gainDb,pan:t.pan,mute:t.mute,solo:t.solo,offset:t.offset,sourceLength:t.L?t.L.length:(t.unit?t.unit.length:0),rightLength:t.R?t.R.length:0,fadeInMs:t.fadeInMs||0,fadeOutMs:t.fadeOutMs||0,sourceId:t.L?audioSourceId(t):undefined,segmentStartSample:t.L?clipSegmentStartSample(t):undefined,segmentEndSample:t.L?clipSegmentEndSample(t):undefined,trimStartSample:t.L?clipStartSample(t):undefined,trimEndSample:t.L?clipEndSample(t):undefined,params:t.params,fx:t.fx,automation:t.automation,repeats:t.repeats,clean:t.clean};})});
   }
   function historyButtons() {
     ['undo1','undo2','undo3'].forEach(function(id,i){$(id).disabled=undoStack.length<i+1;});
@@ -199,16 +199,34 @@
     if (hasReverb) tail += 2.5;
     return tail;
   }
+  function audioSourceId(t) {
+    return t && Number.isSafeInteger(t.sourceId) && t.sourceId > 0 ? t.sourceId : (t ? t.id : 0);
+  }
+  function audioStorageKey(t) {
+    return 'a:' + audioSourceId(t);
+  }
+  function clipSegmentStartSample(t) {
+    if (!t || !t.L) return 0;
+    var value = Number(t.segmentStartSample);
+    return Number.isSafeInteger(value) && value >= 0 && value < t.L.length ? value : 0;
+  }
+  function clipSegmentEndSample(t) {
+    if (!t || !t.L) return 0;
+    var start = clipSegmentStartSample(t);
+    var value = Number(t.segmentEndSample);
+    return Number.isSafeInteger(value) && value > start && value <= t.L.length ? value : t.L.length;
+  }
   function clipStartSample(t) {
     if (!t || !t.L) return 0;
+    var segmentStart = clipSegmentStartSample(t), segmentEnd = clipSegmentEndSample(t);
     var value = Number(t.trimStartSample);
-    return Number.isSafeInteger(value) && value >= 0 && value < t.L.length ? value : 0;
+    return Number.isSafeInteger(value) && value >= segmentStart && value < segmentEnd ? value : segmentStart;
   }
   function clipEndSample(t) {
     if (!t || !t.L) return 0;
-    var start = clipStartSample(t);
+    var segmentEnd = clipSegmentEndSample(t), start = clipStartSample(t);
     var value = Number(t.trimEndSample);
-    return Number.isSafeInteger(value) && value > start && value <= t.L.length ? value : t.L.length;
+    return Number.isSafeInteger(value) && value > start && value <= segmentEnd ? value : segmentEnd;
   }
   function clipLengthSamples(t) {
     return Math.max(0, clipEndSample(t) - clipStartSample(t));
@@ -217,7 +235,8 @@
     return t.offset / 1000 + clipStartSample(t) / RATE;
   }
   function setClipRegion(t, startSample, endSample) {
-    var region = E.normalizeClipRegion(t.L.length, startSample, endSample, RATE);
+    var region = E.normalizeClipRegion(t.L.length, startSample, endSample, RATE, 20,
+      clipSegmentStartSample(t), clipSegmentEndSample(t));
     t.trimStartSample = region.startSample;
     t.trimEndSample = region.endSample;
     return region;
@@ -292,6 +311,17 @@
     if (t.gainDb == null) t.gainDb = t.kind === 'voice' || t.kind === 'file' ? 0 : -3;
     t.pan = t.pan || 0; t.mute = !!t.mute; t.solo = !!t.solo; t.offset = t.offset || 0; t.fx = E.normalizeTrackFx(t.fx);
     t.automation = E.normalizeTrackAutomation(t.automation);
+    if (t.L) {
+      if (!Number.isSafeInteger(t.sourceId) || t.sourceId <= 0) t.sourceId = t.id;
+      if (!Number.isSafeInteger(t.segmentStartSample)) t.segmentStartSample = 0;
+      if (!Number.isSafeInteger(t.segmentEndSample)) t.segmentEndSample = t.L.length;
+      if (!Number.isSafeInteger(t.trimStartSample)) t.trimStartSample = t.segmentStartSample;
+      if (!Number.isSafeInteger(t.trimEndSample)) t.trimEndSample = t.segmentEndSample;
+      var audioRegion = E.normalizeClipRegion(t.L.length, t.trimStartSample, t.trimEndSample, RATE, 20,
+        t.segmentStartSample, t.segmentEndSample);
+      t.trimStartSample = audioRegion.startSample;
+      t.trimEndSample = audioRegion.endSample;
+    }
     S.tracks.push(t);
     return t;
   }
@@ -418,7 +448,7 @@
       t.clean ? 1 : 0,
       generated ? 0 : (t.fadeInMs || 0),
       generated ? 0 : (t.fadeOutMs || 0),
-      hasTimedSourceAutomation ? t.offset : 0,
+      hasTimedSourceAutomation ? trackStartSec(t) : 0,
       JSON.stringify(t.fx || {}),
       JSON.stringify(sourceAutomation)
     ].join('|');
@@ -1395,6 +1425,8 @@
               projectDuration: projDur(),
               startSample: clipStartSample(t),
               endSample: clipEndSample(t),
+              segmentStartSample: clipSegmentStartSample(t),
+              segmentEndSample: clipSegmentEndSample(t),
               sample: edge === 'left' ? clipStartSample(t) : clipEndSample(t),
               moved: false
             };
@@ -1411,8 +1443,8 @@
             var deltaSamples = Math.round((dx / Math.max(1, g.laneWidth)) * g.projectDuration * RATE);
             var minSamples = Math.round(RATE * 0.02);
             g.sample = edge === 'left'
-              ? clamp(g.startSample + deltaSamples, 0, Math.max(0, g.endSample - minSamples))
-              : clamp(g.endSample + deltaSamples, g.startSample + minSamples, t.L.length);
+              ? clamp(g.startSample + deltaSamples, g.segmentStartSample, Math.max(g.segmentStartSample, g.endSample - minSamples))
+              : clamp(g.endSample + deltaSamples, g.startSample + minSamples, g.segmentEndSample);
             positionTrimHandles(edge === 'left' ? g.sample : g.startSample, edge === 'right' ? g.sample : g.endSample);
           });
           function finishTrim(ev, cancelled) {
@@ -1580,8 +1612,8 @@
         var row = h('div', { class: 'row' });
         if (t.L && (t.kind === 'file' || t.kind === 'voice')) {
           var durationSec = t.L.length / RATE;
-          var trimStart = h('input', { type: 'number', min: 0, max: Math.max(0, durationSec - 0.02), step: 0.001, value: (clipStartSample(t) / RATE).toFixed(3), inputmode: 'decimal', 'aria-label': 'Начало фрагмента, секунды', style: 'width:86px' });
-          var trimEnd = h('input', { type: 'number', min: 0.02, max: durationSec, step: 0.001, value: (clipEndSample(t) / RATE).toFixed(3), inputmode: 'decimal', 'aria-label': 'Конец фрагмента, секунды', style: 'width:86px' });
+          var trimStart = h('input', { type: 'number', min: clipSegmentStartSample(t) / RATE, max: Math.max(clipSegmentStartSample(t), clipEndSample(t) - Math.round(RATE * 0.02)) / RATE, step: 0.001, value: (clipStartSample(t) / RATE).toFixed(3), inputmode: 'decimal', 'aria-label': 'Начало фрагмента, секунды', style: 'width:86px' });
+          var trimEnd = h('input', { type: 'number', min: (clipStartSample(t) + Math.round(RATE * 0.02)) / RATE, max: clipSegmentEndSample(t) / RATE, step: 0.001, value: (clipEndSample(t) / RATE).toFixed(3), inputmode: 'decimal', 'aria-label': 'Конец фрагмента, секунды', style: 'width:86px' });
           var trimButton = h('button', { class: 'sm', type: 'button', text: 'Применить границы', onclick: function () {
             try {
               var fromSample = Math.round(Number(trimStart.value) * RATE);
@@ -1593,12 +1625,22 @@
               status(error && error.message ? error.message : 'Не удалось изменить границы фрагмента.', true);
             }
           } });
+          var resetTrim = h('button', { class: 'sm', type: 'button', text: 'Сбросить обрезку', onclick: function () {
+            try {
+              setClipRegion(t, clipSegmentStartSample(t), clipSegmentEndSample(t));
+              changed(true, t.id);
+              status('Показан весь исходный сегмент. PCM не изменён.');
+            } catch (error) {
+              status(error && error.message ? error.message : 'Не удалось восстановить границы.', true);
+            }
+          } });
           card.appendChild(h('div', { class: 'row' },
             h('label', { text: 'Нарезка · с' }),
             trimStart,
             h('span', { class: 'muted small', text: 'до' }),
             trimEnd,
-            trimButton
+            trimButton,
+            resetTrim
           ));
         }
         if (t.kind === 'voice') {
@@ -1649,6 +1691,8 @@
     var position = S.pos;
     var activeStart = clipStartSample(t);
     var activeEnd = clipEndSample(t);
+    var segmentStart = clipSegmentStartSample(t);
+    var segmentEnd = clipSegmentEndSample(t);
     var clipStart = trackStartSec(t);
     var clipEnd = clipStart + (activeEnd - activeStart) / RATE;
     var splitSample = Math.round((position - clipStart) * RATE);
@@ -1661,34 +1705,35 @@
     }
 
     try {
-      var activeL = t.L.subarray(activeStart, activeEnd);
-      var activeR = t.R ? t.R.subarray(activeStart, activeEnd) : null;
-      var split = E.splitPcmAt(activeL, activeR, splitSample, RATE);
+      var splitAbsoluteSample = activeStart + splitSample;
+      var originalSourceId = audioSourceId(t);
       var originalName = String(t.name || 'Аудио').slice(0, 100);
       var originalFadeIn = t.fadeInMs || 0;
       var originalFadeOut = t.fadeOutMs || 0;
-      var rightOffset = clipStart * 1000 + splitSample / RATE * 1000;
 
       // Сбрасываем только DSP-кэш изменившегося исходника. Сэмплы не нормализуются и не перекодируются.
       trackAudioCache.delete(t);
-      t.L = split.left.L;
-      t.R = split.left.R;
-      t.trimStartSample = 0;
-      t.trimEndSample = t.L.length;
-      t.offset = clipStart * 1000;
+      // Оба клипа сохраняют ссылки на полный исходный PCM; меняются только границы сегментов.
+      t.sourceId = originalSourceId;
+      t.segmentStartSample = segmentStart;
+      t.segmentEndSample = splitAbsoluteSample;
+      t.trimEndSample = splitAbsoluteSample;
       t.name = (originalName + ' · 1').slice(0, 120);
       t.fadeInMs = originalFadeIn;
       t.fadeOutMs = 0;
-      computePeaks(t);
 
+      if (!t.pk) computePeaks(t);
       var rightTrack = addTrack({
         kind: t.kind,
         name: (originalName + ' · 2').slice(0, 120),
-        L: split.right.L,
-        R: split.right.R,
-        trimStartSample: 0,
-        trimEndSample: split.right.L.length,
-        offset: rightOffset,
+        L: t.L,
+        R: t.R,
+        sourceId: originalSourceId,
+        segmentStartSample: splitAbsoluteSample,
+        segmentEndSample: segmentEnd,
+        trimStartSample: splitAbsoluteSample,
+        trimEndSample: activeEnd,
+        offset: t.offset,
         gainDb: t.gainDb,
         pan: t.pan,
         mute: t.mute,
@@ -1699,9 +1744,10 @@
         fadeInMs: 0,
         fadeOutMs: originalFadeOut
       });
-      computePeaks(rightTrack);
+      // Waveform peaks refer to the unchanged full source, so both clips share them.
+      rightTrack.pk = t.pk;
 
-      // Пишем PCM обеих частей в IndexedDB и фиксируем операцию в истории undo/redo.
+      // Сохраняем один полный PCM-исходник по sourceId, а две границы сегментов — в метаданных.
       changed(true, t.id);
       saveSoon(rightTrack.id);
       status('Дорожка разрезана на две части в позиции ' + position.toFixed(3) +
@@ -1716,17 +1762,27 @@
   }
   function audioTracksAreJoinable(left, right) {
     if (!isAudioLane(left) || !isAudioLane(right) || left.kind !== right.kind ||
-        (!!left.R !== !!right.R) || left.L.length === 0 || right.L.length === 0) return false;
-    var expectedRightOffset = trackStartSec(left) * 1000 + clipLengthSamples(left) / RATE * 1000;
-    if (Math.abs(trackStartSec(right) * 1000 - expectedRightOffset) > 500 / RATE) return false;
+        (!!left.R !== !!right.R) || left.L.length === 0 || right.L.length === 0 ||
+        audioSourceId(left) !== audioSourceId(right) || left.L !== right.L || left.R !== right.R ||
+        Math.abs(left.offset - right.offset) > 0.001) return false;
+    if (clipSegmentEndSample(left) !== clipSegmentStartSample(right)) return false;
+    // Смежные сегменты объединяются, только когда их видимые внутренние края соприкасаются.
+    if (clipEndSample(left) !== clipSegmentEndSample(left) ||
+        clipStartSample(right) !== clipSegmentStartSample(right)) return false;
     // Не убираем пользовательские огибающие на внутреннем стыке без его согласия.
     if ((Number(left.fadeOutMs) || 0) > 0 || (Number(right.fadeInMs) || 0) > 0) return false;
     if (left.gainDb !== right.gainDb || left.pan !== right.pan ||
         !!left.mute !== !!right.mute || !!left.solo !== !!right.solo ||
-        !!left.clean !== !!right.clean) return false;
-    return JSON.stringify(E.copyTrackFx(left.fx)) === JSON.stringify(E.copyTrackFx(right.fx)) &&
-      JSON.stringify(E.normalizeTrackAutomation(left.automation)) ===
-      JSON.stringify(E.normalizeTrackAutomation(right.automation));
+        !!left.clean || !!right.clean) return false;
+    // Даже одинаковые FX/огибающие могут сбрасывать внутреннее состояние на границе сегмента.
+    // Объединяем только сухие фрагменты без временной автоматизации, чтобы звук не изменился.
+    var neutralFx = JSON.stringify(E.normalizeTrackFx({}));
+    if (JSON.stringify(E.normalizeTrackFx(left.fx)) !== neutralFx ||
+        JSON.stringify(E.normalizeTrackFx(right.fx)) !== neutralFx) return false;
+    var emptyAutomation = JSON.stringify(E.normalizeTrackAutomation({}));
+    if (JSON.stringify(E.normalizeTrackAutomation(left.automation)) !== emptyAutomation ||
+        JSON.stringify(E.normalizeTrackAutomation(right.automation)) !== emptyAutomation) return false;
+    return true;
   }
   function findJoinableAudioPair(track) {
     if (!isAudioLane(track)) return null;
@@ -1745,33 +1801,27 @@
     }
     var pair = findJoinableAudioPair(track);
     if (!pair) {
-      status('Фрагменты нельзя объединить: проверь стык, формат каналов, эффекты и внутренние Fade.', true);
+      status('Объединение доступно для смежных частей одного исходника без FX, чистки и автоматизации; проверь стык и внутренние Fade.', true);
       return;
     }
     var left = pair.left, right = pair.right;
     try {
-      var leftStart = clipStartSample(left), leftEnd = clipEndSample(left);
-      var rightStart = clipStartSample(right), rightEnd = clipEndSample(right);
-      var joined = E.joinPcm(left.L.subarray(leftStart, leftEnd), left.R ? left.R.subarray(leftStart, leftEnd) : null,
-        right.L.subarray(rightStart, rightEnd), right.R ? right.R.subarray(rightStart, rightEnd) : null, RATE * MAXSEC);
-      var joinedOffset = trackStartSec(left) * 1000;
+      var leftSegmentStart = clipSegmentStartSample(left);
+      var rightSegmentEnd = clipSegmentEndSample(right);
       var leftName = String(left.name || 'Аудио');
       var rightName = String(right.name || 'Аудио');
-      left.L = joined.L;
-      left.R = joined.R;
-      left.trimStartSample = 0;
-      left.trimEndSample = joined.L.length;
-      left.offset = joinedOffset;
+      // PCM остаётся общим исходным буфером; снимаем только внутреннюю границу сегментов.
+      left.segmentStartSample = leftSegmentStart;
+      left.segmentEndSample = rightSegmentEnd;
+      left.trimEndSample = clipEndSample(right);
       left.fadeOutMs = Number(right.fadeOutMs) || 0;
       if (/\s·\s1$/.test(leftName) && /\s·\s2$/.test(rightName)) {
         left.name = leftName.replace(/\s·\s1$/, '').slice(0, 120);
       }
       trackAudioCache.delete(left);
       trackAudioCache.delete(right);
-      computePeaks(left);
       S.tracks = S.tracks.filter(function (candidate) { return candidate.id !== right.id; });
       if (S.panel && S.panel.trackId === right.id) closePanel();
-      idbDel('a:' + right.id);
       // changed() сравнивает состояние с предыдущим history snapshot, поэтому undo вернёт обе части.
       changed(true, left.id);
       status('Смежные фрагменты объединены без изменения PCM-отсчётов. Действие можно отменить.');
@@ -1785,7 +1835,10 @@
     if (removed) trackAudioCache.delete(removed);
     S.tracks = S.tracks.filter(function (t) { return t.id !== id; });
     if (S.panel && S.panel.trackId === id) closePanel();
-    idbDel('a:' + id);
+    var sourceStillUsed = removed && removed.L && S.tracks.some(function (t) {
+      return t.L && audioStorageKey(t) === audioStorageKey(removed);
+    });
+    if (!sourceStillUsed) idbDel(removed && removed.L ? audioStorageKey(removed) : 'a:' + id);
     changed(true);
   }
 
@@ -2725,7 +2778,7 @@
           id:t.id,kind:t.kind,name:t.name,gainDb:t.gainDb,pan:t.pan,mute:t.mute,solo:t.solo,
           offset:t.offset,params:t.params||null,
           fx:t.fx||{low:0,mid:0,high:0,comp:0,delayMix:0,delayTimeMs:260,delayFeedback:30,reverb:0},
-          automation:E.normalizeTrackAutomation(t.automation),repeats:t.repeats||0,clean:!!t.clean,fadeInMs:t.fadeInMs||0,fadeOutMs:t.fadeOutMs||0,trimStartSample:clipStartSample(t),trimEndSample:clipEndSample(t)
+          automation:E.normalizeTrackAutomation(t.automation),repeats:t.repeats||0,clean:!!t.clean,fadeInMs:t.fadeInMs||0,fadeOutMs:t.fadeOutMs||0,sourceId:t.L?audioSourceId(t):undefined,segmentStartSample:t.L?clipSegmentStartSample(t):undefined,segmentEndSample:t.L?clipSegmentEndSample(t):undefined,trimStartSample:t.L?clipStartSample(t):undefined,trimEndSample:t.L?clipEndSample(t):undefined
         };
       })
     };
@@ -2741,16 +2794,20 @@
     try {
       status('Собираю резервную копию проекта…');
       await tick();
-      var project = {format:'music-master-ai-studio-project',version:1,exportedAt:new Date().toISOString(),meta:projectMeta(),audio:{}};
+      var project = {format:'music-master-ai-studio-project',version:2,exportedAt:new Date().toISOString(),meta:projectMeta(),audio:{}};
       var rawBytes = 0;
+      var exportedSources = Object.create(null);
       for (var i=0;i<S.tracks.length;i++) {
         var track=S.tracks[i];
         if (genKind(track) || !track.L) continue;
+        var sourceId = audioSourceId(track);
+        if (exportedSources[sourceId]) continue;
+        exportedSources[sourceId] = true;
         var left=floatToB64(track.L);
         var right=track.R?floatToB64(track.R):null;
         rawBytes += track.L.byteLength + (track.R?track.R.byteLength:0);
         if (rawBytes > 64*1024*1024) throw new Error('Проект больше 64 МБ. Экспортируй отдельные дорожки WAV.');
-        project.audio[String(track.id)] = {L:left,R:right};
+        project.audio[String(sourceId)] = {L:left,R:right};
       }
       var bytes = new TextEncoder().encode(JSON.stringify(project));
       var date = new Date();
@@ -2817,7 +2874,7 @@
           var t = {
             id:m.id,kind:m.kind,name:m.name,gainDb:m.gainDb,pan:m.pan,mute:m.mute,solo:m.solo,
             offset:m.offset,params:m.params,fx:E.normalizeTrackFx(m.fx),automation:E.normalizeTrackAutomation(m.automation),
-            repeats:m.repeats,clean:m.clean,fadeInMs:Number.isFinite(m.fadeInMs)?clamp(m.fadeInMs,0,3000):0,fadeOutMs:Number.isFinite(m.fadeOutMs)?clamp(m.fadeOutMs,0,3000):0,trimStartSample:Number.isSafeInteger(m.trimStartSample)?m.trimStartSample:0,trimEndSample:Number.isSafeInteger(m.trimEndSample)?m.trimEndSample:undefined
+            repeats:m.repeats,clean:m.clean,fadeInMs:Number.isFinite(m.fadeInMs)?clamp(m.fadeInMs,0,3000):0,fadeOutMs:Number.isFinite(m.fadeOutMs)?clamp(m.fadeOutMs,0,3000):0,sourceId:Number.isSafeInteger(m.sourceId)&&m.sourceId>0?m.sourceId:m.id,segmentStartSample:Number.isSafeInteger(m.segmentStartSample)?m.segmentStartSample:0,segmentEndSample:Number.isSafeInteger(m.segmentEndSample)?m.segmentEndSample:undefined,trimStartSample:Number.isSafeInteger(m.trimStartSample)?m.trimStartSample:undefined,trimEndSample:Number.isSafeInteger(m.trimEndSample)?m.trimEndSample:undefined
           };
           if (genKind(t)) {
             await tick();
@@ -2827,8 +2884,15 @@
           } else {
             t.L = m.L;
             t.R = m.R || null;
-            var importedRegion = E.normalizeClipRegion(t.L.length, t.trimStartSample || 0,
-              Number.isSafeInteger(t.trimEndSample) ? t.trimEndSample : t.L.length, RATE);
+            var importedSegment = E.normalizeClipRegion(t.L.length,
+              Number.isSafeInteger(t.segmentStartSample) ? t.segmentStartSample : 0,
+              Number.isSafeInteger(t.segmentEndSample) ? t.segmentEndSample : t.L.length, RATE);
+            t.segmentStartSample = importedSegment.startSample;
+            t.segmentEndSample = importedSegment.endSample;
+            var importedRegion = E.normalizeClipRegion(t.L.length,
+              Number.isSafeInteger(t.trimStartSample) ? t.trimStartSample : t.segmentStartSample,
+              Number.isSafeInteger(t.trimEndSample) ? t.trimEndSample : t.segmentEndSample,
+              RATE, 20, t.segmentStartSample, t.segmentEndSample);
             t.trimStartSample = importedRegion.startSample;
             t.trimEndSample = importedRegion.endSample;
             computePeaks(t);
@@ -2977,8 +3041,30 @@
   }
   function idbPut(k, v) { return idb().then(function (db) { return new Promise(function (res, rej) { var tx = db.transaction('kv', 'readwrite'); tx.objectStore('kv').put(v, k); tx.oncomplete = res; tx.onerror = function () { rej(tx.error); }; }); }).catch(function () { /* без сохранения */ }); }
   function idbGet(k) { return idb().then(function (db) { return new Promise(function (res, rej) { var rq = db.transaction('kv').objectStore('kv').get(k); rq.onsuccess = function () { res(rq.result); }; rq.onerror = function () { rej(rq.error); }; }); }).catch(function () { return undefined; }); }
-  function idbDel(k) { return idb().then(function (db) { return new Promise(function (res) { var tx = db.transaction('kv', 'readwrite'); tx.objectStore('kv').delete(k); tx.oncomplete = res; tx.onerror = res; }); }).catch(function () { /* без сохранения */ }); }
-  function idbClear() { return idb().then(function (db) { return new Promise(function (res) { var tx = db.transaction('kv', 'readwrite'); tx.objectStore('kv').clear(); tx.oncomplete = res; tx.onerror = res; }); }).catch(function () { /* без сохранения */ }); }
+  function idbDel(k) {
+    return enqueueIdbWrite(function () {
+      return idb().then(function (db) {
+        return new Promise(function (res) {
+          var tx = db.transaction('kv', 'readwrite');
+          tx.objectStore('kv').delete(k);
+          tx.oncomplete = res;
+          tx.onerror = res;
+        });
+      }).catch(function () { /* без сохранения */ });
+    });
+  }
+  function idbClear() {
+    return enqueueIdbWrite(function () {
+      return idb().then(function (db) {
+        return new Promise(function (res) {
+          var tx = db.transaction('kv', 'readwrite');
+          tx.objectStore('kv').clear();
+          tx.oncomplete = res;
+          tx.onerror = res;
+        });
+      }).catch(function () { /* без сохранения */ });
+    });
+  }
   var pendingAudio = {};
   function saveSoon(audioId) {
     if (audioId) pendingAudio[audioId] = true;
@@ -2991,7 +3077,7 @@
       id:t.id,kind:t.kind,name:t.name,gainDb:t.gainDb,pan:t.pan,mute:t.mute,solo:t.solo,
       offset:t.offset,params:t.params||null,
       fx:t.fx||{low:0,mid:0,high:0,comp:0,delayMix:0,delayTimeMs:260,delayFeedback:30,reverb:0},
-      automation:E.normalizeTrackAutomation(t.automation),repeats:t.repeats||0,clean:!!t.clean,fadeInMs:t.fadeInMs||0,fadeOutMs:t.fadeOutMs||0,trimStartSample:clipStartSample(t),trimEndSample:clipEndSample(t)
+      automation:E.normalizeTrackAutomation(t.automation),repeats:t.repeats||0,clean:!!t.clean,fadeInMs:t.fadeInMs||0,fadeOutMs:t.fadeOutMs||0,sourceId:t.L?audioSourceId(t):undefined,segmentStartSample:t.L?clipSegmentStartSample(t):undefined,segmentEndSample:t.L?clipSegmentEndSample(t):undefined,trimStartSample:t.L?clipStartSample(t):undefined,trimEndSample:t.L?clipEndSample(t):undefined
     };
   }
   function storedProjectMeta(meta, tracks) {
@@ -3016,11 +3102,15 @@
             tx = db.transaction('kv', 'readwrite');
             var store = tx.objectStore('kv');
             var keep = Object.create(null);
+            var sourceWrites = Object.create(null);
             audioTracks.forEach(function (track) {
               if (track.L) {
-                var key = 'a:' + track.id;
+                var key = audioStorageKey(track);
                 keep[key] = true;
-                store.put({ L:track.L, R:track.R||null }, key);
+                if (!sourceWrites[key]) {
+                  sourceWrites[key] = true;
+                  store.put({ L:track.L, R:track.R||null }, key);
+                }
               }
             });
             store.put(meta, 'meta');
@@ -3071,13 +3161,19 @@
     try {
       if (!meta || !Array.isArray(meta.tracks) || !meta.tracks.length) throw new Error('В локальной базе нет дорожек проекта.');
       var staged = [];
+      var restoredAudioSources = Object.create(null);
       S.bpm = meta.bpm || 100;
       for (var i = 0; i < meta.tracks.length; i++) {
         var m = meta.tracks[i];
         var t = {
           id:m.id,kind:m.kind,name:m.name,gainDb:m.gainDb,pan:m.pan,mute:m.mute,solo:m.solo,
           offset:m.offset,params:m.params,fx:E.normalizeTrackFx(m.fx),automation:E.normalizeTrackAutomation(m.automation),
-          repeats:m.repeats,clean:m.clean,fadeInMs:Number.isFinite(m.fadeInMs)?clamp(m.fadeInMs,0,3000):0,fadeOutMs:Number.isFinite(m.fadeOutMs)?clamp(m.fadeOutMs,0,3000):0,trimStartSample:Number.isSafeInteger(m.trimStartSample)?m.trimStartSample:0,trimEndSample:Number.isSafeInteger(m.trimEndSample)?m.trimEndSample:undefined
+          repeats:m.repeats,clean:m.clean,fadeInMs:Number.isFinite(m.fadeInMs)?clamp(m.fadeInMs,0,3000):0,fadeOutMs:Number.isFinite(m.fadeOutMs)?clamp(m.fadeOutMs,0,3000):0,
+          sourceId:Number.isSafeInteger(m.sourceId)&&m.sourceId>0?m.sourceId:m.id,
+          segmentStartSample:Number.isSafeInteger(m.segmentStartSample)?m.segmentStartSample:0,
+          segmentEndSample:Number.isSafeInteger(m.segmentEndSample)?m.segmentEndSample:undefined,
+          trimStartSample:Number.isSafeInteger(m.trimStartSample)?m.trimStartSample:undefined,
+          trimEndSample:Number.isSafeInteger(m.trimEndSample)?m.trimEndSample:undefined
         };
         if (genKind(t)) {
           await tick();
@@ -3085,13 +3181,24 @@
           t.repeats = m.repeats;
           clampRepeats(t);
         } else {
-          var a = await idbGet('a:' + t.id);
-          if (!a || !a.L || typeof a.L.length !== 'number') throw new Error('Не найдены аудиоданные дорожки «' + t.name + '».');
+          var sourceKey = audioStorageKey(t);
+          var a = restoredAudioSources[String(t.sourceId)];
+          if (!a) {
+            a = await idbGet(sourceKey);
+            if (!a || !a.L || typeof a.L.length !== 'number') throw new Error('Не найдены аудиоданные дорожки «' + t.name + '».');
+            restoredAudioSources[String(t.sourceId)] = a;
+          }
           t.L = a.L;
           t.R = a.R || null;
           if (t.R && t.R.length !== t.L.length) throw new Error('Повреждены стереоданные дорожки «' + t.name + '».');
-          var localRegion = E.normalizeClipRegion(t.L.length, t.trimStartSample || 0,
-            Number.isSafeInteger(t.trimEndSample) ? t.trimEndSample : t.L.length, RATE);
+          var localSegment = E.normalizeClipRegion(t.L.length, t.segmentStartSample || 0,
+            Number.isSafeInteger(t.segmentEndSample) ? t.segmentEndSample : t.L.length, RATE);
+          t.segmentStartSample = localSegment.startSample;
+          t.segmentEndSample = localSegment.endSample;
+          var localRegion = E.normalizeClipRegion(t.L.length,
+            Number.isSafeInteger(t.trimStartSample) ? t.trimStartSample : t.segmentStartSample,
+            Number.isSafeInteger(t.trimEndSample) ? t.trimEndSample : t.segmentEndSample,
+            RATE, 20, t.segmentStartSample, t.segmentEndSample);
           t.trimStartSample = localRegion.startSample;
           t.trimEndSample = localRegion.endSample;
           computePeaks(t);

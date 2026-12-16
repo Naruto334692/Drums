@@ -3,7 +3,7 @@
  * Не меняет состояние микшера: сначала проверяет весь документ и только затем возвращает дорожки.
  */
 export const STUDIO_PROJECT_FORMAT = 'music-master-ai-studio-project';
-export const STUDIO_PROJECT_VERSION = 1;
+export const STUDIO_PROJECT_VERSION = 2;
 export const MAX_PROJECT_FILE_BYTES = 100 * 1024 * 1024;
 export const MAX_PROJECT_AUDIO_BYTES = 64 * 1024 * 1024;
 export const MAX_PROJECT_TRACKS = 64;
@@ -34,6 +34,9 @@ export interface ProjectTrack {
   clean: boolean;
   fadeInMs: number;
   fadeOutMs: number;
+  sourceId: number;
+  segmentStartSample?: number;
+  segmentEndSample?: number;
   trimStartSample?: number;
   trimEndSample?: number;
   L?: Float32Array;
@@ -116,8 +119,9 @@ export function parseStudioProjectText(raw: string): ParsedStudioProject {
   } catch {
     return fail('Файл .mmproj не является корректным JSON.');
   }
-  if (!isRecord(root) || root.format !== STUDIO_PROJECT_FORMAT || root.version !== STUDIO_PROJECT_VERSION) {
-    return fail('Формат проекта не поддерживается. Нужна копия Music Master AI версии 1.');
+  if (!isRecord(root) || root.format !== STUDIO_PROJECT_FORMAT ||
+      (root.version !== 1 && root.version !== STUDIO_PROJECT_VERSION)) {
+    return fail('Формат проекта не поддерживается. Открываются резервные копии версий 1 и 2.');
   }
 
   const sourceMeta = root.meta;
@@ -138,6 +142,8 @@ export function parseStudioProjectText(raw: string): ParsedStudioProject {
   const ids = new Set<number>();
   const tracks: ProjectTrack[] = [];
   let totalAudioBytes = 0;
+  const decodedSources = new Map<number, { L: Float32Array; R: Float32Array | null }>();
+  const usedAudioKeys = new Set<string>();
 
   for (let index = 0; index < sourceMeta.tracks.length; index++) {
     const source = sourceMeta.tracks[index];
@@ -145,6 +151,8 @@ export function parseStudioProjectText(raw: string): ParsedStudioProject {
     const id = finiteNumber(source.id, 0, 1, 2147483647, 'track.id');
     if (!Number.isInteger(id) || ids.has(id)) return fail('В проекте повторяются или повреждены ID дорожек.');
     ids.add(id);
+    const sourceId = finiteNumber(source.sourceId, id, 1, 2147483647, 'sourceId');
+    if (!Number.isSafeInteger(sourceId)) return fail('В проекте некорректный ID исходной аудиозаписи.');
 
     const kind = source.kind;
     if (kind !== 'voice' && kind !== 'file' && kind !== 'inst' && kind !== 'drums' && kind !== 'sound') {
@@ -172,32 +180,57 @@ export function parseStudioProjectText(raw: string): ParsedStudioProject {
       clean: source.clean === true,
       fadeInMs: finiteNumber(source.fadeInMs, 0, 0, 3000, 'fadeInMs'),
       fadeOutMs: finiteNumber(source.fadeOutMs, 0, 0, 3000, 'fadeOutMs'),
+      sourceId,
     };
 
     if (kind === 'voice' || kind === 'file') {
-      const pair = sourceAudio[String(id)];
-      if (!isRecord(pair) || typeof pair.L !== 'string') {
-        return fail(`В копии нет аудио дорожки «${name}».`);
+      const audioKey = String(sourceId);
+      const cachedSource = decodedSources.get(sourceId);
+      if (cachedSource) {
+        track.L = cachedSource.L;
+        track.R = cachedSource.R;
+      } else {
+        const pair = sourceAudio[audioKey];
+        if (!isRecord(pair) || typeof pair.L !== 'string') {
+          return fail(`В копии нет исходного аудио для дорожки «${name}».`);
+        }
+        const leftBytes = base64ByteLength(pair.L, `${audioKey}.L`);
+        const rightBytes = pair.R === null || pair.R === undefined ? 0 : base64ByteLength(pair.R, `${audioKey}.R`);
+        if (rightBytes && rightBytes !== leftBytes) return fail(`Стереоканалы исходника «${name}» имеют разную длину.`);
+        totalAudioBytes += leftBytes + rightBytes;
+        if (totalAudioBytes > MAX_PROJECT_AUDIO_BYTES) {
+          return fail('Суммарный размер исходных аудиоданных превышает безопасный лимит 64 МБ.');
+        }
+        const maxBytesPerChannel = MAX_PROJECT_SECONDS * PROJECT_SAMPLE_RATE * 4;
+        if (leftBytes > maxBytesPerChannel) return fail(`Исходник «${name}» длиннее 3 минут.`);
+        const decoded = {
+          L: decodeFloat32(pair.L, `${audioKey}.L`),
+          R: rightBytes ? decodeFloat32(pair.R as string, `${audioKey}.R`) : null,
+        };
+        decodedSources.set(sourceId, decoded);
+        track.L = decoded.L;
+        track.R = decoded.R;
       }
-      const leftBytes = base64ByteLength(pair.L, `${id}.L`);
-      const rightBytes = pair.R === null || pair.R === undefined ? 0 : base64ByteLength(pair.R, `${id}.R`);
-      if (rightBytes && rightBytes !== leftBytes) return fail(`Стереоканалы дорожки «${name}» имеют разную длину.`);
-      totalAudioBytes += leftBytes + rightBytes;
-      if (totalAudioBytes > MAX_PROJECT_AUDIO_BYTES) {
-        return fail('Суммарный размер аудиоданных превышает безопасный лимит 64 МБ.');
+      usedAudioKeys.add(audioKey);
+      const hasSegmentMetadata = source.segmentStartSample !== undefined || source.segmentEndSample !== undefined;
+      const segmentStart = finiteNumber(source.segmentStartSample, 0, 0, track.L.length, 'segmentStartSample');
+      const segmentEnd = finiteNumber(source.segmentEndSample, track.L.length, 0, track.L.length, 'segmentEndSample');
+      if (!Number.isSafeInteger(segmentStart) || !Number.isSafeInteger(segmentEnd) ||
+          segmentEnd <= segmentStart ||
+          (hasSegmentMetadata && !(segmentStart === 0 && segmentEnd === track.L.length) && segmentEnd - segmentStart < Math.round(PROJECT_SAMPLE_RATE * 0.02))) {
+        return fail(`В проекте повреждены границы сегмента «${name}».`);
       }
-      const maxBytesPerChannel = MAX_PROJECT_SECONDS * PROJECT_SAMPLE_RATE * 4;
-      if (leftBytes > maxBytesPerChannel) return fail(`Дорожка «${name}» длиннее 3 минут.`);
-      track.L = decodeFloat32(pair.L, `${id}.L`);
-      track.R = rightBytes ? decodeFloat32(pair.R as string, `${id}.R`) : null;
       const hasTrimMetadata = source.trimStartSample !== undefined || source.trimEndSample !== undefined;
-      const trimStart = finiteNumber(source.trimStartSample, 0, 0, track.L.length, 'trimStartSample');
-      const trimEnd = finiteNumber(source.trimEndSample, track.L.length, 0, track.L.length, 'trimEndSample');
+      const trimStart = finiteNumber(source.trimStartSample, segmentStart, segmentStart, segmentEnd, 'trimStartSample');
+      const trimEnd = finiteNumber(source.trimEndSample, segmentEnd, segmentStart, segmentEnd, 'trimEndSample');
       if (!Number.isSafeInteger(trimStart) || !Number.isSafeInteger(trimEnd) ||
-          trimEnd < trimStart ||
-          (hasTrimMetadata && !(trimStart === 0 && trimEnd === track.L.length) && trimEnd - trimStart < Math.round(PROJECT_SAMPLE_RATE * 0.02))) {
-        return fail('В проекте некорректные границы аудиоклипа «' + name + '».');
+          trimEnd <= trimStart ||
+          (hasTrimMetadata && !(trimStart === segmentStart && trimEnd === segmentEnd) &&
+            trimEnd - trimStart < Math.round(PROJECT_SAMPLE_RATE * 0.02))) {
+        return fail(`В проекте некорректные границы выделения «${name}».`);
       }
+      track.segmentStartSample = segmentStart;
+      track.segmentEndSample = segmentEnd;
       track.trimStartSample = trimStart;
       track.trimEndSample = trimEnd;
     }
@@ -205,15 +238,15 @@ export function parseStudioProjectText(raw: string): ParsedStudioProject {
     tracks.push(track);
   }
 
-  for (const id of Object.keys(sourceAudio)) {
-    if (!ids.has(Number(id))) return fail('В аудиоданных есть дорожка, которой нет в метаданных.');
+  for (const sourceId of Object.keys(sourceAudio)) {
+    if (!usedAudioKeys.has(sourceId)) return fail('В аудиоданных есть исходник, на который не ссылается ни одна дорожка.');
   }
 
   return {
     meta: {
       v: 1,
       bpm,
-      nextId: Math.max(nextId, ...tracks.map((track) => track.id + 1)),
+      nextId: Math.max(nextId, ...tracks.map((track) => track.id + 1), ...tracks.map((track) => track.sourceId + 1)),
       latency,
       metro: sourceMeta.metro !== false,
       countIn: sourceMeta.countIn !== false,
@@ -239,11 +272,15 @@ export function summarizeStudioProject(meta: ParsedStudioProject['meta']): Studi
   let audioBytes = 0;
   let audioTrackCount = 0;
   let audioDurationSeconds = 0;
+  const countedSources = new Set<number>();
   for (const track of meta.tracks) {
     counts[track.kind]++;
     if (!track.L) continue;
     audioTrackCount++;
-    audioBytes += track.L.byteLength + (track.R?.byteLength ?? 0);
+    if (!countedSources.has(track.sourceId)) {
+      countedSources.add(track.sourceId);
+      audioBytes += track.L.byteLength + (track.R?.byteLength ?? 0);
+    }
     audioDurationSeconds = Math.max(audioDurationSeconds, track.offset / 1000 + (track.trimEndSample ?? track.L.length) / PROJECT_SAMPLE_RATE);
   }
   return { trackCount: meta.tracks.length, audioTrackCount, audioBytes, audioDurationSeconds, counts, trackNames: meta.tracks.slice(0, 5).map((track) => track.name) };

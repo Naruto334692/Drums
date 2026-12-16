@@ -27,9 +27,20 @@ const checks = [
   ['Piano Roll содержит редактор огибающих громкости и высоты', app.includes('gainStart') && app.includes('pitchStart') && app.includes('piano-envelope-grid') && template.includes('.piano-envelope-grid')],
   ['Аудиоклипы имеют неразрушающие fade-in и fade-out', app.includes('Плавный вход') && app.includes('Плавное затухание') && app.includes('E.applyClipFades') && html.includes('Плавный вход')],
   ['Fade сохраняются в локальном проекте и резервной копии', app.includes('fadeInMs:t.fadeInMs||0') && app.includes('fadeOutMs:t.fadeOutMs||0') && app.includes('m.fadeInMs') && app.includes('m.fadeOutMs')],
-  ['Аудиодорожки voice/file можно разрезать в позиции курсора проекта', app.includes("text: 'Разрезать'") && app.includes('function splitTrack(t)') && app.includes('E.splitPcmAt(activeL, activeR, splitSample, RATE)')],
-  ['Разрезание сохраняет настройки, сдвиг, PCM и историю undo/redo', app.includes('offset: rightOffset') && app.includes('fx: E.copyTrackFx(t.fx)') && app.includes('saveSoon(rightTrack.id)') && app.includes('changed(true, t.id)') && app.includes('trackAudioCache.delete(t)')],
+  ['Аудиодорожки voice/file можно разрезать в позиции курсора проекта', app.includes("text: 'Разрезать'") && app.includes('function splitTrack(t)') && app.includes('splitAbsoluteSample = activeStart + splitSample') && app.includes('segmentEndSample = splitAbsoluteSample')],
+  ['Разрезание сохраняет исходный PCM, общую ссылку, настройки и историю undo/redo', app.includes('sourceId: originalSourceId') && app.includes('L: t.L') && app.includes('offset: t.offset') && app.includes('fx: E.copyTrackFx(t.fx)') && app.includes('saveSoon(rightTrack.id)') && app.includes('changed(true, t.id)')],
   ['Разрезание ограничено лимитом проекта и проверяет обе стороны клипа', app.includes('S.tracks.length >= MAX_TRACKS') && app.includes('(activeEnd - activeStart) - splitSample < minimumSamples')],
+  ['Разрезание не копирует и не обрезает исходные PCM-массивы', app.includes('L: t.L') && app.includes('R: t.R') && !app.includes('t.L = split.left.L') && !app.includes('t.L = split.left')],
+  ['Удаление фрагмента не удаляет общий источник, пока его использует другой сегмент', app.includes('sourceStillUsed') && app.includes('audioStorageKey(t) === audioStorageKey(removed)')],
+  ['Оба сегмента используют общую полную форму волны источника', app.includes('rightTrack.pk = t.pk') && app.includes('L: t.L') && app.includes('R: t.R')],
+  ['Экспорт .mmproj записывает один PCM для общего sourceId', app.includes('exportedSources[sourceId]') && app.includes('project.audio[String(sourceId)]')],
+  ['Резервные копии создаются в формате версии 2, импорт поддерживает версии 1 и 2', app.includes('version:2,exportedAt') && projectFormat.includes('STUDIO_PROJECT_VERSION = 2') && projectFormat.includes('root.version !== 1')],
+  ['Локальное восстановление загружает общий PCM один раз', app.includes('restoredAudioSources[String(t.sourceId)]') && app.includes('idbGet(sourceKey)')],
+  ['IndexedDB сохраняет один PCM по sourceId для всех сегментов и не дублирует запись', app.includes('sourceWrites[key]') && app.includes('keep[key]') && app.includes('audioStorageKey(track)')],
+  ['Удаление общего PCM сериализовано с сохранением и Undo/Redo', app.includes('function idbDel(k)') && app.includes('return enqueueIdbWrite(function ()') && app.includes('function idbClear()')],
+  ['Следующий ID не пересекается с сохранённым sourceId', projectFormat.includes('track.sourceId + 1')],
+
+
   ['Аудиоклипы можно перемещать перетаскиванием, а обычный щелчок по-прежнему ставит курсор', app.includes("addEventListener('pointerdown'") && app.includes("addEventListener('pointermove'") && app.includes('E.moveTrackOffset') && app.includes('suppressSeekClick')],
   ['Начало и конец аудиоклипа меняются неразрушающими ручками без среза исходного PCM', app.includes('clip-trim-handle') && app.includes('function attachTrimHandle') && app.includes('setClipRegion(t, nextStart, nextEnd)') && app.includes('changed(true, t.id)') && !app.includes('E.trimPcm(t.L, t.R || null, from, to, RATE)') && template.includes('.clip-trim-handle')],
   ['Границы аудиоклипа учитываются в микшере, отображении и DSP-кэше', app.includes('function clipStartSample(t)') && app.includes('function clipEndSample(t)') && app.includes('clipLengthSamples(t)') && app.includes('trackStartSec(t)') && app.includes('sourceOffset + ta * RATE') && app.includes('activeL = t.L.subarray(sourceStart, sourceEnd)')],
@@ -37,7 +48,8 @@ const checks = [
   ['Playlist предоставляет музыкальную сетку для привязки клипов', template.includes('id="snapGrid"') && html.includes('id="snapGrid"') && app.includes('E.timelineSnapMs(S.bpm')],
   ['Изменение музыкальной сетки перерисовывает деления таймлайна', app.includes("if ($('snapGrid'))") && app.includes('gridMode') && app.includes('gridStep') && app.includes('g.stroke()')],
 
-  ['Смежные аудиофрагменты объединяются только при совместимых настройках и точном стыке', app.includes("text: 'Объединить'") && app.includes('function audioTracksAreJoinable') && app.includes('E.joinPcm') && app.includes('changed(true, left.id)')],
+  ['Смежные сегменты одного исходника объединяются без пересоздания PCM', app.includes("text: 'Объединить'") && app.includes('function audioTracksAreJoinable') && app.includes('audioSourceId(left) !== audioSourceId(right)') && app.includes('left.segmentEndSample = rightSegmentEnd') && !app.includes('E.joinPcm(left.L.subarray') && app.includes('changed(true, left.id)')],
+  ['Объединение блокируется при активных эффектах, чистке голоса или автоматизации', app.includes('!!left.clean || !!right.clean') && app.includes('neutralFx') && app.includes('emptyAutomation')],
 
   ['Аудиодвижок применяет огибающие gain и pitch по времени ноты', audio.includes('const gainCurve =') && audio.includes('pitchStart + (pitchEnd - pitchStart) * progress')],
   ['Стойка Step Sequencer встроена в HTML и имеет мобильную прокрутку', template.includes('.rack-steps') && html.includes('.rack-step-scroll')],

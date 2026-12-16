@@ -269,6 +269,22 @@ async function main() {
     let fractional = false;
     try { normalizeClipRegion(source.length, 1.5, 8000, RATE); } catch { fractional = true; }
     ok('Неразрушающая обрезка: требует целочисленные sample boundaries', fractional);
+    const fullTiny = normalizeClipRegion(3, 0, 3, RATE);
+    ok('Сегмент короче 20 мс сохраняется, если показан целиком',
+      fullTiny.startSample === 0 && fullTiny.endSample === 3);
+    const bounded = normalizeClipRegion(source.length, 1000, 8000, RATE, 20, 1000, 8000);
+    ok('Границы сегмента: весь доступный сегмент можно выделить',
+      bounded.startSample === 1000 && bounded.endSample === 8000);
+    let crossSegment = false;
+    try { normalizeClipRegion(source.length, 999, 8000, RATE, 20, 1000, 8000); } catch { crossSegment = true; }
+    ok('Границы сегмента: выделение не выходит в соседний клип', crossSegment);
+    let beyondSegment = false;
+    try { normalizeClipRegion(source.length, 1000, 8001, RATE, 20, 1000, 8000); } catch { beyondSegment = true; }
+    ok('Границы сегмента: конец нельзя перетащить за сегмент', beyondSegment);
+
+    let shortSegment = false;
+    try { normalizeClipRegion(source.length, 1000, 1500, RATE, 20, 1000, 8000); } catch { shortSegment = true; }
+    ok('Сегмент клипа: сохраняется минимум 20 мс выделения', shortSegment);
   }
 
   // Musical snap grid follows the active BPM.

@@ -1371,18 +1371,24 @@ export function normalizeClipRegion(
   endSample: number,
   fs = RATE,
   minimumDurationMs = 20,
+  segmentStartSample = 0,
+  segmentEndSample = sourceSamples,
 ): { startSample: number; endSample: number } {
   if (!Number.isSafeInteger(sourceSamples) || sourceSamples <= 0 ||
       !Number.isSafeInteger(startSample) || !Number.isSafeInteger(endSample) ||
+      !Number.isSafeInteger(segmentStartSample) || !Number.isSafeInteger(segmentEndSample) ||
       !Number.isFinite(fs) || fs <= 0 ||
       !Number.isFinite(minimumDurationMs) || minimumDurationMs <= 0) {
     throw new RangeError('Некорректные границы аудиоклипа.');
   }
   const minimumSamples = Math.max(1, Math.round(fs * minimumDurationMs / 1000));
-  const isFullSource = startSample === 0 && endSample === sourceSamples;
-  if (startSample < 0 || endSample > sourceSamples ||
-      (!isFullSource && endSample - startSample < minimumSamples)) {
-    throw new RangeError('Оставь в аудиоклипе не менее 20 миллисекунд.');
+  const isFullSegment = startSample === segmentStartSample && endSample === segmentEndSample;
+  if (segmentStartSample < 0 || segmentEndSample > sourceSamples ||
+      segmentEndSample <= segmentStartSample ||
+      startSample < segmentStartSample || endSample > segmentEndSample ||
+      endSample <= startSample ||
+      (!isFullSegment && endSample - startSample < minimumSamples)) {
+    throw new RangeError('Границы выделения выходят за пределы сегмента или короче 20 миллисекунд.');
   }
   return { startSample, endSample };
 }

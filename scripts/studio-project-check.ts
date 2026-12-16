@@ -17,9 +17,9 @@ const baseTrack = {
   id: 1, kind: 'voice', name: 'Lead', gainDb: 0, pan: 0, mute: false, solo: false,
   offset: 0, params: null, fx: {}, automation: {}, repeats: 0, clean: false,
 };
-function documentWith(audio: unknown = { '1': { L: pcm, R: pcm } }, tracks: unknown[] = [baseTrack], meta: Record<string, unknown> = {}) {
+function documentWith(audio: unknown = { '1': { L: pcm, R: pcm } }, tracks: unknown[] = [baseTrack], meta: Record<string, unknown> = {}, version = 1) {
   return JSON.stringify({
-    format: 'music-master-ai-studio-project', version: 1,
+    format: 'music-master-ai-studio-project', version,
     meta: { v: 1, bpm: 120, nextId: 2, latency: 15, metro: true, countIn: false, settings: {}, preset: 'std', tracks, ...meta },
     audio,
   });
@@ -28,9 +28,44 @@ function rejects(raw: string): boolean {
   try { parseStudioProjectText(raw); return false; } catch { return true; }
 }
 
+const legacyVersion1Project = parseStudioProjectText(documentWith());
+check('Совместимость: старые резервные копии версии 1 продолжают открываться',
+  legacyVersion1Project.meta.tracks.length === 1);
+const version2Project = parseStudioProjectText(documentWith({ '1': { L: pcm, R: pcm } }, [baseTrack], {}, 2));
+check('Формат версии 2 принимается для проектов с общими исходниками',
+  version2Project.meta.tracks.length === 1 && version2Project.meta.tracks[0].sourceId === 1);
+check('Формат версии 2 сохраняет полную длину PCM',
+  version2Project.meta.tracks[0].L?.length === 3);
+check('Неизвестная версия 3 отклоняется явно',
+  rejects(documentWith({ '1': { L: pcm, R: pcm } }, [baseTrack], {}, 3)));
+
 const parsed = parseStudioProjectText(documentWith());
 const summary = summarizeStudioProject(parsed.meta);
 const longPcm = base64Float32(Array.from({ length: 4410 }, (_, index) => index / 4410));
+const sharedProject = parseStudioProjectText(documentWith({ '1': { L: longPcm, R: null } }, [
+  { ...baseTrack, id: 1, sourceId: 1, segmentStartSample: 0, segmentEndSample: 2205, trimStartSample: 0, trimEndSample: 2205 },
+  { ...baseTrack, id: 2, sourceId: 1, segmentStartSample: 2205, segmentEndSample: 4410, trimStartSample: 2205, trimEndSample: 4410 },
+], { nextId: 3 }));
+const sharedSummary = summarizeStudioProject(sharedProject.meta);
+check('Разрезанные клипы используют один исходный PCM-буфер',
+  sharedProject.meta.tracks.length === 2 &&
+  sharedProject.meta.tracks[0].L === sharedProject.meta.tracks[1].L);
+check('Разрезанные клипы сохраняют собственные непересекающиеся сегменты',
+  sharedProject.meta.tracks[0].segmentEndSample === sharedProject.meta.tracks[1].segmentStartSample &&
+  sharedProject.meta.tracks[0].trimEndSample === 2205 &&
+  sharedProject.meta.tracks[1].trimStartSample === 2205);
+check('Предпросмотр считает общий исходник только один раз',
+  sharedSummary.audioTrackCount === 2 && sharedSummary.audioBytes === 4410 * 4);
+check('Общие аудиосегменты сохраняют единый sourceId',
+  sharedProject.meta.tracks[0].sourceId === 1 && sharedProject.meta.tracks[1].sourceId === 1);
+const highSourceIdProject = parseStudioProjectText(documentWith({ '99': { L: longPcm, R: null } }, [
+  { ...baseTrack, id: 1, sourceId: 99, segmentStartSample: 0, segmentEndSample: 4410, trimStartSample: 0, trimEndSample: 4410 },
+], { nextId: 2 }));
+check('Следующий ID учитывает исходники, даже если исходный клип уже удалён',
+  highSourceIdProject.meta.nextId === 100);
+check('Общий исходник можно хранить одним ключом .mmproj независимо от ID клипов',
+  sharedProject.meta.tracks.every(track => track.sourceId === 1));
+
 const trimmedProject = parseStudioProjectText(documentWith({ '1': { L: longPcm, R: longPcm } }, [
   { ...baseTrack, trimStartSample: 441, trimEndSample: 2205 },
 ]));
@@ -49,6 +84,12 @@ const tinyFullRegion = parseStudioProjectText(documentWith({ '1': { L: pcm, R: n
 check('Совместимость: полный исходник короче 20 мс можно сохранить без обрезки',
   tinyFullRegion.meta.tracks[0].trimStartSample === 0 &&
   tinyFullRegion.meta.tracks[0].trimEndSample === 3);
+const tinySegmentProject = parseStudioProjectText(documentWith({ '1': { L: pcm, R: null } }, [
+  { ...baseTrack, sourceId: 1, segmentStartSample: 0, segmentEndSample: 3, trimStartSample: 0, trimEndSample: 3 },
+]));
+check('Совместимость: короткий полный сегмент с новыми метаданными сохраняется',
+  tinySegmentProject.meta.tracks[0].segmentStartSample === 0 &&
+  tinySegmentProject.meta.tracks[0].segmentEndSample === 3);
 check('Отклоняет нецелочисленную границу обрезки',
   rejects(documentWith({ '1': { L: longPcm, R: null } }, [{ ...baseTrack, trimStartSample: 1.5, trimEndSample: 2205 }])));
 check('Отклоняет границу за длиной исходного PCM',
@@ -57,6 +98,11 @@ check('Отклоняет выделенную область короче 20 м
   rejects(documentWith({ '1': { L: longPcm, R: null } }, [{ ...baseTrack, trimStartSample: 0, trimEndSample: 400 }])));
 check('Отклоняет перевёрнутые границы выделения',
   rejects(documentWith({ '1': { L: longPcm, R: null } }, [{ ...baseTrack, trimStartSample: 3000, trimEndSample: 2000 }])));
+check('Отклоняет границу сегмента за длиной исходного PCM',
+  rejects(documentWith({ '1': { L: longPcm, R: null } }, [{ ...baseTrack, segmentStartSample: 0, segmentEndSample: 4411 }])));
+check('Отклоняет выделение за пределами сегмента',
+  rejects(documentWith({ '1': { L: longPcm, R: null } }, [{ ...baseTrack, segmentStartSample: 1000, segmentEndSample: 3000, trimStartSample: 900, trimEndSample: 2000 }])));
+
 
 check('Предпросмотр считает число дорожек', summary.trackCount === 1);
 check('Предпросмотр считает размер PCM', summary.audioBytes === 24);

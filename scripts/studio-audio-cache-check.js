@@ -50,7 +50,7 @@ check('Cache key includes effect settings, voice cleaning and source automation'
   keyBody.includes('JSON.stringify(sourceAutomation)') &&
   keyBody.includes('t.clean ? 1 : 0'));
 check('Time-based automation invalidates the cache when track offset changes',
-  keyBody.includes('hasTimedSourceAutomation ? t.offset : 0'));
+  keyBody.includes('hasTimedSourceAutomation ? trackStartSec(t) : 0'));
 check('Global mix controls do not invalidate expensive per-track DSP',
   !keyBody.includes('t.gainDb') && !keyBody.includes('t.pan') &&
   !keyBody.includes('t.mute') && !keyBody.includes('t.solo'));
