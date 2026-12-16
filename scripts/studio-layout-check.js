@@ -29,6 +29,7 @@ const checks = [
   ['Разрезание сохраняет настройки, сдвиг, PCM и историю undo/redo', app.includes('offset: rightOffset') && app.includes('fx: E.copyTrackFx(t.fx)') && app.includes('saveSoon(rightTrack.id)') && app.includes('changed(true, t.id)') && app.includes('trackAudioCache.delete(t)')],
   ['Разрезание ограничено лимитом проекта и проверяет обе стороны клипа', app.includes('S.tracks.length >= MAX_TRACKS') && app.includes('t.L.length - splitSample < minimumSamples')],
   ['Аудиоклипы можно перемещать перетаскиванием, а обычный щелчок по-прежнему ставит курсор', app.includes("addEventListener('pointerdown'") && app.includes("addEventListener('pointermove'") && app.includes('E.moveTrackOffset') && app.includes('suppressSeekClick')],
+  ['Начало и конец аудиоклипа можно менять drag handles с сохранением стерео и истории', app.includes('clip-trim-handle') && app.includes('function attachTrimHandle') && app.includes('E.trimPcm(t.L, t.R || null, from, to, RATE)') && app.includes('changed(true, t.id)') && template.includes('.clip-trim-handle')],
   ['Playlist предоставляет музыкальную сетку для привязки клипов', template.includes('id="snapGrid"') && html.includes('id="snapGrid"') && app.includes('E.timelineSnapMs(S.bpm')],
   ['Изменение музыкальной сетки перерисовывает деления таймлайна', app.includes("if ($('snapGrid'))") && app.includes('gridMode') && app.includes('gridStep') && app.includes('g.stroke()')],
 

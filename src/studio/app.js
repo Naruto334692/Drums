@@ -1329,10 +1329,91 @@
       var k = KINDS[t.kind];
       var off = anySolo ? !t.solo : t.mute;
       var cv = h('canvas', { 'aria-hidden': 'true' });
-      var lane = h('div', { class: 'lane', role: 'slider', 'aria-label': 'Волна дорожки ' + t.name + ': нажми для перехода; перетащи аудиоклип для перемещения' }, cv, h('div', { class: 'ph' }));
+      var lane = h('div', { class: 'lane', role: 'slider', 'aria-label': 'Волна дорожки ' + t.name + ': нажми для перехода; перетащи аудиоклип для перемещения; тяни края, чтобы изменить длину' }, cv, h('div', { class: 'ph' }));
+      var trimLeftHandle = null, trimRightHandle = null;
+      var trimGesture = null;
       var laneGesture = null;
       var suppressSeekClick = false;
       if (t.L && (t.kind === 'file' || t.kind === 'voice')) {
+        trimLeftHandle = h('button', { class: 'clip-trim-handle left', type: 'button', 'aria-label': 'Изменить начало фрагмента ' + t.name, title: 'Потяни, чтобы обрезать начало' });
+        trimRightHandle = h('button', { class: 'clip-trim-handle right', type: 'button', 'aria-label': 'Изменить конец фрагмента ' + t.name, title: 'Потяни, чтобы обрезать конец' });
+        lane.appendChild(trimLeftHandle);
+        lane.appendChild(trimRightHandle);
+      }
+      function positionTrimHandles(leftSample, rightSample) {
+        if (!trimLeftHandle || !trimRightHandle) return;
+        var duration = Math.max(0.1, projDur());
+        trimLeftHandle.style.left = (((t.offset / 1000 + leftSample / RATE) / duration) * 100) + '%';
+        trimRightHandle.style.left = (((t.offset / 1000 + rightSample / RATE) / duration) * 100) + '%';
+      }
+      positionTrimHandles(0, t.L ? t.L.length : 0);
+      if (t.L && (t.kind === 'file' || t.kind === 'voice')) {
+        function attachTrimHandle(handle, edge) {
+          handle.addEventListener('pointerdown', function (ev) {
+            if (!ev.isPrimary || (ev.pointerType === 'mouse' && ev.button !== 0) || S.rec || S.busy) return;
+            ev.preventDefault();
+            ev.stopPropagation();
+            var rect = lane.getBoundingClientRect();
+            if (!rect.width) return;
+            trimGesture = {
+              pointerId: ev.pointerId,
+              edge: edge,
+              startX: ev.clientX,
+              laneWidth: rect.width,
+              projectDuration: projDur(),
+              sample: edge === 'left' ? 0 : t.L.length,
+              moved: false
+            };
+            try { handle.setPointerCapture(ev.pointerId); } catch (error) { /* pointer capture недоступен */ }
+          });
+          handle.addEventListener('pointermove', function (ev) {
+            var g = trimGesture;
+            if (!g || g.pointerId !== ev.pointerId || g.edge !== edge) return;
+            var dx = ev.clientX - g.startX;
+            if (Math.abs(dx) < 3 && !g.moved) return;
+            g.moved = true;
+            ev.preventDefault();
+            lane.classList.add('is-trimming');
+            var deltaSamples = Math.round((dx / Math.max(1, g.laneWidth)) * g.projectDuration * RATE);
+            var minSamples = Math.round(RATE * 0.02);
+            g.sample = edge === 'left'
+              ? clamp(deltaSamples, 0, Math.max(0, t.L.length - minSamples))
+              : clamp(t.L.length + deltaSamples, minSamples, t.L.length);
+            positionTrimHandles(edge === 'left' ? g.sample : 0, edge === 'right' ? g.sample : t.L.length);
+          });
+          function finishTrim(ev, cancelled) {
+            var g = trimGesture;
+            if (!g || g.pointerId !== ev.pointerId || g.edge !== edge) return;
+            trimGesture = null;
+            lane.classList.remove('is-trimming');
+            suppressSeekClick = true;
+            if (!cancelled && g.moved && ((edge === 'left' && g.sample > 0) || (edge === 'right' && g.sample < t.L.length))) {
+              try {
+                var from = edge === 'left' ? g.sample / RATE : 0;
+                var to = edge === 'right' ? g.sample / RATE : t.L.length / RATE;
+                var trimmed = E.trimPcm(t.L, t.R || null, from, to, RATE);
+                if (edge === 'left') t.offset += trimmed.startSample / RATE * 1000;
+                t.L = trimmed.L;
+                t.R = trimmed.R;
+                t.clean = false;
+                trackAudioCache.delete(t);
+                computePeaks(t);
+                changed(true, t.id);
+                status((edge === 'left' ? 'Начало' : 'Конец') + ' фрагмента обрезан с точностью до аудиоотсчёта. Исходник можно вернуть через отмену действия.');
+              } catch (error) {
+                positionTrimHandles(0, t.L.length);
+                status(error && error.message ? error.message : 'Не удалось изменить границы фрагмента.', true);
+              }
+            } else {
+              positionTrimHandles(0, t.L.length);
+            }
+            setTimeout(function () { suppressSeekClick = false; }, 0);
+          }
+          handle.addEventListener('pointerup', function (ev) { finishTrim(ev, false); });
+          handle.addEventListener('pointercancel', function (ev) { finishTrim(ev, true); });
+        }
+        attachTrimHandle(trimLeftHandle, 'left');
+        attachTrimHandle(trimRightHandle, 'right');
         lane.addEventListener('pointerdown', function (ev) {
           if (!ev.isPrimary || (ev.pointerType === 'mouse' && ev.button !== 0) || S.rec || S.busy) return;
           var rect = lane.getBoundingClientRect();
@@ -1377,6 +1458,7 @@
             E.timelineSnapMs(S.bpm, $('snapGrid') ? $('snapGrid').value : 'off')
           );
           drawLane(t, cv);
+          positionTrimHandles(0, t.L.length);
         });
         lane.addEventListener('pointerup', function (ev) {
           var g = laneGesture;
@@ -1401,6 +1483,7 @@
           if (g.moved) {
             t.offset = g.startOffset;
             drawLane(t, cv);
+            positionTrimHandles(0, t.L.length);
           }
           suppressSeekClick = false;
         });

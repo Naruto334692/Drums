@@ -190,6 +190,16 @@ async function main() {
       cut.L.length === RATE / 2 && cut.R?.length === RATE / 2);
     ok('Триммер: не изменяет исходные PCM-каналы',
       sourceL.length === RATE && sourceL[0] === 0 && sourceR[0] === 0);
+    const leftEdge = trimPcm(sourceL, sourceR, 0.1, 1, RATE);
+    ok('Триммер: перемещение левой границы сохраняет точную пару стереоотсчётов',
+      leftEdge.startSample === Math.round(0.1 * RATE) && leftEdge.endSample === RATE &&
+      leftEdge.L[0] === sourceL[leftEdge.startSample] &&
+      leftEdge.R?.[0] === sourceR[leftEdge.startSample]);
+    const rightEdge = trimPcm(sourceL, sourceR, 0, 0.9, RATE);
+    ok('Триммер: перемещение правой границы сохраняет исходное начало',
+      rightEdge.startSample === 0 && rightEdge.endSample === Math.round(0.9 * RATE) &&
+      rightEdge.L[0] === sourceL[0] &&
+      rightEdge.L[rightEdge.L.length - 1] === sourceL[rightEdge.endSample - 1]);
     const mono = trimPcm(sourceL, null, 0, 0.1, RATE);
     ok('Триммер: сохраняет моноформат', mono.R === null && mono.L.length === RATE / 10);
     let shortRejected = false;
