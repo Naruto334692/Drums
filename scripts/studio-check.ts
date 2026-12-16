@@ -2,7 +2,7 @@
 // Сборка и запуск: npx esbuild scripts/studio-check.ts --bundle --platform=node --format=cjs --outfile=/tmp/studio-check.js && node /tmp/studio-check.js
 import {
   RATE, loudness, truePeak, samplePeak, toDb, fromDb, meterPercent, limit, compress, master, MASTER_PRESETS, normalizeMasterSettings, DEFAULT_MASTER_SETTINGS, mixdown, guardPeaks, mixAutomationEffect, noiseGateStereo, applyTrackEq, applyTrackEqAutomation, applyTrackCompressor, applyTrackCompressorAutomation, applyTrackDelay, applyTrackReverb, normalizeTrackFx, copyTrackFx, DEFAULT_TRACK_FX, normalizeAutomationPoints, normalizeTrackAutomation, evaluateAutomation, pitchShiftLength, scalePlaybackLength, applyPitchShift, applyClipFades,
-  fitTo, collectPcmChunks, resamplePcmChunks, prepareImportedAudioChannel, trimPcm, splitPcmAt, normalizeClipRegion, timelineSnapMs, moveTrackOffset, joinPcm, cleanVoice, encodeWav16, encodeWav16Chunks, peaksOf, measure,
+  fitTo, collectPcmChunks, resamplePcmChunks, prepareImportedAudioChannel, trimPcm, splitPcmAt, normalizeClipRegion, duplicateClipOffsetMs, timelineSnapMs, moveTrackOffset, joinPcm, cleanVoice, encodeWav16, encodeWav16Chunks, peaksOf, measure,
 } from '../src/studio/dsp';
 import { GROOVES, SOUNDS, renderGroove, renderInstrument, renderSound, pieceInfo, INSTRUMENTS, STEP_RACK_CHANNELS, STEP_RACK_PRESETS, normalizeStepPattern, renderPianoRoll, normalizePianoRollNotes, movePianoRollNote, resizePianoRollNote, quantizePianoRollNotes, copyPianoRollNote, pastePianoRollNote } from '../src/studio/gen';
 
@@ -285,6 +285,29 @@ async function main() {
     let shortSegment = false;
     try { normalizeClipRegion(source.length, 1000, 1500, RATE, 20, 1000, 8000); } catch { shortSegment = true; }
     ok('Сегмент клипа: сохраняется минимум 20 мс выделения', shortSegment);
+  }
+
+  // Duplicated clips start sample-accurately after the visible source region.
+  {
+    const currentOffset = 250;
+    const startSample = 4410;
+    const endSample = 17640;
+    const nextOffset = duplicateClipOffsetMs(currentOffset, startSample, endSample, RATE);
+    const originalStart = currentOffset + (startSample / RATE) * 1000;
+    const originalEnd = currentOffset + (endSample / RATE) * 1000;
+    const duplicatedStart = nextOffset + (startSample / RATE) * 1000;
+    ok('Копирование клипа: новая копия начинается сразу после видимого исходного участка',
+      near(duplicatedStart, originalEnd, 1e-9));
+    ok('Копирование клипа: смещение не зависит от скрытой части PCM',
+      near(nextOffset - currentOffset, ((endSample - startSample) / RATE) * 1000, 1e-9));
+    ok('Копирование клипа: исходное начало не меняется',
+      near(originalStart, currentOffset + (startSample / RATE) * 1000, 1e-9));
+    let invalidRegion = false;
+    try { duplicateClipOffsetMs(currentOffset, endSample, startSample, RATE); } catch { invalidRegion = true; }
+    ok('Копирование клипа: отклоняет перевёрнутые границы', invalidRegion);
+    let invalidRate = false;
+    try { duplicateClipOffsetMs(currentOffset, startSample, endSample, 0); } catch { invalidRate = true; }
+    ok('Копирование клипа: отклоняет некорректную частоту дискретизации', invalidRate);
   }
 
   // Musical snap grid follows the active BPM.

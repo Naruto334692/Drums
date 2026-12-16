@@ -1563,6 +1563,7 @@
         h('button', { class: 'sm', type: 'button', 'aria-pressed': String(t.mute), 'aria-label': 'Выключить звук дорожки ' + t.name, text: 'M', onclick: function () { t.mute = !t.mute; changed(true); } }),
         h('button', { class: 'sm', type: 'button', 'aria-pressed': String(t.solo), 'aria-label': 'Слушать только дорожку ' + t.name, text: 'S', onclick: function () { t.solo = !t.solo; changed(true); } }),
         genKind(t) ? h('button', { class: 'sm', type: 'button', 'aria-label': 'Изменить дорожку ' + t.name, text: 'Изм.', onclick: function () { openPanel(t.kind === 'sound' && t.params && t.params.sound === 'pianoRoll' ? 'piano' : t.kind, t.id); } }) : null,
+        (t.L && (t.kind === 'file' || t.kind === 'voice')) ? h('button', { class: 'sm', type: 'button', 'aria-label': 'Создать копию аудиоклипа ' + t.name, text: 'Копия', onclick: function () { duplicateAudioClip(t); } }) : null,
         (t.L && (t.kind === 'file' || t.kind === 'voice')) ? h('button', { class: 'sm', type: 'button', 'aria-label': 'Разрезать аудиодорожку ' + t.name + ' в позиции курсора', text: 'Разрезать', onclick: function () { splitTrack(t); } }) : null,
         (t.L && findJoinableAudioPair(t)) ? h('button', { class: 'sm', type: 'button', 'aria-label': 'Объединить смежные аудиофрагменты с дорожкой ' + t.name, text: 'Объединить', onclick: function () { joinAdjacentTracks(t); } }) : null,
         h('button', { class: 'sm danger', type: 'button', 'aria-label': 'Удалить дорожку ' + t.name, text: '✕', onclick: function () { removeTrack(t.id); } }));
@@ -1672,6 +1673,60 @@
     });
     updateClock();
   }
+  function duplicateAudioClip(t) {
+    if (S.rec || S.busy) {
+      status('Останови запись и текущую обработку перед копированием клипа.', true);
+      return;
+    }
+    if (!isAudioLane(t)) {
+      status('Копирование клипа доступно для аудиофайлов и записей голоса.', true);
+      return;
+    }
+    if (S.tracks.length >= MAX_TRACKS) {
+      status('Достигнут лимит: 64 дорожки. Удали ненужную дорожку перед копированием.', true);
+      return;
+    }
+
+    try {
+      var startSample = clipStartSample(t);
+      var endSample = clipEndSample(t);
+      var nextOffset = E.duplicateClipOffsetMs(t.offset, startSample, endSample, RATE);
+      var duplicateEnd = nextOffset / 1000 + startSample / RATE + trackDur(t);
+      if (!Number.isFinite(duplicateEnd) || duplicateEnd > MAXSEC + 1e-6) {
+        status('Копия выйдет за пределы проекта в 3 минуты. Сократи фрагмент или перемести исходный клип.', true);
+        return;
+      }
+
+      var copy = addTrack({
+        kind: t.kind,
+        name: (String(t.name || 'Аудио') + ' · копия').slice(0, 120),
+        L: t.L,
+        R: t.R || null,
+        sourceId: audioSourceId(t),
+        segmentStartSample: clipSegmentStartSample(t),
+        segmentEndSample: clipSegmentEndSample(t),
+        trimStartSample: startSample,
+        trimEndSample: endSample,
+        offset: nextOffset,
+        gainDb: t.gainDb,
+        pan: t.pan,
+        mute: t.mute,
+        solo: t.solo,
+        fx: E.copyTrackFx(t.fx),
+        automation: E.normalizeTrackAutomation(t.automation),
+        clean: !!t.clean,
+        fadeInMs: Number(t.fadeInMs) || 0,
+        fadeOutMs: Number(t.fadeOutMs) || 0
+      });
+      // Полная волна и PCM общие; дублируется только метадата сегмента.
+      copy.pk = t.pk;
+      changed(true, copy.id);
+      status('Создана копия «' + copy.name + '» сразу после исходного фрагмента. PCM не скопирован; копию можно переместить отдельно.');
+    } catch (error) {
+      status(error && error.message ? error.message : 'Не удалось создать копию аудиоклипа.', true);
+    }
+  }
+
   function splitTrack(t) {
     if (S.rec || S.busy) {
       status('Останови запись и текущую обработку перед разрезанием.', true);

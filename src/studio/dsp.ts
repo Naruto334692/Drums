@@ -1394,6 +1394,25 @@ export function normalizeClipRegion(
 }
 
 /**
+ * Рассчитывает смещение копии клипа, чтобы она начиналась сразу после видимого фрагмента.
+ * Исходные границы сегмента сохраняются; функция возвращает только новое базовое смещение.
+ */
+export function duplicateClipOffsetMs(
+  currentOffsetMs: number,
+  startSample: number,
+  endSample: number,
+  fs = RATE,
+): number {
+  if (!Number.isFinite(currentOffsetMs) ||
+      !Number.isSafeInteger(startSample) || !Number.isSafeInteger(endSample) ||
+      startSample < 0 || endSample <= startSample ||
+      !Number.isFinite(fs) || fs <= 0) {
+    throw new RangeError('Некорректные границы копируемого аудиоклипа.');
+  }
+  return currentOffsetMs + ((endSample - startSample) / fs) * 1000;
+}
+
+/**
  * Сдвигает аудиоклип по временной шкале с предсказуемым шагом и ограничениями проекта.
  */
 export function moveTrackOffset(
