@@ -254,7 +254,11 @@
   function trackEnd(t) { return trackStartSec(t) + trackDur(t); }
   function projDur() {
     var m = 4;
-    S.tracks.forEach(function (t) { m = Math.max(m, trackEnd(t)); });
+    S.tracks.forEach(function (t) {
+      m = Math.max(m, trackEnd(t));
+      // Оставляем на таймлайне место под скрытый хвост исходника, чтобы его можно было вернуть.
+      if (t.L) m = Math.max(m, t.offset / 1000 + clipSegmentEndSample(t) / RATE);
+    });
     return Math.min(MAXSEC, Math.ceil(m * 10) / 10);
   }
   function clampRepeats(t) {
@@ -1065,11 +1069,12 @@
   }
 
   // ---------------------------------------------------------------------------------------------- список дорожек
-  function peakRange(t, ta, tb) {
+  function peakRange(t, ta, tb, sourceOffsetOverride) {
     var pk = t.pk;
     if (!pk || !pk.length) return 0;
     var per = genKind(t) ? t.unit.length / pk.length : PEAK_PER;
-    var sourceOffset = genKind(t) ? 0 : clipStartSample(t);
+    var sourceOffset = genKind(t) ? 0 :
+      (Number.isSafeInteger(sourceOffsetOverride) ? sourceOffsetOverride : clipStartSample(t));
     var sa = sourceOffset + ta * RATE, sb = sourceOffset + tb * RATE;
     var i0 = Math.floor(sa / per), i1 = Math.max(i0 + 1, Math.ceil(sb / per));
     var step = Math.max(1, Math.floor((i1 - i0) / 24));
@@ -1100,7 +1105,7 @@
     g.scale(dpr, dpr);
     var dur = projDur(), pps = w / dur, color = KINDS[t.kind].color;
 
-    // фоновая полоска дорожки с цветом трека
+    // Фон таймлайна.
     var bgGrad = g.createLinearGradient(0, 0, 0, hh);
     bgGrad.addColorStop(0, hexAlpha(color, 0.04));
     bgGrad.addColorStop(0.5, hexAlpha(color, 0.10));
@@ -1126,30 +1131,75 @@
     g.fillStyle = hexAlpha(color, 0.18);
     for (var b = 0; b * bar < dur; b++) g.fillRect(Math.round(b * bar * pps), 0, 1, hh);
 
-    var x0 = trackStartSec(t) * pps, x1 = trackEnd(t) * pps;
+    var drawStartSample = t.L && Number.isSafeInteger(t.previewTrimStartSample)
+      ? t.previewTrimStartSample : clipStartSample(t);
+    var drawEndSample = t.L && Number.isSafeInteger(t.previewTrimEndSample)
+      ? t.previewTrimEndSample : clipEndSample(t);
+    var clipOffsetSec = t.offset / 1000;
+    var x0 = (clipOffsetSec + (t.L ? drawStartSample / RATE : 0)) * pps;
+    var selectedEndX = (clipOffsetSec + (t.L ? drawEndSample / RATE : trackDur(t))) * pps;
+    var selectedLength = t.L ? Math.max(0, drawEndSample - drawStartSample) : 0;
+    var displayTail = t.L ? effectTailSec(t) : 0;
+    var x1 = t.L
+      ? (clipOffsetSec + drawStartSample / RATE + E.pitchShiftLength(selectedLength, t.fx && t.fx.pitchSemitones || 0) / RATE + displayTail) * pps
+      : trackEnd(t) * pps;
     var a = Math.max(0, Math.floor(x0)), z = Math.min(w, Math.ceil(x1));
-    g.globalAlpha = t.mute ? 0.30 : 1;
+    var selectedA = Math.max(0, Math.floor(x0));
+    var selectedZ = Math.min(w, Math.ceil(selectedEndX));
     var mid = hh / 2;
 
-    // неоновая форма волны — градиент + glow
+    // Скрытые края исходника остаются видимыми приглушённой волной.
+    // Это даёт понять, какую часть аудио вернёт расширение границ.
+    if (t.L && t.pk) {
+      var segmentStart = clipSegmentStartSample(t);
+      var segmentEnd = clipSegmentEndSample(t);
+      var segmentX0 = (clipOffsetSec + segmentStart / RATE) * pps;
+      var segmentX1 = (clipOffsetSec + segmentEnd / RATE) * pps;
+      var ghostA = Math.max(0, Math.floor(segmentX0));
+      var ghostZ = Math.min(w, Math.ceil(segmentX1));
+      if (selectedA > ghostA) {
+        g.fillStyle = 'rgba(0,0,0,.26)';
+        g.fillRect(ghostA, 0, selectedA - ghostA, hh);
+      }
+      if (ghostZ > selectedZ) {
+        g.fillStyle = 'rgba(0,0,0,.26)';
+        g.fillRect(selectedZ, 0, ghostZ - selectedZ, hh);
+      }
+      g.globalAlpha = t.mute ? 0.10 : 0.24;
+      g.fillStyle = color;
+      g.shadowColor = color;
+      g.shadowBlur = 1.5 * dpr;
+      for (var gx = ghostA; gx < ghostZ; gx++) {
+        if (gx >= selectedA && gx < selectedZ) continue;
+        var sourceTimeA = (gx - segmentX0) / pps;
+        var sourceTimeB = (gx + 1 - segmentX0) / pps;
+        var hiddenPeak = peakRange(t, sourceTimeA, sourceTimeB, segmentStart);
+        var hiddenAmp = Math.min(1, hiddenPeak * E.fromDb(t.gainDb)) * (mid - 5) * 0.62;
+        if (hiddenAmp > 0) g.fillRect(gx, mid - hiddenAmp, 1, Math.max(1, hiddenAmp * 2));
+      }
+      g.shadowBlur = 0;
+      g.globalAlpha = 1;
+    }
+
+    g.globalAlpha = t.mute ? 0.30 : 1;
+    // Яркая волна выбранного участка.
     var waveGrad = g.createLinearGradient(0, 0, 0, hh);
     waveGrad.addColorStop(0,   hexAlpha(color, 0.08));
     waveGrad.addColorStop(0.3, hexAlpha(color, 0.65));
     waveGrad.addColorStop(0.5, color);
     waveGrad.addColorStop(0.7, hexAlpha(color, 0.65));
     waveGrad.addColorStop(1,   hexAlpha(color, 0.08));
-
     g.shadowColor = color;
     g.shadowBlur = 4 * dpr;
     g.fillStyle = waveGrad;
-    for (var x = a; x < z; x++) {
-      var p = peakRange(t, (x - x0) / pps, (x + 1 - x0) / pps);
+    for (var x = selectedA; x < selectedZ; x++) {
+      var p = peakRange(t, (x - x0) / pps, (x + 1 - x0) / pps, t.L ? drawStartSample : undefined);
       var amp = Math.min(1, p * E.fromDb(t.gainDb)) * (mid - 2);
       g.fillRect(x, mid - amp, 1, Math.max(1, amp * 2));
     }
     g.shadowBlur = 0;
 
-    // центральная линия
+    // Центральная линия по выбранному фрагменту и хвостам эффектов.
     g.globalAlpha = 0.18;
     g.fillStyle = color;
     g.fillRect(a, mid - 1, z - a, 1);
@@ -1445,7 +1495,10 @@
             g.sample = edge === 'left'
               ? clamp(g.startSample + deltaSamples, g.segmentStartSample, Math.max(g.segmentStartSample, g.endSample - minSamples))
               : clamp(g.endSample + deltaSamples, g.startSample + minSamples, g.segmentEndSample);
-            positionTrimHandles(edge === 'left' ? g.sample : g.startSample, edge === 'right' ? g.sample : g.endSample);
+            t.previewTrimStartSample = edge === 'left' ? g.sample : g.startSample;
+            t.previewTrimEndSample = edge === 'right' ? g.sample : g.endSample;
+            drawLane(t, cv);
+            positionTrimHandles(t.previewTrimStartSample, t.previewTrimEndSample);
           });
           function finishTrim(ev, cancelled) {
             var g = trimGesture;
@@ -1458,13 +1511,21 @@
               var nextEnd = edge === 'right' ? g.sample : g.endSample;
               try {
                 setClipRegion(t, nextStart, nextEnd);
+                delete t.previewTrimStartSample;
+                delete t.previewTrimEndSample;
                 changed(true, t.id);
                 status((edge === 'left' ? 'Начало' : 'Конец') + ' фрагмента изменено без удаления исходного аудио. Границы сохранятся после перезапуска.');
               } catch (error) {
+                delete t.previewTrimStartSample;
+                delete t.previewTrimEndSample;
+                drawLane(t, cv);
                 positionTrimHandles();
                 status(error && error.message ? error.message : 'Не удалось изменить границы фрагмента.', true);
               }
             } else {
+              delete t.previewTrimStartSample;
+              delete t.previewTrimEndSample;
+              drawLane(t, cv);
               positionTrimHandles();
             }
             setTimeout(function () { suppressSeekClick = false; }, 0);
