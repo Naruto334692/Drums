@@ -15,7 +15,7 @@ const durationBody = durationStart >= 0 && durationEnd > durationStart
 check('Project duration calculates generated repeats and imported PCM in samples',
   durationBody.includes('var baseSamples = genKind(t)') &&
   durationBody.includes('(t.unit ? t.unit.length : 0) * (t.repeats || 1)') &&
-  durationBody.includes('(t.L ? t.L.length : 0)'));
+  durationBody.includes(': clipLengthSamples(t);'));
 check('Project duration applies pitch-shifted sample length before effect tails',
   durationBody.includes('E.pitchShiftLength(baseSamples, pitchSemitones)') &&
   durationBody.includes('pitchedSamples / RATE') &&
