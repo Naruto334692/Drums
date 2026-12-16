@@ -53,7 +53,7 @@
   }
   function historyKey(s) {
     return JSON.stringify({bpm:s.bpm,metro:s.metro,countIn:s.countIn,latency:s.latency,settings:s.settings,preset:s.preset,
-      tracks:s.tracks.map(function(t){return {id:t.id,kind:t.kind,name:t.name,gainDb:t.gainDb,pan:t.pan,mute:t.mute,solo:t.solo,offset:t.offset,sourceLength:t.L?t.L.length:(t.unit?t.unit.length:0),rightLength:t.R?t.R.length:0,fadeInMs:t.fadeInMs||0,fadeOutMs:t.fadeOutMs||0,params:t.params,fx:t.fx,automation:t.automation,repeats:t.repeats,clean:t.clean};})});
+      tracks:s.tracks.map(function(t){return {id:t.id,kind:t.kind,name:t.name,gainDb:t.gainDb,pan:t.pan,mute:t.mute,solo:t.solo,offset:t.offset,sourceLength:t.L?t.L.length:(t.unit?t.unit.length:0),rightLength:t.R?t.R.length:0,fadeInMs:t.fadeInMs||0,fadeOutMs:t.fadeOutMs||0,trimStartSample:clipStartSample(t),trimEndSample:clipEndSample(t),params:t.params,fx:t.fx,automation:t.automation,repeats:t.repeats,clean:t.clean};})});
   }
   function historyButtons() {
     ['undo1','undo2','undo3'].forEach(function(id,i){$(id).disabled=undoStack.length<i+1;});
@@ -199,17 +199,40 @@
     if (hasReverb) tail += 2.5;
     return tail;
   }
+  function clipStartSample(t) {
+    if (!t || !t.L) return 0;
+    var value = Number(t.trimStartSample);
+    return Number.isSafeInteger(value) && value >= 0 && value < t.L.length ? value : 0;
+  }
+  function clipEndSample(t) {
+    if (!t || !t.L) return 0;
+    var start = clipStartSample(t);
+    var value = Number(t.trimEndSample);
+    return Number.isSafeInteger(value) && value > start && value <= t.L.length ? value : t.L.length;
+  }
+  function clipLengthSamples(t) {
+    return Math.max(0, clipEndSample(t) - clipStartSample(t));
+  }
+  function trackStartSec(t) {
+    return t.offset / 1000 + clipStartSample(t) / RATE;
+  }
+  function setClipRegion(t, startSample, endSample) {
+    var region = E.normalizeClipRegion(t.L.length, startSample, endSample, RATE);
+    t.trimStartSample = region.startSample;
+    t.trimEndSample = region.endSample;
+    return region;
+  }
   function trackDur(t) {
     var fx = t.fx || {};
     var baseSamples = genKind(t)
       ? Math.min(MAXSEC * RATE, (t.unit ? t.unit.length : 0) * (t.repeats || 1))
-      : (t.L ? t.L.length : 0);
+      : clipLengthSamples(t);
     var pitchSemitones = fx.pitchSemitones || 0;
     var pitchedSamples = E.pitchShiftLength(baseSamples, pitchSemitones);
     var base = Math.min(MAXSEC, pitchedSamples / RATE);
     return Math.min(MAXSEC, base + effectTailSec(t));
   }
-  function trackEnd(t) { return t.offset / 1000 + trackDur(t); }
+  function trackEnd(t) { return trackStartSec(t) + trackDur(t); }
   function projDur() {
     var m = 4;
     S.tracks.forEach(function (t) { m = Math.max(m, trackEnd(t)); });
@@ -388,6 +411,8 @@
       generated ? 'generated' : 'imported',
       trackSourceId(generated ? t.unit : t.L),
       generated ? 0 : trackSourceId(t.R),
+      generated ? 0 : clipStartSample(t),
+      generated ? 0 : clipEndSample(t),
       generated ? S.bpm : 0,
       generated ? (t.repeats || 1) : 0,
       t.clean ? 1 : 0,
@@ -417,9 +442,13 @@
         L = Float32Array.from(unit);
       }
     } else {
-      L = t.clean ? E.cleanVoice(t.L) : Float32Array.from(t.L);
-      R = t.R ? Float32Array.from(t.R) : null;
-      play = t.L.length;
+      var sourceStart = clipStartSample(t);
+      var sourceEnd = clipEndSample(t);
+      var activeL = t.L.subarray(sourceStart, sourceEnd);
+      var activeR = t.R ? t.R.subarray(sourceStart, sourceEnd) : null;
+      L = t.clean ? E.cleanVoice(activeL) : Float32Array.from(activeL);
+      R = activeR ? Float32Array.from(activeR) : null;
+      play = activeL.length;
     }
     // Транспозиция — самой первой, до любой обработки.
     // Для компактных циклических источников сохраняем число повторов после изменения длины PCM.
@@ -437,7 +466,7 @@
     var automation = t.automation || {};
     var eqAutomation = automation.low || automation.mid || automation.high;
     if (fx.low || fx.mid || fx.high || (eqAutomation && ((automation.low || []).length || (automation.mid || []).length || (automation.high || []).length))) {
-      E.applyTrackEqAutomation(L, R, fx, automation, t.offset / 1000, RATE);
+      E.applyTrackEqAutomation(L, R, fx, automation, trackStartSec(t), RATE);
     }
     // 5-полосный параметрический EQ — после 3-полосного
     if (fx.eq5b1 || fx.eq5b2 || fx.eq5b3 || fx.eq5b4 || fx.eq5b5) {
@@ -448,14 +477,14 @@
       E.applyDrive(L, R, { drive: fx.drive }, RATE);
     }
     var compPoints = automation.comp || [];
-    if (compPoints.length) E.applyTrackCompressorAutomation(L, R, compPoints, fx.comp || 0, t.offset / 1000, RATE);
+    if (compPoints.length) E.applyTrackCompressorAutomation(L, R, compPoints, fx.comp || 0, trackStartSec(t), RATE);
     else if (fx.comp) E.applyTrackCompressor(L, R, fx.comp);
     var delayPoints = automation.delay || [];
     if (fx.delayMix > 0 || delayPoints.length) {
       if (delayPoints.length) {
         var dryDelayL = L, dryDelayR = R;
         var fullDelay = E.applyTrackDelay(L, R, 100, fx.delayTimeMs, fx.delayFeedback, RATE, MAXSEC * RATE);
-        var delayMix = E.mixAutomationEffect(dryDelayL, dryDelayR, fullDelay.L, fullDelay.R, delayPoints, fx.delayMix, t.offset / 1000, RATE);
+        var delayMix = E.mixAutomationEffect(dryDelayL, dryDelayR, fullDelay.L, fullDelay.R, delayPoints, fx.delayMix, trackStartSec(t), RATE);
         L = delayMix.L; R = delayMix.R;
       } else {
         var delayed = E.applyTrackDelay(L, R, fx.delayMix, fx.delayTimeMs, fx.delayFeedback, RATE, MAXSEC * RATE);
@@ -468,7 +497,7 @@
       if (reverbPoints.length) {
         var dryReverbL = L, dryReverbR = R;
         var fullReverb = E.applyTrackReverb(L, R, 100, RATE, MAXSEC * RATE);
-        var reverbMix = E.mixAutomationEffect(dryReverbL, dryReverbR, fullReverb.L, fullReverb.R, reverbPoints, fx.reverb, t.offset / 1000, RATE);
+        var reverbMix = E.mixAutomationEffect(dryReverbL, dryReverbR, fullReverb.L, fullReverb.R, reverbPoints, fx.reverb, trackStartSec(t), RATE);
         L = reverbMix.L; R = reverbMix.R;
       } else {
         var reverbed = E.applyTrackReverb(L, R, fx.reverb, RATE, MAXSEC * RATE);
@@ -497,7 +526,7 @@
     var anySolo = S.tracks.some(function (t) { return t.solo; });
     var srcs = S.tracks.filter(function (t) { return anySolo ? t.solo : !t.mute; }).map(function (t) {
       var s = srcOf(t);
-      return { L: s.L, R: s.R, gain: E.fromDb(t.gainDb), pan: t.pan, offset: t.offset / 1000, play: s.play,
+      return { L: s.L, R: s.R, gain: E.fromDb(t.gainDb), pan: t.pan, offset: trackStartSec(t), play: s.play,
         gainAutomation: t.automation && t.automation.gain, panAutomation: t.automation && t.automation.pan };
     });
     var m = E.mixdown(srcs, total);
@@ -1010,7 +1039,8 @@
     var pk = t.pk;
     if (!pk || !pk.length) return 0;
     var per = genKind(t) ? t.unit.length / pk.length : PEAK_PER;
-    var sa = ta * RATE, sb = tb * RATE;
+    var sourceOffset = genKind(t) ? 0 : clipStartSample(t);
+    var sa = sourceOffset + ta * RATE, sb = sourceOffset + tb * RATE;
     var i0 = Math.floor(sa / per), i1 = Math.max(i0 + 1, Math.ceil(sb / per));
     var step = Math.max(1, Math.floor((i1 - i0) / 24));
     var m = 0;
@@ -1066,7 +1096,7 @@
     g.fillStyle = hexAlpha(color, 0.18);
     for (var b = 0; b * bar < dur; b++) g.fillRect(Math.round(b * bar * pps), 0, 1, hh);
 
-    var x0 = (t.offset / 1000) * pps, x1 = trackEnd(t) * pps;
+    var x0 = trackStartSec(t) * pps, x1 = trackEnd(t) * pps;
     var a = Math.max(0, Math.floor(x0)), z = Math.min(w, Math.ceil(x1));
     g.globalAlpha = t.mute ? 0.30 : 1;
     var mid = hh / 2;
@@ -1343,10 +1373,12 @@
       function positionTrimHandles(leftSample, rightSample) {
         if (!trimLeftHandle || !trimRightHandle) return;
         var duration = Math.max(0.1, projDur());
-        trimLeftHandle.style.left = (((t.offset / 1000 + leftSample / RATE) / duration) * 100) + '%';
-        trimRightHandle.style.left = (((t.offset / 1000 + rightSample / RATE) / duration) * 100) + '%';
+        var left = leftSample == null ? clipStartSample(t) : leftSample;
+        var right = rightSample == null ? clipEndSample(t) : rightSample;
+        trimLeftHandle.style.left = (((t.offset / 1000 + left / RATE) / duration) * 100) + '%';
+        trimRightHandle.style.left = (((t.offset / 1000 + right / RATE) / duration) * 100) + '%';
       }
-      positionTrimHandles(0, t.L ? t.L.length : 0);
+      positionTrimHandles();
       if (t.L && (t.kind === 'file' || t.kind === 'voice')) {
         function attachTrimHandle(handle, edge) {
           handle.addEventListener('pointerdown', function (ev) {
@@ -1361,7 +1393,9 @@
               startX: ev.clientX,
               laneWidth: rect.width,
               projectDuration: projDur(),
-              sample: edge === 'left' ? 0 : t.L.length,
+              startSample: clipStartSample(t),
+              endSample: clipEndSample(t),
+              sample: edge === 'left' ? clipStartSample(t) : clipEndSample(t),
               moved: false
             };
             try { handle.setPointerCapture(ev.pointerId); } catch (error) { /* pointer capture недоступен */ }
@@ -1377,9 +1411,9 @@
             var deltaSamples = Math.round((dx / Math.max(1, g.laneWidth)) * g.projectDuration * RATE);
             var minSamples = Math.round(RATE * 0.02);
             g.sample = edge === 'left'
-              ? clamp(deltaSamples, 0, Math.max(0, t.L.length - minSamples))
-              : clamp(t.L.length + deltaSamples, minSamples, t.L.length);
-            positionTrimHandles(edge === 'left' ? g.sample : 0, edge === 'right' ? g.sample : t.L.length);
+              ? clamp(g.startSample + deltaSamples, 0, Math.max(0, g.endSample - minSamples))
+              : clamp(g.endSample + deltaSamples, g.startSample + minSamples, t.L.length);
+            positionTrimHandles(edge === 'left' ? g.sample : g.startSample, edge === 'right' ? g.sample : g.endSample);
           });
           function finishTrim(ev, cancelled) {
             var g = trimGesture;
@@ -1387,25 +1421,19 @@
             trimGesture = null;
             lane.classList.remove('is-trimming');
             suppressSeekClick = true;
-            if (!cancelled && g.moved && ((edge === 'left' && g.sample > 0) || (edge === 'right' && g.sample < t.L.length))) {
+            if (!cancelled && g.moved) {
+              var nextStart = edge === 'left' ? g.sample : g.startSample;
+              var nextEnd = edge === 'right' ? g.sample : g.endSample;
               try {
-                var from = edge === 'left' ? g.sample / RATE : 0;
-                var to = edge === 'right' ? g.sample / RATE : t.L.length / RATE;
-                var trimmed = E.trimPcm(t.L, t.R || null, from, to, RATE);
-                if (edge === 'left') t.offset += trimmed.startSample / RATE * 1000;
-                t.L = trimmed.L;
-                t.R = trimmed.R;
-                t.clean = false;
-                trackAudioCache.delete(t);
-                computePeaks(t);
+                setClipRegion(t, nextStart, nextEnd);
                 changed(true, t.id);
-                status((edge === 'left' ? 'Начало' : 'Конец') + ' фрагмента обрезан с точностью до аудиоотсчёта. Исходник можно вернуть через отмену действия.');
+                status((edge === 'left' ? 'Начало' : 'Конец') + ' фрагмента изменено без удаления исходного аудио. Границы сохранятся после перезапуска.');
               } catch (error) {
-                positionTrimHandles(0, t.L.length);
+                positionTrimHandles();
                 status(error && error.message ? error.message : 'Не удалось изменить границы фрагмента.', true);
               }
             } else {
-              positionTrimHandles(0, t.L.length);
+              positionTrimHandles();
             }
             setTimeout(function () { suppressSeekClick = false; }, 0);
           }
@@ -1420,8 +1448,8 @@
           if (!rect.width) return;
           var duration = projDur();
           var timeAtPointer = ((ev.clientX - rect.left) / rect.width) * duration;
-          var clipStart = t.offset / 1000;
-          var clipEnd = clipStart + t.L.length / RATE;
+          var clipStart = trackStartSec(t);
+          var clipEnd = clipStart + clipLengthSamples(t) / RATE;
           // Начинать перетаскивание можно только на самом клипе, а не на пустой области дорожки.
           if (timeAtPointer < clipStart || timeAtPointer > clipEnd) return;
           laneGesture = {
@@ -1458,7 +1486,7 @@
             E.timelineSnapMs(S.bpm, $('snapGrid') ? $('snapGrid').value : 'off')
           );
           drawLane(t, cv);
-          positionTrimHandles(0, t.L.length);
+          positionTrimHandles();
         });
         lane.addEventListener('pointerup', function (ev) {
           var g = laneGesture;
@@ -1483,7 +1511,7 @@
           if (g.moved) {
             t.offset = g.startOffset;
             drawLane(t, cv);
-            positionTrimHandles(0, t.L.length);
+            positionTrimHandles();
           }
           suppressSeekClick = false;
         });
@@ -1509,7 +1537,7 @@
       var card = h('div', { class: 'track' + (off ? ' off' : '') }, head, lane,
         slider('Громкость', -40, 6, 0.5, t.gainDb, function (v) { return (v > 0 ? '+' : '') + v.toFixed(1) + ' дБ'; }, function (v) { t.gainDb = v; changed(false); drawLane(t, cv); }),
         slider('Панорама', -1, 1, 0.05, t.pan, function (v) { return Math.abs(v) < 0.03 ? 'центр' : (v < 0 ? 'Л ' : 'П ') + Math.round(Math.abs(v) * 100); }, function (v) { t.pan = v; changed(false); }),
-        slider('Сдвиг', -2000, 8000, 10, t.offset, function (v) { return v + ' мс'; }, function (v) { t.offset = v; changed(false); drawLane(t, cv); }));
+        slider('Сдвиг', -2000, 8000, 10, t.offset + clipStartSample(t) / RATE * 1000, function (v) { return v + ' мс'; }, function (v) { t.offset = v - clipStartSample(t) / RATE * 1000; changed(false); drawLane(t, cv); positionTrimHandles(); }));
       var eq = h('details', { class: 'track-eq' },
         h('summary', { text: 'Обработка дорожки · EQ, компрессор, Delay и Reverb' }),
         h('div', { style: 'font:600 11px var(--mono,monospace);letter-spacing:.1em;text-transform:uppercase;color:var(--muted);padding:4px 0 2px' }, document.createTextNode('// Транспозиция')),
@@ -1552,21 +1580,17 @@
         var row = h('div', { class: 'row' });
         if (t.L && (t.kind === 'file' || t.kind === 'voice')) {
           var durationSec = t.L.length / RATE;
-          var trimStart = h('input', { type: 'number', min: 0, max: Math.max(0, durationSec - 0.02), step: 0.01, value: '0', inputmode: 'decimal', 'aria-label': 'Начало фрагмента, секунды', style: 'width:86px' });
-          var trimEnd = h('input', { type: 'number', min: 0.02, max: durationSec, step: 0.01, value: durationSec.toFixed(2), inputmode: 'decimal', 'aria-label': 'Конец фрагмента, секунды', style: 'width:86px' });
-          var trimButton = h('button', { class: 'sm', type: 'button', text: 'Обрезать фрагмент', onclick: function () {
+          var trimStart = h('input', { type: 'number', min: 0, max: Math.max(0, durationSec - 0.02), step: 0.001, value: (clipStartSample(t) / RATE).toFixed(3), inputmode: 'decimal', 'aria-label': 'Начало фрагмента, секунды', style: 'width:86px' });
+          var trimEnd = h('input', { type: 'number', min: 0.02, max: durationSec, step: 0.001, value: (clipEndSample(t) / RATE).toFixed(3), inputmode: 'decimal', 'aria-label': 'Конец фрагмента, секунды', style: 'width:86px' });
+          var trimButton = h('button', { class: 'sm', type: 'button', text: 'Применить границы', onclick: function () {
             try {
-              var from = Number(trimStart.value), to = Number(trimEnd.value);
-              var trimmed = E.trimPcm(t.L, t.R, from, to, RATE);
-              t.L = trimmed.L;
-              t.R = trimmed.R;
-              t.offset += trimmed.startSample / RATE * 1000;
-              t.clean = false;
-              trackAudioCache.delete(t);
+              var fromSample = Math.round(Number(trimStart.value) * RATE);
+              var toSample = Math.round(Number(trimEnd.value) * RATE);
+              setClipRegion(t, fromSample, toSample);
               changed(true, t.id);
-              status('Фрагмент сохранён: ' + (trimmed.L.length / RATE).toFixed(2) + ' с. Исходная запись в проекте заменена; можно отменить действие.');
+              status('Границы фрагмента обновлены. Исходный аудиофайл сохранён полностью; края можно вернуть.');
             } catch (error) {
-              status(error && error.message ? error.message : 'Не удалось обрезать аудио.', true);
+              status(error && error.message ? error.message : 'Не удалось изменить границы фрагмента.', true);
             }
           } });
           card.appendChild(h('div', { class: 'row' },
@@ -1581,7 +1605,7 @@
           row.appendChild(h('button', { class: 'sm', type: 'button', 'aria-pressed': String(!!t.clean), text: 'Чистка голоса', onclick: function () { t.clean = !t.clean; changed(true); } }));
         }
         row.appendChild(h('button', { class: 'sm', type: 'button', text: 'Выровнять уровень', onclick: function () {
-          var pk = E.samplePeak([t.L]);
+          var pk = E.samplePeak([t.L.subarray(clipStartSample(t), clipEndSample(t))]);
           if (pk < 1e-4) { status('Дорожка пустая.', true); return; }
           t.gainDb = clamp(Math.round((-3 - E.toDb(pk)) * 2) / 2, -40, 6);
           changed(true);
@@ -1590,7 +1614,7 @@
         row.appendChild(h('span', { class: 'muted small', text: (trackDur(t)).toFixed(1) + ' с' + (t.R ? ', стерео' : ', моно') }));
         card.appendChild(row);
         if (t.L) {
-          var fadeMaxMs = Math.max(10, Math.min(3000, Math.floor((t.L.length / RATE) * 500)));
+          var fadeMaxMs = Math.max(10, Math.min(3000, Math.floor((clipLengthSamples(t) / RATE) * 500)));
           card.appendChild(slider('Плавный вход', 0, fadeMaxMs, 10,
             clamp(Number(t.fadeInMs) || 0, 0, fadeMaxMs),
             function (v) { return v ? Math.round(v) + ' мс' : 'выкл'; },
@@ -1623,19 +1647,23 @@
     // Зафиксировать точный курсор воспроизведения перед изменением дорожки.
     if (S.playing) pausePlay();
     var position = S.pos;
-    var clipStart = t.offset / 1000;
-    var clipEnd = clipStart + t.L.length / RATE;
+    var activeStart = clipStartSample(t);
+    var activeEnd = clipEndSample(t);
+    var clipStart = trackStartSec(t);
+    var clipEnd = clipStart + (activeEnd - activeStart) / RATE;
     var splitSample = Math.round((position - clipStart) * RATE);
     var minimumSamples = Math.round(RATE * 0.02);
     if (!Number.isFinite(position) || position <= clipStart ||
         position >= clipEnd || splitSample < minimumSamples ||
-        t.L.length - splitSample < minimumSamples) {
+        (activeEnd - activeStart) - splitSample < minimumSamples) {
       status('Поставь курсор внутри аудиоклипа так, чтобы с обеих сторон осталось не менее 20 мс.', true);
       return;
     }
 
     try {
-      var split = E.splitPcmAt(t.L, t.R || null, splitSample, RATE);
+      var activeL = t.L.subarray(activeStart, activeEnd);
+      var activeR = t.R ? t.R.subarray(activeStart, activeEnd) : null;
+      var split = E.splitPcmAt(activeL, activeR, splitSample, RATE);
       var originalName = String(t.name || 'Аудио').slice(0, 100);
       var originalFadeIn = t.fadeInMs || 0;
       var originalFadeOut = t.fadeOutMs || 0;
@@ -1645,6 +1673,9 @@
       trackAudioCache.delete(t);
       t.L = split.left.L;
       t.R = split.left.R;
+      t.trimStartSample = 0;
+      t.trimEndSample = t.L.length;
+      t.offset = clipStart * 1000;
       t.name = (originalName + ' · 1').slice(0, 120);
       t.fadeInMs = originalFadeIn;
       t.fadeOutMs = 0;
@@ -1655,6 +1686,8 @@
         name: (originalName + ' · 2').slice(0, 120),
         L: split.right.L,
         R: split.right.R,
+        trimStartSample: 0,
+        trimEndSample: split.right.L.length,
         offset: rightOffset,
         gainDb: t.gainDb,
         pan: t.pan,
@@ -1684,8 +1717,8 @@
   function audioTracksAreJoinable(left, right) {
     if (!isAudioLane(left) || !isAudioLane(right) || left.kind !== right.kind ||
         (!!left.R !== !!right.R) || left.L.length === 0 || right.L.length === 0) return false;
-    var expectedRightOffset = left.offset + left.L.length / RATE * 1000;
-    if (Math.abs(right.offset - expectedRightOffset) > 500 / RATE) return false;
+    var expectedRightOffset = trackStartSec(left) * 1000 + clipLengthSamples(left) / RATE * 1000;
+    if (Math.abs(trackStartSec(right) * 1000 - expectedRightOffset) > 500 / RATE) return false;
     // Не убираем пользовательские огибающие на внутреннем стыке без его согласия.
     if ((Number(left.fadeOutMs) || 0) > 0 || (Number(right.fadeInMs) || 0) > 0) return false;
     if (left.gainDb !== right.gainDb || left.pan !== right.pan ||
@@ -1717,11 +1750,18 @@
     }
     var left = pair.left, right = pair.right;
     try {
-      var joined = E.joinPcm(left.L, left.R || null, right.L, right.R || null, RATE * MAXSEC);
+      var leftStart = clipStartSample(left), leftEnd = clipEndSample(left);
+      var rightStart = clipStartSample(right), rightEnd = clipEndSample(right);
+      var joined = E.joinPcm(left.L.subarray(leftStart, leftEnd), left.R ? left.R.subarray(leftStart, leftEnd) : null,
+        right.L.subarray(rightStart, rightEnd), right.R ? right.R.subarray(rightStart, rightEnd) : null, RATE * MAXSEC);
+      var joinedOffset = trackStartSec(left) * 1000;
       var leftName = String(left.name || 'Аудио');
       var rightName = String(right.name || 'Аудио');
       left.L = joined.L;
       left.R = joined.R;
+      left.trimStartSample = 0;
+      left.trimEndSample = joined.L.length;
+      left.offset = joinedOffset;
       left.fadeOutMs = Number(right.fadeOutMs) || 0;
       if (/\s·\s1$/.test(leftName) && /\s·\s2$/.test(rightName)) {
         left.name = leftName.replace(/\s·\s1$/, '').slice(0, 120);
@@ -2685,7 +2725,7 @@
           id:t.id,kind:t.kind,name:t.name,gainDb:t.gainDb,pan:t.pan,mute:t.mute,solo:t.solo,
           offset:t.offset,params:t.params||null,
           fx:t.fx||{low:0,mid:0,high:0,comp:0,delayMix:0,delayTimeMs:260,delayFeedback:30,reverb:0},
-          automation:E.normalizeTrackAutomation(t.automation),repeats:t.repeats||0,clean:!!t.clean,fadeInMs:t.fadeInMs||0,fadeOutMs:t.fadeOutMs||0
+          automation:E.normalizeTrackAutomation(t.automation),repeats:t.repeats||0,clean:!!t.clean,fadeInMs:t.fadeInMs||0,fadeOutMs:t.fadeOutMs||0,trimStartSample:clipStartSample(t),trimEndSample:clipEndSample(t)
         };
       })
     };
@@ -2777,7 +2817,7 @@
           var t = {
             id:m.id,kind:m.kind,name:m.name,gainDb:m.gainDb,pan:m.pan,mute:m.mute,solo:m.solo,
             offset:m.offset,params:m.params,fx:E.normalizeTrackFx(m.fx),automation:E.normalizeTrackAutomation(m.automation),
-            repeats:m.repeats,clean:m.clean,fadeInMs:Number.isFinite(m.fadeInMs)?clamp(m.fadeInMs,0,3000):0,fadeOutMs:Number.isFinite(m.fadeOutMs)?clamp(m.fadeOutMs,0,3000):0
+            repeats:m.repeats,clean:m.clean,fadeInMs:Number.isFinite(m.fadeInMs)?clamp(m.fadeInMs,0,3000):0,fadeOutMs:Number.isFinite(m.fadeOutMs)?clamp(m.fadeOutMs,0,3000):0,trimStartSample:Number.isSafeInteger(m.trimStartSample)?m.trimStartSample:0,trimEndSample:Number.isSafeInteger(m.trimEndSample)?m.trimEndSample:undefined
           };
           if (genKind(t)) {
             await tick();
@@ -2787,6 +2827,10 @@
           } else {
             t.L = m.L;
             t.R = m.R || null;
+            var importedRegion = E.normalizeClipRegion(t.L.length, t.trimStartSample || 0,
+              Number.isSafeInteger(t.trimEndSample) ? t.trimEndSample : t.L.length, RATE);
+            t.trimStartSample = importedRegion.startSample;
+            t.trimEndSample = importedRegion.endSample;
             computePeaks(t);
           }
           staged.push(t);
@@ -2947,7 +2991,7 @@
       id:t.id,kind:t.kind,name:t.name,gainDb:t.gainDb,pan:t.pan,mute:t.mute,solo:t.solo,
       offset:t.offset,params:t.params||null,
       fx:t.fx||{low:0,mid:0,high:0,comp:0,delayMix:0,delayTimeMs:260,delayFeedback:30,reverb:0},
-      automation:E.normalizeTrackAutomation(t.automation),repeats:t.repeats||0,clean:!!t.clean,fadeInMs:t.fadeInMs||0,fadeOutMs:t.fadeOutMs||0
+      automation:E.normalizeTrackAutomation(t.automation),repeats:t.repeats||0,clean:!!t.clean,fadeInMs:t.fadeInMs||0,fadeOutMs:t.fadeOutMs||0,trimStartSample:clipStartSample(t),trimEndSample:clipEndSample(t)
     };
   }
   function storedProjectMeta(meta, tracks) {
@@ -3033,7 +3077,7 @@
         var t = {
           id:m.id,kind:m.kind,name:m.name,gainDb:m.gainDb,pan:m.pan,mute:m.mute,solo:m.solo,
           offset:m.offset,params:m.params,fx:E.normalizeTrackFx(m.fx),automation:E.normalizeTrackAutomation(m.automation),
-          repeats:m.repeats,clean:m.clean,fadeInMs:Number.isFinite(m.fadeInMs)?clamp(m.fadeInMs,0,3000):0,fadeOutMs:Number.isFinite(m.fadeOutMs)?clamp(m.fadeOutMs,0,3000):0
+          repeats:m.repeats,clean:m.clean,fadeInMs:Number.isFinite(m.fadeInMs)?clamp(m.fadeInMs,0,3000):0,fadeOutMs:Number.isFinite(m.fadeOutMs)?clamp(m.fadeOutMs,0,3000):0,trimStartSample:Number.isSafeInteger(m.trimStartSample)?m.trimStartSample:0,trimEndSample:Number.isSafeInteger(m.trimEndSample)?m.trimEndSample:undefined
         };
         if (genKind(t)) {
           await tick();
@@ -3046,6 +3090,10 @@
           t.L = a.L;
           t.R = a.R || null;
           if (t.R && t.R.length !== t.L.length) throw new Error('Повреждены стереоданные дорожки «' + t.name + '».');
+          var localRegion = E.normalizeClipRegion(t.L.length, t.trimStartSample || 0,
+            Number.isSafeInteger(t.trimEndSample) ? t.trimEndSample : t.L.length, RATE);
+          t.trimStartSample = localRegion.startSample;
+          t.trimEndSample = localRegion.endSample;
           computePeaks(t);
         }
         staged.push(t);

@@ -1362,6 +1362,32 @@ export function timelineSnapMs(bpm: number, grid: string): number {
 }
 
 /**
+ * Проверяет неразрушающую область клипа внутри неизменённого исходного PCM.
+ * Границы — абсолютные индексы сэмплов исходника, правая граница не включается.
+ */
+export function normalizeClipRegion(
+  sourceSamples: number,
+  startSample: number,
+  endSample: number,
+  fs = RATE,
+  minimumDurationMs = 20,
+): { startSample: number; endSample: number } {
+  if (!Number.isSafeInteger(sourceSamples) || sourceSamples <= 0 ||
+      !Number.isSafeInteger(startSample) || !Number.isSafeInteger(endSample) ||
+      !Number.isFinite(fs) || fs <= 0 ||
+      !Number.isFinite(minimumDurationMs) || minimumDurationMs <= 0) {
+    throw new RangeError('Некорректные границы аудиоклипа.');
+  }
+  const minimumSamples = Math.max(1, Math.round(fs * minimumDurationMs / 1000));
+  const isFullSource = startSample === 0 && endSample === sourceSamples;
+  if (startSample < 0 || endSample > sourceSamples ||
+      (!isFullSource && endSample - startSample < minimumSamples)) {
+    throw new RangeError('Оставь в аудиоклипе не менее 20 миллисекунд.');
+  }
+  return { startSample, endSample };
+}
+
+/**
  * Сдвигает аудиоклип по временной шкале с предсказуемым шагом и ограничениями проекта.
  */
 export function moveTrackOffset(

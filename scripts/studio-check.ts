@@ -2,7 +2,7 @@
 // Сборка и запуск: npx esbuild scripts/studio-check.ts --bundle --platform=node --format=cjs --outfile=/tmp/studio-check.js && node /tmp/studio-check.js
 import {
   RATE, loudness, truePeak, samplePeak, toDb, fromDb, meterPercent, limit, compress, master, MASTER_PRESETS, normalizeMasterSettings, DEFAULT_MASTER_SETTINGS, mixdown, guardPeaks, mixAutomationEffect, noiseGateStereo, applyTrackEq, applyTrackEqAutomation, applyTrackCompressor, applyTrackCompressorAutomation, applyTrackDelay, applyTrackReverb, normalizeTrackFx, copyTrackFx, DEFAULT_TRACK_FX, normalizeAutomationPoints, normalizeTrackAutomation, evaluateAutomation, pitchShiftLength, scalePlaybackLength, applyPitchShift, applyClipFades,
-  fitTo, collectPcmChunks, resamplePcmChunks, prepareImportedAudioChannel, trimPcm, splitPcmAt, timelineSnapMs, moveTrackOffset, joinPcm, cleanVoice, encodeWav16, encodeWav16Chunks, peaksOf, measure,
+  fitTo, collectPcmChunks, resamplePcmChunks, prepareImportedAudioChannel, trimPcm, splitPcmAt, normalizeClipRegion, timelineSnapMs, moveTrackOffset, joinPcm, cleanVoice, encodeWav16, encodeWav16Chunks, peaksOf, measure,
 } from '../src/studio/dsp';
 import { GROOVES, SOUNDS, renderGroove, renderInstrument, renderSound, pieceInfo, INSTRUMENTS, STEP_RACK_CHANNELS, STEP_RACK_PRESETS, normalizeStepPattern, renderPianoRoll, normalizePianoRollNotes, movePianoRollNote, resizePianoRollNote, quantizePianoRollNotes, copyPianoRollNote, pastePianoRollNote } from '../src/studio/gen';
 
@@ -243,6 +243,32 @@ async function main() {
     let boundaryRejected = false;
     try { splitPcmAt(sourceL, null, 100, 1000); } catch { boundaryRejected = true; }
     ok('Разрезание: отклоняет точки за пределами клипа', boundaryRejected);
+  }
+
+  // Non-destructive clip region boundaries preserve the raw PCM buffer.
+  {
+    const source = Float32Array.from({ length: RATE }, (_, i) => i / RATE);
+    const original = Float32Array.from(source);
+    const region = normalizeClipRegion(source.length, 1000, 8000, RATE);
+    ok('Неразрушающая обрезка: принимает область в исходных сэмплах',
+      region.startSample === 1000 && region.endSample === 8000);
+    const audible = source.subarray(region.startSample, region.endSample);
+    ok('Неразрушающая обрезка: выбирает фрагмент представлением без копирования',
+      audible.length === 7000 && audible.buffer === source.buffer);
+    ok('Неразрушающая обрезка: не меняет PCM исходника',
+      source.every((value, index) => value === original[index]));
+    let negativeStart = false;
+    try { normalizeClipRegion(source.length, -1, 8000, RATE); } catch { negativeStart = true; }
+    ok('Неразрушающая обрезка: запрещает начало до исходника', negativeStart);
+    let beyondEnd = false;
+    try { normalizeClipRegion(source.length, 0, source.length + 1, RATE); } catch { beyondEnd = true; }
+    ok('Неразрушающая обрезка: запрещает конец за исходником', beyondEnd);
+    let tooShort = false;
+    try { normalizeClipRegion(source.length, 100, 500, RATE); } catch { tooShort = true; }
+    ok('Неразрушающая обрезка: сохраняет минимум 20 мс', tooShort);
+    let fractional = false;
+    try { normalizeClipRegion(source.length, 1.5, 8000, RATE); } catch { fractional = true; }
+    ok('Неразрушающая обрезка: требует целочисленные sample boundaries', fractional);
   }
 
   // Musical snap grid follows the active BPM.

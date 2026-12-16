@@ -34,6 +34,8 @@ export interface ProjectTrack {
   clean: boolean;
   fadeInMs: number;
   fadeOutMs: number;
+  trimStartSample?: number;
+  trimEndSample?: number;
   L?: Float32Array;
   R?: Float32Array | null;
 }
@@ -188,6 +190,16 @@ export function parseStudioProjectText(raw: string): ParsedStudioProject {
       if (leftBytes > maxBytesPerChannel) return fail(`Дорожка «${name}» длиннее 3 минут.`);
       track.L = decodeFloat32(pair.L, `${id}.L`);
       track.R = rightBytes ? decodeFloat32(pair.R as string, `${id}.R`) : null;
+      const hasTrimMetadata = source.trimStartSample !== undefined || source.trimEndSample !== undefined;
+      const trimStart = finiteNumber(source.trimStartSample, 0, 0, track.L.length, 'trimStartSample');
+      const trimEnd = finiteNumber(source.trimEndSample, track.L.length, 0, track.L.length, 'trimEndSample');
+      if (!Number.isSafeInteger(trimStart) || !Number.isSafeInteger(trimEnd) ||
+          trimEnd < trimStart ||
+          (hasTrimMetadata && !(trimStart === 0 && trimEnd === track.L.length) && trimEnd - trimStart < Math.round(PROJECT_SAMPLE_RATE * 0.02))) {
+        return fail('В проекте некорректные границы аудиоклипа «' + name + '».');
+      }
+      track.trimStartSample = trimStart;
+      track.trimEndSample = trimEnd;
     }
 
     tracks.push(track);
@@ -232,7 +244,7 @@ export function summarizeStudioProject(meta: ParsedStudioProject['meta']): Studi
     if (!track.L) continue;
     audioTrackCount++;
     audioBytes += track.L.byteLength + (track.R?.byteLength ?? 0);
-    audioDurationSeconds = Math.max(audioDurationSeconds, track.offset / 1000 + track.L.length / PROJECT_SAMPLE_RATE);
+    audioDurationSeconds = Math.max(audioDurationSeconds, track.offset / 1000 + (track.trimEndSample ?? track.L.length) / PROJECT_SAMPLE_RATE);
   }
   return { trackCount: meta.tracks.length, audioTrackCount, audioBytes, audioDurationSeconds, counts, trackNames: meta.tracks.slice(0, 5).map((track) => track.name) };
 }

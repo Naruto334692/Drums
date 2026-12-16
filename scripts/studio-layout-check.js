@@ -4,6 +4,8 @@ const generatedSource = fs.readFileSync('src/studio/studioHtml.ts', 'utf8');
 const workflow = fs.readFileSync('.github/workflows/build-apk.yml', 'utf8');
 const app = fs.readFileSync('src/studio/app.js', 'utf8');
 const audio = fs.readFileSync('src/music/audio.ts', 'utf8');
+const projectFormat = fs.readFileSync('src/studio/project-format.ts', 'utf8');
+const layoutProjectFormatCheck = projectFormat.includes('trimStartSample') && projectFormat.includes('trimEndSample') && projectFormat.includes('hasTrimMetadata');
 const marker = 'export const STUDIO_HTML = ';
 const at = generatedSource.indexOf(marker);
 if (at < 0) throw new Error('Встроенная страница студии не найдена.');
@@ -29,7 +31,9 @@ const checks = [
   ['Разрезание сохраняет настройки, сдвиг, PCM и историю undo/redo', app.includes('offset: rightOffset') && app.includes('fx: E.copyTrackFx(t.fx)') && app.includes('saveSoon(rightTrack.id)') && app.includes('changed(true, t.id)') && app.includes('trackAudioCache.delete(t)')],
   ['Разрезание ограничено лимитом проекта и проверяет обе стороны клипа', app.includes('S.tracks.length >= MAX_TRACKS') && app.includes('t.L.length - splitSample < minimumSamples')],
   ['Аудиоклипы можно перемещать перетаскиванием, а обычный щелчок по-прежнему ставит курсор', app.includes("addEventListener('pointerdown'") && app.includes("addEventListener('pointermove'") && app.includes('E.moveTrackOffset') && app.includes('suppressSeekClick')],
-  ['Начало и конец аудиоклипа можно менять drag handles с сохранением стерео и истории', app.includes('clip-trim-handle') && app.includes('function attachTrimHandle') && app.includes('E.trimPcm(t.L, t.R || null, from, to, RATE)') && app.includes('changed(true, t.id)') && template.includes('.clip-trim-handle')],
+  ['Начало и конец аудиоклипа меняются неразрушающими ручками без среза исходного PCM', app.includes('clip-trim-handle') && app.includes('function attachTrimHandle') && app.includes('setClipRegion(t, nextStart, nextEnd)') && app.includes('changed(true, t.id)') && !app.includes('E.trimPcm(t.L, t.R || null, from, to, RATE)') && template.includes('.clip-trim-handle')],
+  ['Границы аудиоклипа учитываются в микшере, отображении и DSP-кэше', app.includes('function clipStartSample(t)') && app.includes('function clipEndSample(t)') && app.includes('clipLengthSamples(t)') && app.includes('trackStartSec(t)') && app.includes('sourceOffset + ta * RATE') && app.includes('activeL = t.L.subarray(sourceStart, sourceEnd)')],
+  ['Границы аудиоклипа сохраняются в локальном проекте и резервной копии', app.includes('trimStartSample:clipStartSample(t)') && app.includes('trimEndSample:clipEndSample(t)') && app.includes('E.normalizeClipRegion(t.L.length') && layoutProjectFormatCheck],
   ['Playlist предоставляет музыкальную сетку для привязки клипов', template.includes('id="snapGrid"') && html.includes('id="snapGrid"') && app.includes('E.timelineSnapMs(S.bpm')],
   ['Изменение музыкальной сетки перерисовывает деления таймлайна', app.includes("if ($('snapGrid'))") && app.includes('gridMode') && app.includes('gridStep') && app.includes('g.stroke()')],
 

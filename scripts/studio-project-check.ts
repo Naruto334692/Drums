@@ -30,6 +30,34 @@ function rejects(raw: string): boolean {
 
 const parsed = parseStudioProjectText(documentWith());
 const summary = summarizeStudioProject(parsed.meta);
+const longPcm = base64Float32(Array.from({ length: 4410 }, (_, index) => index / 4410));
+const trimmedProject = parseStudioProjectText(documentWith({ '1': { L: longPcm, R: longPcm } }, [
+  { ...baseTrack, trimStartSample: 441, trimEndSample: 2205 },
+]));
+check('Неразрушающая обрезка: .mmproj сохраняет начало и конец в сэмплах',
+  trimmedProject.meta.tracks[0].trimStartSample === 441 &&
+  trimmedProject.meta.tracks[0].trimEndSample === 2205);
+check('Неразрушающая обрезка: исходный PCM остаётся полной длины',
+  trimmedProject.meta.tracks[0].L?.length === 4410);
+check('Неразрушающая обрезка: предпросмотр учитывает видимую длительность',
+  summarizeStudioProject(trimmedProject.meta).audioDurationSeconds === 0.05);
+check('Старый .mmproj без метаданных обрезки открывает весь исходный файл',
+  parsed.meta.tracks[0].trimStartSample === 0 && parsed.meta.tracks[0].trimEndSample === 3);
+const tinyFullRegion = parseStudioProjectText(documentWith({ '1': { L: pcm, R: null } }, [
+  { ...baseTrack, trimStartSample: 0, trimEndSample: 3 },
+]));
+check('Совместимость: полный исходник короче 20 мс можно сохранить без обрезки',
+  tinyFullRegion.meta.tracks[0].trimStartSample === 0 &&
+  tinyFullRegion.meta.tracks[0].trimEndSample === 3);
+check('Отклоняет нецелочисленную границу обрезки',
+  rejects(documentWith({ '1': { L: longPcm, R: null } }, [{ ...baseTrack, trimStartSample: 1.5, trimEndSample: 2205 }])));
+check('Отклоняет границу за длиной исходного PCM',
+  rejects(documentWith({ '1': { L: longPcm, R: null } }, [{ ...baseTrack, trimStartSample: 0, trimEndSample: 4411 }])));
+check('Отклоняет выделенную область короче 20 мс',
+  rejects(documentWith({ '1': { L: longPcm, R: null } }, [{ ...baseTrack, trimStartSample: 0, trimEndSample: 400 }])));
+check('Отклоняет перевёрнутые границы выделения',
+  rejects(documentWith({ '1': { L: longPcm, R: null } }, [{ ...baseTrack, trimStartSample: 3000, trimEndSample: 2000 }])));
+
 check('Предпросмотр считает число дорожек', summary.trackCount === 1);
 check('Предпросмотр считает размер PCM', summary.audioBytes === 24);
 check('Предпросмотр учитывает длительность аудиодорожки', summary.audioDurationSeconds > 0 && summary.audioDurationSeconds < 1);
