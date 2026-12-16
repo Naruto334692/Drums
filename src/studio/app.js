@@ -1308,10 +1308,90 @@
       var k = KINDS[t.kind];
       var off = anySolo ? !t.solo : t.mute;
       var cv = h('canvas', { 'aria-hidden': 'true' });
-      var lane = h('div', { class: 'lane', role: 'slider', 'aria-label': 'Волна дорожки ' + t.name + ': нажми, чтобы перейти' }, cv, h('div', { class: 'ph' }));
+      var lane = h('div', { class: 'lane', role: 'slider', 'aria-label': 'Волна дорожки ' + t.name + ': нажми для перехода; перетащи аудиоклип для перемещения' }, cv, h('div', { class: 'ph' }));
+      var laneGesture = null;
+      var suppressSeekClick = false;
+      if (t.L && (t.kind === 'file' || t.kind === 'voice')) {
+        lane.addEventListener('pointerdown', function (ev) {
+          if (!ev.isPrimary || (ev.pointerType === 'mouse' && ev.button !== 0) || S.rec || S.busy) return;
+          var rect = lane.getBoundingClientRect();
+          if (!rect.width) return;
+          var duration = projDur();
+          var timeAtPointer = ((ev.clientX - rect.left) / rect.width) * duration;
+          var clipStart = t.offset / 1000;
+          var clipEnd = clipStart + t.L.length / RATE;
+          // Начинать перетаскивание можно только на самом клипе, а не на пустой области дорожки.
+          if (timeAtPointer < clipStart || timeAtPointer > clipEnd) return;
+          laneGesture = {
+            pointerId: ev.pointerId,
+            startX: ev.clientX,
+            startY: ev.clientY,
+            startOffset: t.offset,
+            laneWidth: rect.width,
+            projectDuration: duration,
+            moved: false
+          };
+          try { lane.setPointerCapture(ev.pointerId); } catch (error) { /* pointer capture недоступен */ }
+        });
+        lane.addEventListener('pointermove', function (ev) {
+          var g = laneGesture;
+          if (!g || g.pointerId !== ev.pointerId) return;
+          var dx = ev.clientX - g.startX;
+          var dy = ev.clientY - g.startY;
+          if (!g.moved && Math.abs(dx) > 7 && Math.abs(dx) > Math.abs(dy)) {
+            g.moved = true;
+            suppressSeekClick = true;
+            lane.classList.add('is-dragging');
+          } else if (!g.moved && Math.abs(dy) > 10 && Math.abs(dy) >= Math.abs(dx)) {
+            laneGesture = null;
+            return;
+          }
+          if (!g.moved) return;
+          ev.preventDefault();
+          t.offset = E.moveTrackOffset(
+            g.startOffset,
+            (dx / Math.max(1, g.laneWidth)) * g.projectDuration * 1000,
+            -2000,
+            MAXSEC * 1000,
+            10
+          );
+          drawLane(t, cv);
+        });
+        lane.addEventListener('pointerup', function (ev) {
+          var g = laneGesture;
+          if (!g || g.pointerId !== ev.pointerId) return;
+          laneGesture = null;
+          lane.classList.remove('is-dragging');
+          if (g.moved) {
+            suppressSeekClick = true;
+            if (Math.abs(t.offset - g.startOffset) >= 0.01) {
+              changed(false);
+              status('Аудиоклип перемещён на ' + Math.round(t.offset) + ' мс. Перемещение можно отменить.');
+            }
+            // Сброс после возможного click-события, создаваемого браузером за pointerup.
+            setTimeout(function () { suppressSeekClick = false; }, 0);
+          }
+        });
+        lane.addEventListener('pointercancel', function (ev) {
+          var g = laneGesture;
+          if (!g || g.pointerId !== ev.pointerId) return;
+          laneGesture = null;
+          lane.classList.remove('is-dragging');
+          if (g.moved) {
+            t.offset = g.startOffset;
+            drawLane(t, cv);
+          }
+          suppressSeekClick = false;
+        });
+      }
       lane.addEventListener('click', function (ev) {
+        if (suppressSeekClick) {
+          suppressSeekClick = false;
+          ev.preventDefault();
+          return;
+        }
         var r = lane.getBoundingClientRect();
-        seekTo(((ev.clientX - r.left) / r.width) * projDur());
+        if (r.width) seekTo(((ev.clientX - r.left) / r.width) * projDur());
       });
       var head = h('div', { class: 'head' },
         h('span', { class: 'kind', text: k.label }),
@@ -1320,6 +1400,7 @@
         h('button', { class: 'sm', type: 'button', 'aria-pressed': String(t.solo), 'aria-label': 'Слушать только дорожку ' + t.name, text: 'S', onclick: function () { t.solo = !t.solo; changed(true); } }),
         genKind(t) ? h('button', { class: 'sm', type: 'button', 'aria-label': 'Изменить дорожку ' + t.name, text: 'Изм.', onclick: function () { openPanel(t.kind === 'sound' && t.params && t.params.sound === 'pianoRoll' ? 'piano' : t.kind, t.id); } }) : null,
         (t.L && (t.kind === 'file' || t.kind === 'voice')) ? h('button', { class: 'sm', type: 'button', 'aria-label': 'Разрезать аудиодорожку ' + t.name + ' в позиции курсора', text: 'Разрезать', onclick: function () { splitTrack(t); } }) : null,
+        (t.L && findJoinableAudioPair(t)) ? h('button', { class: 'sm', type: 'button', 'aria-label': 'Объединить смежные аудиофрагменты с дорожкой ' + t.name, text: 'Объединить', onclick: function () { joinAdjacentTracks(t); } }) : null,
         h('button', { class: 'sm danger', type: 'button', 'aria-label': 'Удалить дорожку ' + t.name, text: '✕', onclick: function () { removeTrack(t.id); } }));
       var card = h('div', { class: 'track' + (off ? ' off' : '') }, head, lane,
         slider('Громкость', -40, 6, 0.5, t.gainDb, function (v) { return (v > 0 ? '+' : '') + v.toFixed(1) + ' дБ'; }, function (v) { t.gainDb = v; changed(false); drawLane(t, cv); }),
@@ -1490,6 +1571,68 @@
         ' с. Исходные PCM-отсчёты сохранены; действие можно отменить.');
     } catch (error) {
       status(error && error.message ? error.message : 'Не удалось разрезать аудиодорожку.', true);
+    }
+  }
+
+  function isAudioLane(t) {
+    return !!(t && t.L && (t.kind === 'file' || t.kind === 'voice'));
+  }
+  function audioTracksAreJoinable(left, right) {
+    if (!isAudioLane(left) || !isAudioLane(right) || left.kind !== right.kind ||
+        (!!left.R !== !!right.R) || left.L.length === 0 || right.L.length === 0) return false;
+    var expectedRightOffset = left.offset + left.L.length / RATE * 1000;
+    if (Math.abs(right.offset - expectedRightOffset) > 500 / RATE) return false;
+    // Не убираем пользовательские огибающие на внутреннем стыке без его согласия.
+    if ((Number(left.fadeOutMs) || 0) > 0 || (Number(right.fadeInMs) || 0) > 0) return false;
+    if (left.gainDb !== right.gainDb || left.pan !== right.pan ||
+        !!left.mute !== !!right.mute || !!left.solo !== !!right.solo ||
+        !!left.clean !== !!right.clean) return false;
+    return JSON.stringify(E.copyTrackFx(left.fx)) === JSON.stringify(E.copyTrackFx(right.fx)) &&
+      JSON.stringify(E.normalizeTrackAutomation(left.automation)) ===
+      JSON.stringify(E.normalizeTrackAutomation(right.automation));
+  }
+  function findJoinableAudioPair(track) {
+    if (!isAudioLane(track)) return null;
+    for (var i = 0; i < S.tracks.length; i++) {
+      var other = S.tracks[i];
+      if (!other || other.id === track.id) continue;
+      if (audioTracksAreJoinable(track, other)) return { left: track, right: other };
+      if (audioTracksAreJoinable(other, track)) return { left: other, right: track };
+    }
+    return null;
+  }
+  function joinAdjacentTracks(track) {
+    if (S.rec || S.busy) {
+      status('Останови запись и текущую обработку перед объединением.', true);
+      return;
+    }
+    var pair = findJoinableAudioPair(track);
+    if (!pair) {
+      status('Фрагменты нельзя объединить: проверь стык, формат каналов, эффекты и внутренние Fade.', true);
+      return;
+    }
+    var left = pair.left, right = pair.right;
+    try {
+      var joined = E.joinPcm(left.L, left.R || null, right.L, right.R || null, RATE * MAXSEC);
+      var leftName = String(left.name || 'Аудио');
+      var rightName = String(right.name || 'Аудио');
+      left.L = joined.L;
+      left.R = joined.R;
+      left.fadeOutMs = Number(right.fadeOutMs) || 0;
+      if (/\s·\s1$/.test(leftName) && /\s·\s2$/.test(rightName)) {
+        left.name = leftName.replace(/\s·\s1$/, '').slice(0, 120);
+      }
+      trackAudioCache.delete(left);
+      trackAudioCache.delete(right);
+      computePeaks(left);
+      S.tracks = S.tracks.filter(function (candidate) { return candidate.id !== right.id; });
+      if (S.panel && S.panel.trackId === right.id) closePanel();
+      idbDel('a:' + right.id);
+      // changed() сравнивает состояние с предыдущим history snapshot, поэтому undo вернёт обе части.
+      changed(true, left.id);
+      status('Смежные фрагменты объединены без изменения PCM-отсчётов. Действие можно отменить.');
+    } catch (error) {
+      status(error && error.message ? error.message : 'Не удалось объединить аудиофрагменты.', true);
     }
   }
 

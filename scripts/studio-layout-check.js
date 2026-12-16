@@ -28,6 +28,9 @@ const checks = [
   ['Аудиодорожки voice/file можно разрезать в позиции курсора проекта', app.includes("text: 'Разрезать'") && app.includes('function splitTrack(t)') && app.includes('E.splitPcmAt(t.L, t.R || null, splitSample, RATE)')],
   ['Разрезание сохраняет настройки, сдвиг, PCM и историю undo/redo', app.includes('offset: rightOffset') && app.includes('fx: E.copyTrackFx(t.fx)') && app.includes('saveSoon(rightTrack.id)') && app.includes('changed(true, t.id)') && app.includes('trackAudioCache.delete(t)')],
   ['Разрезание ограничено лимитом проекта и проверяет обе стороны клипа', app.includes('S.tracks.length >= MAX_TRACKS') && app.includes('t.L.length - splitSample < minimumSamples')],
+  ['Аудиоклипы можно перемещать перетаскиванием, а обычный щелчок по-прежнему ставит курсор', app.includes("addEventListener('pointerdown'") && app.includes("addEventListener('pointermove'") && app.includes('E.moveTrackOffset') && app.includes('suppressSeekClick')],
+  ['Смежные аудиофрагменты объединяются только при совместимых настройках и точном стыке', app.includes("text: 'Объединить'") && app.includes('function audioTracksAreJoinable') && app.includes('E.joinPcm') && app.includes('changed(true, left.id)')],
+
   ['Аудиодвижок применяет огибающие gain и pitch по времени ноты', audio.includes('const gainCurve =') && audio.includes('pitchStart + (pitchEnd - pitchStart) * progress')],
   ['Стойка Step Sequencer встроена в HTML и имеет мобильную прокрутку', template.includes('.rack-steps') && html.includes('.rack-step-scroll')],
   ['Step Sequencer создаёт отдельные синхронные дорожки', app.includes('function commitRackPanel') && app.includes("kind: 'sound'") && app.includes('E.STEP_RACK_PRESETS')],

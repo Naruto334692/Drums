@@ -2,7 +2,7 @@
 // Сборка и запуск: npx esbuild scripts/studio-check.ts --bundle --platform=node --format=cjs --outfile=/tmp/studio-check.js && node /tmp/studio-check.js
 import {
   RATE, loudness, truePeak, samplePeak, toDb, fromDb, meterPercent, limit, compress, master, MASTER_PRESETS, normalizeMasterSettings, DEFAULT_MASTER_SETTINGS, mixdown, guardPeaks, mixAutomationEffect, noiseGateStereo, applyTrackEq, applyTrackEqAutomation, applyTrackCompressor, applyTrackCompressorAutomation, applyTrackDelay, applyTrackReverb, normalizeTrackFx, copyTrackFx, DEFAULT_TRACK_FX, normalizeAutomationPoints, normalizeTrackAutomation, evaluateAutomation, pitchShiftLength, scalePlaybackLength, applyPitchShift, applyClipFades,
-  fitTo, collectPcmChunks, resamplePcmChunks, prepareImportedAudioChannel, trimPcm, splitPcmAt, cleanVoice, encodeWav16, encodeWav16Chunks, peaksOf, measure,
+  fitTo, collectPcmChunks, resamplePcmChunks, prepareImportedAudioChannel, trimPcm, splitPcmAt, moveTrackOffset, joinPcm, cleanVoice, encodeWav16, encodeWav16Chunks, peaksOf, measure,
 } from '../src/studio/dsp';
 import { GROOVES, SOUNDS, renderGroove, renderInstrument, renderSound, pieceInfo, INSTRUMENTS, STEP_RACK_CHANNELS, STEP_RACK_PRESETS, normalizeStepPattern, renderPianoRoll, normalizePianoRollNotes, movePianoRollNote, resizePianoRollNote, quantizePianoRollNotes, copyPianoRollNote, pastePianoRollNote } from '../src/studio/gen';
 
@@ -233,6 +233,35 @@ async function main() {
     let boundaryRejected = false;
     try { splitPcmAt(sourceL, null, 100, 1000); } catch { boundaryRejected = true; }
     ok('Разрезание: отклоняет точки за пределами клипа', boundaryRejected);
+  }
+
+  // Timeline movement and joining adjacent PCM fragments.
+  {
+    ok('Перемещение клипа: привязка к шагу 10 мс', moveTrackOffset(120, 25) === 150);
+    ok('Перемещение клипа: соблюдает левую границу проекта', moveTrackOffset(-1900, -500) === -2000);
+    ok('Перемещение клипа: ограничивает правую границу проекта', moveTrackOffset(179990, 1000) === 180000);
+    const aL = Float32Array.from([0.1, 0.2, 0.3]);
+    const aR = Float32Array.from([-0.1, -0.2, -0.3]);
+    const bL = Float32Array.from([0.4, 0.5]);
+    const bR = Float32Array.from([-0.4, -0.5]);
+    const joined = joinPcm(aL, aR, bL, bR, 5);
+    ok('Объединение: склеивает стереоканалы без потери отсчётов',
+      joined.L.length === 5 && joined.R?.length === 5 &&
+      joined.L[2] === 0.3 && joined.L[3] === 0.4 &&
+      joined.R[2] === -0.3 && joined.R[3] === -0.4);
+    const monoJoined = joinPcm(aL, null, bL, null, 5);
+    ok('Объединение: сохраняет моноформат', monoJoined.R === null && monoJoined.L.length === 5);
+    ok('Объединение: не изменяет исходные буферы',
+      aL[0] === 0.1 && aL[2] === 0.3 && bL[0] === 0.4 && bR[1] === -0.5);
+    let channelMismatch = false;
+    try { joinPcm(aL, null, bL, bR, 5); } catch { channelMismatch = true; }
+    ok('Объединение: отклоняет смешивание моно и стерео', channelMismatch);
+    let invalidStereo = false;
+    try { joinPcm(aL, aR, bL, new Float32Array(1), 5); } catch { invalidStereo = true; }
+    ok('Объединение: отклоняет рассинхронизированные стереоканалы', invalidStereo);
+    let tooLong = false;
+    try { joinPcm(aL, null, bL, null, 4); } catch { tooLong = true; }
+    ok('Объединение: соблюдает лимит длины PCM', tooLong);
   }
 
   // Clip fades: sample-accurate, stereo-linked and bounded to avoid overlap.

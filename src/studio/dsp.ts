@@ -1342,6 +1342,61 @@ export function splitPcmAt(
 }
 
 /**
+ * Сдвигает аудиоклип по временной шкале с предсказуемым шагом и ограничениями проекта.
+ */
+export function moveTrackOffset(
+  currentOffsetMs: number,
+  deltaMs: number,
+  minOffsetMs = -2000,
+  maxOffsetMs = 180000,
+  snapMs = 10,
+): number {
+  if (![currentOffsetMs, deltaMs, minOffsetMs, maxOffsetMs, snapMs].every(Number.isFinite) ||
+      minOffsetMs > maxOffsetMs || snapMs <= 0) {
+    throw new RangeError('Некорректные параметры перемещения аудиоклипа.');
+  }
+  const snapped = Math.round((currentOffsetMs + deltaMs) / snapMs) * snapMs;
+  return Math.max(minOffsetMs, Math.min(maxOffsetMs, snapped));
+}
+
+/**
+ * Соединяет два непрерывных PCM-фрагмента без перекодирования и изменения отсчётов.
+ * Моно и стерео смешивать нельзя; исходные массивы остаются неизменными.
+ */
+export function joinPcm(
+  leftL: Float32Array,
+  leftR: Float32Array | null,
+  rightL: Float32Array,
+  rightR: Float32Array | null,
+  maxSamples = Number.MAX_SAFE_INTEGER,
+): { L: Float32Array; R: Float32Array | null } {
+  if (!(leftL instanceof Float32Array) || !(rightL instanceof Float32Array) ||
+      leftL.length === 0 || rightL.length === 0 ||
+      (leftR !== null && (!(leftR instanceof Float32Array) || leftR.length !== leftL.length)) ||
+      (rightR !== null && (!(rightR instanceof Float32Array) || rightR.length !== rightL.length))) {
+    throw new TypeError('PCM-фрагменты пусты или содержат несогласованные каналы.');
+  }
+  if ((leftR === null) !== (rightR === null)) {
+    throw new TypeError('Нельзя объединять моно- и стереофрагменты.');
+  }
+  if (!Number.isSafeInteger(maxSamples) || maxSamples <= 0 ||
+      leftL.length + rightL.length > maxSamples) {
+    throw new RangeError('Объединённый фрагмент превышает допустимую длину проекта.');
+  }
+  const length = leftL.length + rightL.length;
+  const L = new Float32Array(length);
+  L.set(leftL, 0);
+  L.set(rightL, leftL.length);
+  let R: Float32Array | null = null;
+  if (leftR && rightR) {
+    R = new Float32Array(length);
+    R.set(leftR, 0);
+    R.set(rightR, leftR.length);
+  }
+  return { L, R };
+}
+
+/**
  * Применяет плавные вход и затухание к рабочим PCM-копиям аудиоклипа.
  * Исходные буферы вызывающей стороны не меняются: функция мутирует только переданные рабочие массивы.
  * Каждая огибающая ограничена половиной клипа, чтобы fade-in и fade-out не перекрывались.
