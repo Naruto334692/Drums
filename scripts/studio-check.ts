@@ -244,15 +244,20 @@ async function main() {
     const aR = Float32Array.from([-0.1, -0.2, -0.3]);
     const bL = Float32Array.from([0.4, 0.5]);
     const bR = Float32Array.from([-0.4, -0.5]);
+    const originalAL = Float32Array.from(aL), originalAR = Float32Array.from(aR);
+    const originalBL = Float32Array.from(bL), originalBR = Float32Array.from(bR);
     const joined = joinPcm(aL, aR, bL, bR, 5);
     ok('Объединение: склеивает стереоканалы без потери отсчётов',
       joined.L.length === 5 && joined.R?.length === 5 &&
-      joined.L[2] === 0.3 && joined.L[3] === 0.4 &&
-      joined.R[2] === -0.3 && joined.R[3] === -0.4);
+      joined.L[2] === aL[2] && joined.L[3] === bL[0] &&
+      joined.R[2] === aR[2] && joined.R[3] === bR[0]);
     const monoJoined = joinPcm(aL, null, bL, null, 5);
     ok('Объединение: сохраняет моноформат', monoJoined.R === null && monoJoined.L.length === 5);
     ok('Объединение: не изменяет исходные буферы',
-      aL[0] === 0.1 && aL[2] === 0.3 && bL[0] === 0.4 && bR[1] === -0.5);
+      aL.every((value, index) => value === originalAL[index]) &&
+      aR.every((value, index) => value === originalAR[index]) &&
+      bL.every((value, index) => value === originalBL[index]) &&
+      bR.every((value, index) => value === originalBR[index]));
     let channelMismatch = false;
     try { joinPcm(aL, null, bL, bR, 5); } catch { channelMismatch = true; }
     ok('Объединение: отклоняет смешивание моно и стерео', channelMismatch);
