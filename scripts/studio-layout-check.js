@@ -29,6 +29,9 @@ const checks = [
   ['Разрезание сохраняет настройки, сдвиг, PCM и историю undo/redo', app.includes('offset: rightOffset') && app.includes('fx: E.copyTrackFx(t.fx)') && app.includes('saveSoon(rightTrack.id)') && app.includes('changed(true, t.id)') && app.includes('trackAudioCache.delete(t)')],
   ['Разрезание ограничено лимитом проекта и проверяет обе стороны клипа', app.includes('S.tracks.length >= MAX_TRACKS') && app.includes('t.L.length - splitSample < minimumSamples')],
   ['Аудиоклипы можно перемещать перетаскиванием, а обычный щелчок по-прежнему ставит курсор', app.includes("addEventListener('pointerdown'") && app.includes("addEventListener('pointermove'") && app.includes('E.moveTrackOffset') && app.includes('suppressSeekClick')],
+  ['Playlist предоставляет музыкальную сетку для привязки клипов', template.includes('id="snapGrid"') && html.includes('id="snapGrid"') && app.includes('E.timelineSnapMs(S.bpm')],
+  ['Изменение музыкальной сетки перерисовывает деления таймлайна', app.includes("if ($('snapGrid'))") && app.includes('gridMode') && app.includes('gridStep') && app.includes('g.stroke()')],
+
   ['Смежные аудиофрагменты объединяются только при совместимых настройках и точном стыке', app.includes("text: 'Объединить'") && app.includes('function audioTracksAreJoinable') && app.includes('E.joinPcm') && app.includes('changed(true, left.id)')],
 
   ['Аудиодвижок применяет огибающие gain и pitch по времени ноты', audio.includes('const gainCurve =') && audio.includes('pitchStart + (pitchEnd - pitchStart) * progress')],

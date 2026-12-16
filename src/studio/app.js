@@ -1048,9 +1048,22 @@
     g.fillStyle = bgGrad;
     g.fillRect(0, 0, w, hh);
 
-    // линии тактов
-    g.fillStyle = hexAlpha(color, 0.14);
+    // Тонкая музыкальная сетка и более заметные линии тактов.
+    var gridMode = $('snapGrid') ? $('snapGrid').value : 'off';
+    if (gridMode !== 'off') {
+      var gridStep = E.timelineSnapMs(S.bpm, gridMode) / 1000;
+      g.strokeStyle = hexAlpha(color, 0.055);
+      g.lineWidth = 1;
+      g.beginPath();
+      for (var gi = 0, gt = 0; gt < dur; gi++, gt = gi * gridStep) {
+        var gx = Math.round(gt * pps) + 0.5;
+        g.moveTo(gx, 0);
+        g.lineTo(gx, hh);
+      }
+      g.stroke();
+    }
     var bar = beatSec() * 4;
+    g.fillStyle = hexAlpha(color, 0.18);
     for (var b = 0; b * bar < dur; b++) g.fillRect(Math.round(b * bar * pps), 0, 1, hh);
 
     var x0 = (t.offset / 1000) * pps, x1 = trackEnd(t) * pps;
@@ -1299,6 +1312,14 @@
     return wrap;
   }
 
+  if ($('snapGrid')) {
+    $('snapGrid').addEventListener('change', function () {
+      renderTracks();
+      var label = $('snapGrid').options[$('snapGrid').selectedIndex].text;
+      status('Музыкальная привязка: ' + label + '.');
+    });
+  }
+
   function renderTracks() {
     var box = $('tracks');
     box.textContent = '';
@@ -1353,7 +1374,7 @@
             (dx / Math.max(1, g.laneWidth)) * g.projectDuration * 1000,
             -2000,
             MAXSEC * 1000,
-            10
+            E.timelineSnapMs(S.bpm, $('snapGrid') ? $('snapGrid').value : 'off')
           );
           drawLane(t, cv);
         });

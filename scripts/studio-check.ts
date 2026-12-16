@@ -2,7 +2,7 @@
 // Сборка и запуск: npx esbuild scripts/studio-check.ts --bundle --platform=node --format=cjs --outfile=/tmp/studio-check.js && node /tmp/studio-check.js
 import {
   RATE, loudness, truePeak, samplePeak, toDb, fromDb, meterPercent, limit, compress, master, MASTER_PRESETS, normalizeMasterSettings, DEFAULT_MASTER_SETTINGS, mixdown, guardPeaks, mixAutomationEffect, noiseGateStereo, applyTrackEq, applyTrackEqAutomation, applyTrackCompressor, applyTrackCompressorAutomation, applyTrackDelay, applyTrackReverb, normalizeTrackFx, copyTrackFx, DEFAULT_TRACK_FX, normalizeAutomationPoints, normalizeTrackAutomation, evaluateAutomation, pitchShiftLength, scalePlaybackLength, applyPitchShift, applyClipFades,
-  fitTo, collectPcmChunks, resamplePcmChunks, prepareImportedAudioChannel, trimPcm, splitPcmAt, moveTrackOffset, joinPcm, cleanVoice, encodeWav16, encodeWav16Chunks, peaksOf, measure,
+  fitTo, collectPcmChunks, resamplePcmChunks, prepareImportedAudioChannel, trimPcm, splitPcmAt, timelineSnapMs, moveTrackOffset, joinPcm, cleanVoice, encodeWav16, encodeWav16Chunks, peaksOf, measure,
 } from '../src/studio/dsp';
 import { GROOVES, SOUNDS, renderGroove, renderInstrument, renderSound, pieceInfo, INSTRUMENTS, STEP_RACK_CHANNELS, STEP_RACK_PRESETS, normalizeStepPattern, renderPianoRoll, normalizePianoRollNotes, movePianoRollNote, resizePianoRollNote, quantizePianoRollNotes, copyPianoRollNote, pastePianoRollNote } from '../src/studio/gen';
 
@@ -233,6 +233,28 @@ async function main() {
     let boundaryRejected = false;
     try { splitPcmAt(sourceL, null, 100, 1000); } catch { boundaryRejected = true; }
     ok('Разрезание: отклоняет точки за пределами клипа', boundaryRejected);
+  }
+
+  // Musical snap grid follows the active BPM.
+  {
+    ok('Музыкальная сетка: 120 BPM — шестнадцатая равна 125 мс',
+      near(timelineSnapMs(120, 'sixteenth'), 125, 1e-9));
+    ok('Музыкальная сетка: 100 BPM — восьмая равна половине доли',
+      near(timelineSnapMs(100, 'eighth'), 300, 1e-9));
+    ok('Музыкальная сетка: четверть совпадает с долей',
+      near(timelineSnapMs(100, 'quarter'), 600, 1e-9));
+    ok('Музыкальная сетка: половина равна двум долям',
+      near(timelineSnapMs(100, 'half'), 1200, 1e-9));
+    ok('Музыкальная сетка: такт в размере 4/4 равен четырём долям',
+      near(timelineSnapMs(100, 'bar'), 2400, 1e-9));
+    ok('Музыкальная сетка: отключение оставляет шаг 1 мс',
+      timelineSnapMs(100, 'off') === 1);
+    let invalidTempo = false;
+    try { timelineSnapMs(0, 'quarter'); } catch { invalidTempo = true; }
+    ok('Музыкальная сетка: отклоняет нулевой BPM', invalidTempo);
+    let invalidGrid = false;
+    try { timelineSnapMs(100, 'unknown'); } catch { invalidGrid = true; }
+    ok('Музыкальная сетка: отклоняет неизвестный режим', invalidGrid);
   }
 
   // Timeline movement and joining adjacent PCM fragments.

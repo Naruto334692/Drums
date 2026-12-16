@@ -513,6 +513,18 @@ header { position: relative; }
 
   <section id="playlist" class="card" aria-label="Playlist — аранжировка и дорожки">
     <h2>Дорожки</h2>
+    <div class="row timeline-tools" aria-label="Настройки привязки аудиоклипов">
+      <label for="snapGrid">Музыкальная сетка</label>
+      <select id="snapGrid" aria-label="Шаг привязки при перемещении клипов" style="min-height:30px;max-width:150px;font-size:12px">
+        <option value="sixteenth" selected>1/16</option>
+        <option value="eighth">1/8</option>
+        <option value="quarter">1/4 · доля</option>
+        <option value="half">1/2</option>
+        <option value="bar">Такт</option>
+        <option value="off">Выкл.</option>
+      </select>
+      <span class="hint">Перетаскивай клип по волне — он прилипнет к выбранной сетке.</span>
+    </div>
     <p id="empty" class="muted small">Дорожек пока нет. Нажми «Запись» или добавь инструмент, барабаны, звук или файл ниже.</p>
     <div id="tracks" style="display:flex;flex-direction:column;gap:7px"></div>
   </section>

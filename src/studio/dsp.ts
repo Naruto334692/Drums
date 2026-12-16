@@ -1342,6 +1342,26 @@ export function splitPcmAt(
 }
 
 /**
+ * Возвращает размер музыкальной сетки в миллисекундах для текущего BPM.
+ * off оставляет свободное перемещение с точностью до 1 мс.
+ */
+export function timelineSnapMs(bpm: number, grid: string): number {
+  if (!Number.isFinite(bpm) || bpm <= 0) {
+    throw new RangeError('Темп должен быть положительным числом.');
+  }
+  const beatMs = 60000 / bpm;
+  switch (grid) {
+    case 'off': return 1;
+    case 'sixteenth': return beatMs / 4;
+    case 'eighth': return beatMs / 2;
+    case 'quarter': return beatMs;
+    case 'half': return beatMs * 2;
+    case 'bar': return beatMs * 4;
+    default: throw new RangeError('Неизвестный шаг музыкальной сетки.');
+  }
+}
+
+/**
  * Сдвигает аудиоклип по временной шкале с предсказуемым шагом и ограничениями проекта.
  */
 export function moveTrackOffset(
