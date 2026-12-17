@@ -1443,6 +1443,7 @@
       var trimLeftHandle = null, trimRightHandle = null;
       var trimGesture = null;
       var laneGesture = null;
+      var slipMode = false, slipGesture = null, slipModeButton = null;
       var suppressSeekClick = false;
       if (t.L && (t.kind === 'file' || t.kind === 'voice')) {
         trimLeftHandle = h('button', { class: 'clip-trim-handle left', type: 'button', 'aria-label': 'Изменить начало фрагмента ' + t.name, title: 'Потяни, чтобы обрезать начало' });
@@ -1460,6 +1461,23 @@
       }
       positionTrimHandles();
       if (t.L && (t.kind === 'file' || t.kind === 'voice')) {
+        slipModeButton = h('button', {
+          class: 'sm',
+          type: 'button',
+          'aria-pressed': 'false',
+          'aria-label': 'Включить режим Slip: перемещать аудио внутри клипа',
+          title: 'Slip: перемести содержимое внутри клипа, не меняя его позицию и длину',
+          text: 'Slip'
+        });
+        slipModeButton.addEventListener('click', function () {
+          if (S.rec || S.busy) return;
+          slipMode = !slipMode;
+          slipModeButton.setAttribute('aria-pressed', String(slipMode));
+          lane.classList.toggle('is-slip-mode', slipMode);
+          status(slipMode
+            ? 'Slip включён: перетаскивай волну, чтобы сдвинуть звук внутри клипа без перемещения самого клипа.'
+            : 'Slip выключен: перетаскивание волны снова перемещает клип целиком.');
+        });
         function attachTrimHandle(handle, edge) {
           handle.addEventListener('pointerdown', function (ev) {
             if (!ev.isPrimary || (ev.pointerType === 'mouse' && ev.button !== 0) || S.rec || S.busy) return;
@@ -1545,6 +1563,24 @@
           var clipEnd = clipStart + clipLengthSamples(t) / RATE;
           // Начинать перетаскивание можно только на самом клипе, а не на пустой области дорожки.
           if (timeAtPointer < clipStart || timeAtPointer > clipEnd) return;
+          if (slipMode) {
+            slipGesture = {
+              pointerId: ev.pointerId,
+              startX: ev.clientX,
+              startY: ev.clientY,
+              laneWidth: rect.width,
+              projectDuration: duration,
+              startOffset: t.offset,
+              startSample: clipStartSample(t),
+              endSample: clipEndSample(t),
+              segmentStartSample: clipSegmentStartSample(t),
+              segmentEndSample: clipSegmentEndSample(t),
+              moved: false
+            };
+            ev.preventDefault();
+            try { lane.setPointerCapture(ev.pointerId); } catch (error) { /* pointer capture недоступен */ }
+            return;
+          }
           laneGesture = {
             pointerId: ev.pointerId,
             startX: ev.clientX,
@@ -1557,6 +1593,41 @@
           try { lane.setPointerCapture(ev.pointerId); } catch (error) { /* pointer capture недоступен */ }
         });
         lane.addEventListener('pointermove', function (ev) {
+          var sg = slipGesture;
+          if (sg && sg.pointerId === ev.pointerId) {
+            var slipDx = ev.clientX - sg.startX;
+            var slipDy = ev.clientY - sg.startY;
+            if (!sg.moved && Math.abs(slipDx) > 7 && Math.abs(slipDx) > Math.abs(slipDy)) {
+              sg.moved = true;
+              suppressSeekClick = true;
+              lane.classList.add('is-slipping');
+            } else if (!sg.moved && Math.abs(slipDy) > 10 && Math.abs(slipDy) >= Math.abs(slipDx)) {
+              slipGesture = null;
+              return;
+            }
+            if (!sg.moved) return;
+            ev.preventDefault();
+            var requestedSamples = Math.round((slipDx / Math.max(1, sg.laneWidth)) * sg.projectDuration * RATE);
+            var gridMode = $('snapGrid') ? $('snapGrid').value : 'off';
+            var snapSamples = gridMode === 'off'
+              ? 1
+              : Math.max(1, Math.round(E.timelineSnapMs(S.bpm, gridMode) * RATE / 1000));
+            requestedSamples = Math.round(requestedSamples / snapSamples) * snapSamples;
+            try {
+              var slip = E.slipClipRegion(
+                sg.startSample, sg.endSample,
+                sg.segmentStartSample, sg.segmentEndSample,
+                requestedSamples, sg.startOffset, RATE, -2000, MAXSEC * 1000
+              );
+              t.offset = slip.offsetMs;
+              setClipRegion(t, slip.startSample, slip.endSample);
+              drawLane(t, cv);
+              positionTrimHandles();
+            } catch (error) {
+              status(error && error.message ? error.message : 'Не удалось сдвинуть содержимое клипа.', true);
+            }
+            return;
+          }
           var g = laneGesture;
           if (!g || g.pointerId !== ev.pointerId) return;
           var dx = ev.clientX - g.startX;
@@ -1582,6 +1653,29 @@
           positionTrimHandles();
         });
         lane.addEventListener('pointerup', function (ev) {
+          var sg = slipGesture;
+          if (sg && sg.pointerId === ev.pointerId) {
+            slipGesture = null;
+            lane.classList.remove('is-slipping');
+            if (sg.moved) {
+              suppressSeekClick = true;
+              if (t.offset !== sg.startOffset ||
+                  clipStartSample(t) !== sg.startSample ||
+                  clipEndSample(t) !== sg.endSample) {
+                changed(false, t.id);
+                if (trimStart) trimStart.value = (clipStartSample(t) / RATE).toFixed(3);
+                if (trimEnd) trimEnd.value = (clipEndSample(t) / RATE).toFixed(3);
+                drawLane(t, cv);
+                positionTrimHandles();
+                status('Содержимое перемещено внутри клипа. Позиция и длительность на таймлайне сохранены; действие можно отменить.');
+              } else {
+                drawLane(t, cv);
+                positionTrimHandles();
+              }
+              setTimeout(function () { suppressSeekClick = false; }, 0);
+            }
+            return;
+          }
           var g = laneGesture;
           if (!g || g.pointerId !== ev.pointerId) return;
           laneGesture = null;
@@ -1597,6 +1691,19 @@
           }
         });
         lane.addEventListener('pointercancel', function (ev) {
+          var sg = slipGesture;
+          if (sg && sg.pointerId === ev.pointerId) {
+            slipGesture = null;
+            lane.classList.remove('is-slipping');
+            if (sg.moved) {
+              t.offset = sg.startOffset;
+              setClipRegion(t, sg.startSample, sg.endSample);
+              drawLane(t, cv);
+              positionTrimHandles();
+            }
+            suppressSeekClick = false;
+            return;
+          }
           var g = laneGesture;
           if (!g || g.pointerId !== ev.pointerId) return;
           laneGesture = null;
@@ -1624,6 +1731,7 @@
         h('button', { class: 'sm', type: 'button', 'aria-pressed': String(t.mute), 'aria-label': 'Выключить звук дорожки ' + t.name, text: 'M', onclick: function () { t.mute = !t.mute; changed(true); } }),
         h('button', { class: 'sm', type: 'button', 'aria-pressed': String(t.solo), 'aria-label': 'Слушать только дорожку ' + t.name, text: 'S', onclick: function () { t.solo = !t.solo; changed(true); } }),
         genKind(t) ? h('button', { class: 'sm', type: 'button', 'aria-label': 'Изменить дорожку ' + t.name, text: 'Изм.', onclick: function () { openPanel(t.kind === 'sound' && t.params && t.params.sound === 'pianoRoll' ? 'piano' : t.kind, t.id); } }) : null,
+        slipModeButton,
         (t.L && (t.kind === 'file' || t.kind === 'voice')) ? h('button', { class: 'sm', type: 'button', 'aria-label': 'Создать копию аудиоклипа ' + t.name, text: 'Копия', onclick: function () { duplicateAudioClip(t); } }) : null,
         (t.L && (t.kind === 'file' || t.kind === 'voice')) ? h('button', { class: 'sm', type: 'button', 'aria-label': 'Разрезать аудиодорожку ' + t.name + ' в позиции курсора', text: 'Разрезать', onclick: function () { splitTrack(t); } }) : null,
         (t.L && findJoinableAudioPair(t)) ? h('button', { class: 'sm', type: 'button', 'aria-label': 'Объединить смежные аудиофрагменты с дорожкой ' + t.name, text: 'Объединить', onclick: function () { joinAdjacentTracks(t); } }) : null,

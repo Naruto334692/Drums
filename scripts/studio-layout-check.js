@@ -43,6 +43,9 @@ const checks = [
 
 
   ['Аудиоклипы можно перемещать перетаскиванием, а обычный щелчок по-прежнему ставит курсор', app.includes("addEventListener('pointerdown'") && app.includes("addEventListener('pointermove'") && app.includes('E.moveTrackOffset') && app.includes('suppressSeekClick')],
+  ['Slip mode смещает PCM внутри клипа, сохраняя временную позицию и длительность', app.includes("text: 'Slip'") && app.includes('slipMode = !slipMode') && app.includes('E.slipClipRegion(') && app.includes('setClipRegion(t, slip.startSample, slip.endSample)') && app.includes('t.offset = slip.offsetMs') && app.includes('is-slipping')],
+  ['Slip mode учитывает музыкальную сетку и границы общего source segment', app.includes('sg.segmentStartSample') && app.includes('sg.segmentEndSample') && app.includes('snapSamples') && app.includes('E.timelineSnapMs(S.bpm, gridMode)')],
+
   ['Скрытые части исходной волны видны приглушённо за пределами выбранного фрагмента', app.includes('var segmentStart = clipSegmentStartSample(t)') && app.includes('var segmentEnd = clipSegmentEndSample(t)') && app.includes('hiddenPeak = peakRange(t, sourceTimeA, sourceTimeB, segmentStart)') && app.includes('if (gx >= selectedA && gx < selectedZ) continue')],
   ['При перетаскивании ручек выделенная волна обновляется в реальном времени', app.includes('t.previewTrimStartSample = edge ===') && app.includes('t.previewTrimEndSample = edge ===') && app.includes('drawLane(t, cv)') && app.includes('delete t.previewTrimStartSample')],
   ['Длительность таймлайна позволяет вернуть скрытый хвост исходника', app.includes('if (t.L) m = Math.max(m, t.offset / 1000 + clipSegmentEndSample(t) / RATE)')],

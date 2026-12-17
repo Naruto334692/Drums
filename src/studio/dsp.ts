@@ -1413,6 +1413,49 @@ export function duplicateClipOffsetMs(
 }
 
 /**
+ * Перемещает выбранное содержимое внутри неизменённого исходного сегмента (slip edit).
+ * Длительность и абсолютная позиция клипа на таймлайне остаются прежними.
+ */
+export function slipClipRegion(
+  startSample: number,
+  endSample: number,
+  segmentStartSample: number,
+  segmentEndSample: number,
+  requestedDeltaSamples: number,
+  currentOffsetMs: number,
+  fs = RATE,
+  minOffsetMs = -2000,
+  maxOffsetMs = 180000,
+): { startSample: number; endSample: number; offsetMs: number; appliedDeltaSamples: number } {
+  if (![startSample, endSample, segmentStartSample, segmentEndSample, requestedDeltaSamples].every(Number.isSafeInteger) ||
+      ![currentOffsetMs, fs, minOffsetMs, maxOffsetMs].every(Number.isFinite) ||
+      fs <= 0 || minOffsetMs > maxOffsetMs ||
+      segmentStartSample < 0 || segmentEndSample <= segmentStartSample ||
+      startSample < segmentStartSample || endSample > segmentEndSample || endSample <= startSample ||
+      currentOffsetMs < minOffsetMs - 1e-6 || currentOffsetMs > maxOffsetMs + 1e-6) {
+    throw new RangeError('Некорректные границы или сдвиг исходного аудиоклипа.');
+  }
+
+  const minimumDeltaBySource = segmentStartSample - startSample;
+  const maximumDeltaBySource = segmentEndSample - endSample;
+  const minimumDeltaByOffset = Math.ceil(((currentOffsetMs - maxOffsetMs) * fs / 1000) - 1e-7);
+  const maximumDeltaByOffset = Math.floor(((currentOffsetMs - minOffsetMs) * fs / 1000) + 1e-7);
+  const minimumDelta = Math.max(minimumDeltaBySource, minimumDeltaByOffset);
+  const maximumDelta = Math.min(maximumDeltaBySource, maximumDeltaByOffset);
+  if (minimumDelta > maximumDelta) {
+    throw new RangeError('Нет допустимого диапазона для сдвига содержимого клипа.');
+  }
+
+  const appliedDeltaSamples = Math.max(minimumDelta, Math.min(maximumDelta, requestedDeltaSamples));
+  return {
+    startSample: startSample + appliedDeltaSamples,
+    endSample: endSample + appliedDeltaSamples,
+    offsetMs: currentOffsetMs - (appliedDeltaSamples / fs) * 1000,
+    appliedDeltaSamples,
+  };
+}
+
+/**
  * Сдвигает аудиоклип по временной шкале с предсказуемым шагом и ограничениями проекта.
  */
 export function moveTrackOffset(

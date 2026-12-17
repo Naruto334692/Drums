@@ -2,7 +2,7 @@
 // Сборка и запуск: npx esbuild scripts/studio-check.ts --bundle --platform=node --format=cjs --outfile=/tmp/studio-check.js && node /tmp/studio-check.js
 import {
   RATE, loudness, truePeak, samplePeak, toDb, fromDb, meterPercent, limit, compress, master, MASTER_PRESETS, normalizeMasterSettings, DEFAULT_MASTER_SETTINGS, mixdown, guardPeaks, mixAutomationEffect, noiseGateStereo, applyTrackEq, applyTrackEqAutomation, applyTrackCompressor, applyTrackCompressorAutomation, applyTrackDelay, applyTrackReverb, normalizeTrackFx, copyTrackFx, DEFAULT_TRACK_FX, normalizeAutomationPoints, normalizeTrackAutomation, evaluateAutomation, pitchShiftLength, scalePlaybackLength, applyPitchShift, applyClipFades,
-  fitTo, collectPcmChunks, resamplePcmChunks, prepareImportedAudioChannel, trimPcm, splitPcmAt, normalizeClipRegion, duplicateClipOffsetMs, timelineSnapMs, moveTrackOffset, joinPcm, cleanVoice, encodeWav16, encodeWav16Chunks, peaksOf, measure,
+  fitTo, collectPcmChunks, resamplePcmChunks, prepareImportedAudioChannel, trimPcm, splitPcmAt, normalizeClipRegion, duplicateClipOffsetMs, timelineSnapMs, moveTrackOffset, slipClipRegion, joinPcm, cleanVoice, encodeWav16, encodeWav16Chunks, peaksOf, measure,
 } from '../src/studio/dsp';
 import { GROOVES, SOUNDS, renderGroove, renderInstrument, renderSound, pieceInfo, INSTRUMENTS, STEP_RACK_CHANNELS, STEP_RACK_PRESETS, normalizeStepPattern, renderPianoRoll, normalizePianoRollNotes, movePianoRollNote, resizePianoRollNote, quantizePianoRollNotes, copyPianoRollNote, pastePianoRollNote } from '../src/studio/gen';
 
@@ -330,6 +330,41 @@ async function main() {
     let invalidGrid = false;
     try { timelineSnapMs(100, 'unknown'); } catch { invalidGrid = true; }
     ok('Музыкальная сетка: отклоняет неизвестный режим', invalidGrid);
+  }
+
+  // Slip editing moves source samples while preserving the clip's timeline start and duration.
+  {
+    const start = 22050, end = 44100, segmentStart = 0, segmentEnd = RATE * 2;
+    const offsetMs = 5000;
+    const beforeTimelineStart = offsetMs + start / RATE * 1000;
+    const moved = slipClipRegion(start, end, segmentStart, segmentEnd, 11025, offsetMs, RATE);
+    const afterTimelineStart = moved.offsetMs + moved.startSample / RATE * 1000;
+    ok('Slip: меняет выбранный диапазон внутри исходного сегмента',
+      moved.startSample === 33075 && moved.endSample === 55125);
+    ok('Slip: сохраняет длину выбранного клипа',
+      moved.endSample - moved.startSample === end - start);
+    ok('Slip: сохраняет абсолютную позицию клипа на таймлайне',
+      near(afterTimelineStart, beforeTimelineStart, 1e-8));
+    ok('Slip: компенсирует сдвиг источника изменением offset',
+      near(moved.offsetMs, offsetMs - 250, 1e-8));
+    const leftBound = slipClipRegion(100, 300, 100, 500, -900, 0, RATE);
+    ok('Slip: ограничивает движение слева сегментом источника',
+      leftBound.startSample === 100 && leftBound.endSample === 300 && leftBound.appliedDeltaSamples === 0);
+    const rightBound = slipClipRegion(200, 400, 100, 500, 900, 0, RATE);
+    ok('Slip: ограничивает движение справа сегментом источника',
+      rightBound.startSample === 200 && rightBound.endSample === 400 && rightBound.appliedDeltaSamples === 0);
+    const nearOffsetLimit = slipClipRegion(100, 300, 0, 1000, 500, -1999, RATE, -2000, 180000);
+    ok('Slip: соблюдает нижний предел offset проекта',
+      nearOffsetLimit.offsetMs >= -2000 && nearOffsetLimit.offsetMs <= -1999);
+    const negative = slipClipRegion(300, 500, 0, 800, -100, 10000, RATE);
+    ok('Slip: поддерживает сдвиг источника в обратную сторону',
+      negative.startSample === 200 && negative.endSample === 400);
+    let invalidRegion = false;
+    try { slipClipRegion(300, 200, 0, 800, 10, 1000, RATE); } catch { invalidRegion = true; }
+    ok('Slip: отклоняет перевёрнутые границы клипа', invalidRegion);
+    let invalidDelta = false;
+    try { slipClipRegion(100, 300, 0, 800, 1.5, 1000, RATE); } catch { invalidDelta = true; }
+    ok('Slip: требует целочисленный сдвиг в PCM-сэмплах', invalidDelta);
   }
 
   // Timeline movement and joining adjacent PCM fragments.
