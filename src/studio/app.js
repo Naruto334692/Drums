@@ -1256,6 +1256,8 @@
         ? t.timelineAutomationPreview.points : null;
       var automationPoints = automationPreview ||
         (t.automation && Array.isArray(t.automation[automationMode]) ? t.automation[automationMode] : []);
+      var selectedAutomationPoint = timelineAutomationSelections[t.id];
+      if (!selectedAutomationPoint || selectedAutomationPoint.mode !== automationMode) selectedAutomationPoint = null;
       var automationY = function (value) {
         var normalized = clamp((value - automationRange.min) /
           (automationRange.max - automationRange.min), 0, 1);
@@ -1298,6 +1300,15 @@
         g.lineWidth = 1.5;
         g.strokeStyle = '#090909';
         g.stroke();
+        if (selectedAutomationPoint &&
+            Math.abs(selectedAutomationPoint.time - point.time) < 0.001 &&
+            Math.abs(selectedAutomationPoint.value - point.value) < 0.001) {
+          g.beginPath();
+          g.arc(pointX, pointY, 7.5, 0, Math.PI * 2);
+          g.lineWidth = 1.5;
+          g.strokeStyle = '#ffffff';
+          g.stroke();
+        }
       });
       g.shadowBlur = 0;
       g.globalAlpha = 1;
@@ -1371,6 +1382,8 @@
   }
 
   var automationClipboard = null;
+  // Selection is UI-only state; it is deliberately not written into project files.
+  var timelineAutomationSelections = Object.create(null);
 
   function automationControls(t) {
     var wrap = h('details', { class: 'track-eq' }, h('summary', { text: 'Автоматизация · громкость, панорама и эффекты' }));
@@ -1566,7 +1579,7 @@
       var off = anySolo ? !t.solo : t.mute;
       var crossfadePair = t.L ? findCrossfadePair(t) : null;
       var cv = h('canvas', { 'aria-hidden': 'true' });
-      var lane = h('div', { class: 'lane', role: 'slider', 'aria-label': 'Волна дорожки ' + t.name + ': нажми для перехода; перетащи аудиоклип для перемещения; тяни края, чтобы изменить длину' }, cv, h('div', { class: 'ph' }));
+      var lane = h('div', { class: 'lane', role: 'slider', tabindex: '0', 'aria-label': 'Волна дорожки ' + t.name + ': нажми для перехода; перетащи аудиоклип для перемещения; тяни края, чтобы изменить длину' }, cv, h('div', { class: 'ph' }));
       var automationMode = 'off';
       var automationGesture = null;
       t.timelineAutomationLane = 'off';
@@ -1575,6 +1588,41 @@
         'aria-label': 'Режим редактирования автоматизации дорожки ' + t.name,
         title: 'Выбери кривую для редактирования прямо на волновой форме'
       });
+      var automationDeleteButton = h('button', {
+        class: 'sm automation-delete',
+        type: 'button',
+        text: 'Удалить точку',
+        disabled: true,
+        'aria-label': 'Удалить выбранную точку автоматизации дорожки ' + t.name,
+        title: 'Сначала коснись точки кривой, затем нажми эту кнопку'
+      });
+      function deleteSelectedAutomationPoint() {
+        var selected = timelineAutomationSelections[t.id];
+        if (!selected || selected.mode !== automationMode || automationMode === 'off') return;
+        var points = t.automation && Array.isArray(t.automation[automationMode])
+          ? t.automation[automationMode].slice() : [];
+        var index = -1;
+        for (var i = 0; i < points.length; i++) {
+          if (Math.abs(points[i].time - selected.time) < 0.001 &&
+              Math.abs(points[i].value - selected.value) < 0.001) {
+            index = i;
+            break;
+          }
+        }
+        if (index < 0) {
+          delete timelineAutomationSelections[t.id];
+          automationDeleteButton.disabled = true;
+          return;
+        }
+        points.splice(index, 1);
+        if (!t.automation) t.automation = E.normalizeTrackAutomation({});
+        t.automation[automationMode] = points;
+        delete timelineAutomationSelections[t.id];
+        automationDeleteButton.disabled = true;
+        changed(false);
+        drawLane(t, cv);
+        status('Точка автоматизации удалена. Изменение сохранено и доступно для отмены.');
+      }
       [
         { value: 'off', label: 'Авто: выкл' },
         { value: 'gain', label: 'Авто: громкость' },
@@ -1586,6 +1634,8 @@
         automationMode = automationModeSelect.value === 'gain' || automationModeSelect.value === 'pan'
           ? automationModeSelect.value : 'off';
         t.timelineAutomationLane = automationMode;
+        delete timelineAutomationSelections[t.id];
+        automationDeleteButton.disabled = true;
         lane.classList.toggle('is-automation-mode', automationMode !== 'off');
         lane.setAttribute('aria-label', automationMode === 'off'
           ? 'Волна дорожки ' + t.name + ': нажми для перехода'
@@ -1966,6 +2016,12 @@
         var duration = Math.max(0.1, projDur());
         var points = t.automation && Array.isArray(t.automation[automationMode])
           ? t.automation[automationMode] : [];
+        var selectionBefore = timelineAutomationSelections[t.id]
+          ? {
+              mode: timelineAutomationSelections[t.id].mode,
+              time: timelineAutomationSelections[t.id].time,
+              value: timelineAutomationSelections[t.id].value
+            } : null;
         var hit = -1, best = 15;
         points.forEach(function (point, index) {
           var px = (point.time / duration) * rect.width;
@@ -1995,6 +2051,13 @@
           draft.push({ time: time, value: value });
           pointIndex = draft.length - 1;
         }
+        var selectedPoint = draft[pointIndex];
+        if (selectedPoint) {
+          timelineAutomationSelections[t.id] = {
+            mode: automationMode, time: selectedPoint.time, value: selectedPoint.value
+          };
+          automationDeleteButton.disabled = false;
+        }
         automationGesture = {
           pointerId: ev.pointerId,
           mode: automationMode,
@@ -2005,11 +2068,13 @@
           added: added,
           moved: false,
           pointIndex: pointIndex,
+          selectionBefore: selectionBefore,
           originalPoints: points.map(function (point) { return { time: point.time, value: point.value }; }),
           points: draft
         };
         t.timelineAutomationPreview = { mode: automationMode, points: draft };
         suppressSeekClick = true;
+        try { lane.focus({ preventScroll: true }); } catch (error) { lane.focus(); }
         try { lane.setPointerCapture(ev.pointerId); } catch (error) { /* pointer capture недоступен */ }
         drawLane(t, cv);
         ev.preventDefault();
@@ -2033,6 +2098,10 @@
           gesture.moved = true;
           point.time = time;
           point.value = value;
+          timelineAutomationSelections[t.id] = {
+            mode: gesture.mode, time: point.time, value: point.value
+          };
+          automationDeleteButton.disabled = false;
           t.timelineAutomationPreview = { mode: gesture.mode, points: gesture.points };
           drawLane(t, cv);
         }
@@ -2044,6 +2113,9 @@
         automationGesture = null;
         delete t.timelineAutomationPreview;
         if (cancelled) {
+          if (gesture.selectionBefore) timelineAutomationSelections[t.id] = gesture.selectionBefore;
+          else delete timelineAutomationSelections[t.id];
+          automationDeleteButton.disabled = !timelineAutomationSelections[t.id];
           drawLane(t, cv);
         } else if (gesture.added || gesture.moved) {
           var normalized = E.normalizeAutomationPoints(
@@ -2051,6 +2123,22 @@
           );
           if (!t.automation) t.automation = E.normalizeTrackAutomation({});
           t.automation[gesture.mode] = normalized;
+          var committedPoint = gesture.points[gesture.pointIndex];
+          var selectedCommittedPoint = committedPoint && normalized.filter(function (point) {
+            return Math.abs(point.time - committedPoint.time) < 0.001 &&
+              Math.abs(point.value - committedPoint.value) < 0.001;
+          })[0];
+          if (selectedCommittedPoint) {
+            timelineAutomationSelections[t.id] = {
+              mode: gesture.mode,
+              time: selectedCommittedPoint.time,
+              value: selectedCommittedPoint.value
+            };
+            automationDeleteButton.disabled = false;
+          } else {
+            delete timelineAutomationSelections[t.id];
+            automationDeleteButton.disabled = true;
+          }
           changed(false);
           drawLane(t, cv);
           status((gesture.added ? 'Точка добавлена: ' : 'Точка перемещена: ') +
@@ -2063,6 +2151,14 @@
       }
       lane.addEventListener('pointerup', function (ev) { finishAutomationGesture(ev, false); });
       lane.addEventListener('pointercancel', function (ev) { finishAutomationGesture(ev, true); });
+      lane.addEventListener('keydown', function (ev) {
+        if (automationMode === 'off' || (ev.key !== 'Delete' && ev.key !== 'Backspace') ||
+            !timelineAutomationSelections[t.id]) return;
+        deleteSelectedAutomationPoint();
+        ev.preventDefault();
+        ev.stopPropagation();
+      });
+      automationDeleteButton.addEventListener('click', deleteSelectedAutomationPoint);
       lane.addEventListener('click', function (ev) {
         if (automationMode !== 'off') {
           ev.preventDefault();
@@ -2080,6 +2176,7 @@
         h('span', { class: 'kind', text: k.label }),
         h('span', { class: 'name', text: t.name }),
         automationModeSelect,
+        automationDeleteButton,
         h('button', { class: 'sm', type: 'button', 'aria-pressed': String(t.mute), 'aria-label': 'Выключить звук дорожки ' + t.name, text: 'M', onclick: function () { t.mute = !t.mute; changed(true); } }),
         h('button', { class: 'sm', type: 'button', 'aria-pressed': String(t.solo), 'aria-label': 'Слушать только дорожку ' + t.name, text: 'S', onclick: function () { t.solo = !t.solo; changed(true); } }),
         genKind(t) ? h('button', { class: 'sm', type: 'button', 'aria-label': 'Изменить дорожку ' + t.name, text: 'Изм.', onclick: function () { openPanel(t.kind === 'sound' && t.params && t.params.sound === 'pianoRoll' ? 'piano' : t.kind, t.id); } }) : null,

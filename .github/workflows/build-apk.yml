@@ -11,6 +11,11 @@ on:
 permissions:
   contents: write # нужно, чтобы выложить APK в раздел Releases
 
+# Новый push на ту же ветку отменяет зависшую/устаревшую сборку.
+concurrency:
+  group: music-master-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   apk:
     runs-on: ubuntu-latest
