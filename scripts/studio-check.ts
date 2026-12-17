@@ -352,7 +352,7 @@ async function main() {
       leftBound.startSample === 100 && leftBound.endSample === 300 && leftBound.appliedDeltaSamples === 0);
     const rightBound = slipClipRegion(200, 400, 100, 500, 900, 0, RATE);
     ok('Slip: ограничивает движение справа сегментом источника',
-      rightBound.startSample === 200 && rightBound.endSample === 400 && rightBound.appliedDeltaSamples === 0);
+      rightBound.startSample === 300 && rightBound.endSample === 500 && rightBound.appliedDeltaSamples === 100);
     const nearOffsetLimit = slipClipRegion(100, 300, 0, 1000, 500, -1999, RATE, -2000, 180000);
     ok('Slip: соблюдает нижний предел offset проекта',
       nearOffsetLimit.offsetMs >= -2000 && nearOffsetLimit.offsetMs <= -1999);
