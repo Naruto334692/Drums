@@ -1518,6 +1518,10 @@ export function joinPcm(
 export function evaluateClipFadeGain(progress: number, curve = 50, incoming = true): number {
   const p = Number.isFinite(progress) ? Math.max(0, Math.min(1, progress)) : 0;
   const shape = Number.isFinite(curve) ? Math.max(0, Math.min(100, curve)) : 50;
+  if (incoming && p === 0) return 0;
+  if (incoming && p === 1) return 1;
+  if (!incoming && p === 0) return 1;
+  if (!incoming && p === 1) return 0;
   const exponent = Math.pow(2, (50 - shape) / 50);
   const base = incoming ? Math.sin(p * Math.PI / 2) : Math.cos(p * Math.PI / 2);
   return Math.pow(Math.max(0, Math.min(1, base)), exponent);

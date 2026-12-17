@@ -473,7 +473,7 @@ async function main() {
     applyClipFades(curveLeft, null, 20, 0, 1000, 0, 50);
     applyClipFades(curveRight, null, 20, 0, 1000, 100, 50);
     ok('Fade Curve: применение пользовательской формы меняет PCM-копию',
-      curveLeft[9] < curveRight[9] && curveLeft[0] === 0 && curveRight[19] === 1);
+      curveLeft[4] < curveRight[4] && curveLeft[0] === 0 && curveRight[19] === 1);
   }
 
   // 0.0 Сборка PCM из блоков записи без лишних полноразмерных копий
