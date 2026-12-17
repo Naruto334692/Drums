@@ -1511,6 +1511,19 @@ export function joinPcm(
 }
 
 /**
+ * Возвращает усиление огибающей Fade In/Out для прогресса 0..1.
+ * curve=50 — равномощная sin/cos-кривая; меньшее значение смягчает начало,
+ * большее быстрее поднимает или снижает уровень.
+ */
+export function evaluateClipFadeGain(progress: number, curve = 50, incoming = true): number {
+  const p = Number.isFinite(progress) ? Math.max(0, Math.min(1, progress)) : 0;
+  const shape = Number.isFinite(curve) ? Math.max(0, Math.min(100, curve)) : 50;
+  const exponent = Math.pow(2, (50 - shape) / 50);
+  const base = incoming ? Math.sin(p * Math.PI / 2) : Math.cos(p * Math.PI / 2);
+  return Math.pow(Math.max(0, Math.min(1, base)), exponent);
+}
+
+/**
  * Применяет плавные вход и затухание к рабочим PCM-копиям аудиоклипа.
  * Исходные буферы вызывающей стороны не меняются: функция мутирует только переданные рабочие массивы.
  * Каждая огибающая ограничена половиной клипа, чтобы fade-in и fade-out не перекрывались.
@@ -1521,6 +1534,8 @@ export function applyClipFades(
   fadeInMs = 0,
   fadeOutMs = 0,
   fs = RATE,
+  fadeInCurve = 50,
+  fadeOutCurve = 50,
 ): { fadeInSamples: number; fadeOutSamples: number } {
   if (!(L instanceof Float32Array) || L.length === 0 ||
       (R !== null && (!(R instanceof Float32Array) || R.length !== L.length))) {
@@ -1543,12 +1558,14 @@ export function applyClipFades(
   for (let i = 0; i < L.length; i++) {
     let gain = 1;
     if (fadeInSamples > 0 && i < fadeInSamples) {
-      const inGain = fadeInSamples === 1 ? 0 : Math.sin((i / (fadeInSamples - 1)) * Math.PI / 2);
+      const progress = fadeInSamples === 1 ? 0 : i / (fadeInSamples - 1);
+      const inGain = fadeInSamples === 1 ? 0 : evaluateClipFadeGain(progress, fadeInCurve, true);
       gain = Math.min(gain, inGain);
     }
     if (fadeOutSamples > 0 && i >= L.length - fadeOutSamples) {
       const relative = i - (L.length - fadeOutSamples);
-      const outGain = fadeOutSamples === 1 || relative === fadeOutSamples - 1 ? 0 : Math.cos((relative / (fadeOutSamples - 1)) * Math.PI / 2);
+      const progress = fadeOutSamples === 1 ? 1 : relative / (fadeOutSamples - 1);
+      const outGain = fadeOutSamples === 1 ? 0 : evaluateClipFadeGain(progress, fadeOutCurve, false);
       gain = Math.min(gain, outGain);
     }
     if (gain !== 1) {

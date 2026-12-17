@@ -34,6 +34,10 @@ export interface ProjectTrack {
   clean: boolean;
   fadeInMs: number;
   fadeOutMs: number;
+  fadeInCurve: number;
+  fadeOutCurve: number;
+  crossfadeMs: number;
+  crossfadePeerId: number;
   sourceId: number;
   segmentStartSample?: number;
   segmentEndSample?: number;
@@ -180,6 +184,10 @@ export function parseStudioProjectText(raw: string): ParsedStudioProject {
       clean: source.clean === true,
       fadeInMs: finiteNumber(source.fadeInMs, 0, 0, 3000, 'fadeInMs'),
       fadeOutMs: finiteNumber(source.fadeOutMs, 0, 0, 3000, 'fadeOutMs'),
+      fadeInCurve: finiteNumber(source.fadeInCurve, 50, 0, 100, 'fadeInCurve'),
+      fadeOutCurve: finiteNumber(source.fadeOutCurve, 50, 0, 100, 'fadeOutCurve'),
+      crossfadeMs: finiteNumber(source.crossfadeMs, 100, 20, 3000, 'crossfadeMs'),
+      crossfadePeerId: finiteNumber(source.crossfadePeerId, 0, 0, 2147483647, 'crossfadePeerId'),
       sourceId,
     };
 

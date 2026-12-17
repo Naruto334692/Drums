@@ -208,6 +208,11 @@ label { font-size: 12px; color: var(--muted); }
 .clip-trim-handle.left { transform:translateX(-1px); }
 .clip-trim-handle.right { transform:translateX(-11px); }
 .clip-trim-handle:focus-visible { outline:2px solid #fff; outline-offset:1px; }
+.clip-fade-curve-handle { position:absolute; z-index:8; width:12px; height:12px; min-height:0; padding:0; border:2px solid #050505; border-radius:50%; transform:translate(-50%,-50%); box-shadow:0 0 0 1px rgba(255,255,255,.55),0 0 10px currentColor; cursor:ns-resize; touch-action:none; opacity:.98; }
+.clip-fade-curve-handle.in { background:#a8ff00; color:#a8ff00; }
+.clip-fade-curve-handle.out { background:#fcee0a; color:#fcee0a; }
+.clip-fade-curve-handle:focus-visible { outline:2px solid #fff; outline-offset:2px; }
+.crossfade-duration { margin:2px 0 4px; padding:4px 7px; border-left:2px solid var(--ok); background:rgba(168,255,0,.045); }
 
 
 /* ─── Automation ──────────────────────────────────────────────────── */

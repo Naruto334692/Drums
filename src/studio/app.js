@@ -53,7 +53,7 @@
   }
   function historyKey(s) {
     return JSON.stringify({bpm:s.bpm,metro:s.metro,countIn:s.countIn,latency:s.latency,settings:s.settings,preset:s.preset,
-      tracks:s.tracks.map(function(t){return {id:t.id,kind:t.kind,name:t.name,gainDb:t.gainDb,pan:t.pan,mute:t.mute,solo:t.solo,offset:t.offset,sourceLength:t.L?t.L.length:(t.unit?t.unit.length:0),rightLength:t.R?t.R.length:0,fadeInMs:t.fadeInMs||0,fadeOutMs:t.fadeOutMs||0,sourceId:t.L?audioSourceId(t):undefined,segmentStartSample:t.L?clipSegmentStartSample(t):undefined,segmentEndSample:t.L?clipSegmentEndSample(t):undefined,trimStartSample:t.L?clipStartSample(t):undefined,trimEndSample:t.L?clipEndSample(t):undefined,params:t.params,fx:t.fx,automation:t.automation,repeats:t.repeats,clean:t.clean};})});
+      tracks:s.tracks.map(function(t){return {id:t.id,kind:t.kind,name:t.name,gainDb:t.gainDb,pan:t.pan,mute:t.mute,solo:t.solo,offset:t.offset,sourceLength:t.L?t.L.length:(t.unit?t.unit.length:0),rightLength:t.R?t.R.length:0,fadeInMs:t.fadeInMs||0,fadeOutMs:t.fadeOutMs||0,fadeInCurve:Number.isFinite(t.fadeInCurve)?t.fadeInCurve:50,fadeOutCurve:Number.isFinite(t.fadeOutCurve)?t.fadeOutCurve:50,crossfadeMs:t.crossfadeMs||100,crossfadePeerId:t.crossfadePeerId||0,sourceId:t.L?audioSourceId(t):undefined,segmentStartSample:t.L?clipSegmentStartSample(t):undefined,segmentEndSample:t.L?clipSegmentEndSample(t):undefined,trimStartSample:t.L?clipStartSample(t):undefined,trimEndSample:t.L?clipEndSample(t):undefined,params:t.params,fx:t.fx,automation:t.automation,repeats:t.repeats,clean:t.clean};})});
   }
   function historyButtons() {
     ['undo1','undo2','undo3'].forEach(function(id,i){$(id).disabled=undoStack.length<i+1;});
@@ -315,6 +315,10 @@
     if (t.gainDb == null) t.gainDb = t.kind === 'voice' || t.kind === 'file' ? 0 : -3;
     t.pan = t.pan || 0; t.mute = !!t.mute; t.solo = !!t.solo; t.offset = t.offset || 0; t.fx = E.normalizeTrackFx(t.fx);
     t.automation = E.normalizeTrackAutomation(t.automation);
+    t.fadeInCurve = Number.isFinite(t.fadeInCurve) ? clamp(t.fadeInCurve, 0, 100) : 50;
+    t.fadeOutCurve = Number.isFinite(t.fadeOutCurve) ? clamp(t.fadeOutCurve, 0, 100) : 50;
+    t.crossfadeMs = Number.isFinite(t.crossfadeMs) ? clamp(t.crossfadeMs, 20, 3000) : 100;
+    t.crossfadePeerId = Number.isSafeInteger(t.crossfadePeerId) && t.crossfadePeerId > 0 ? t.crossfadePeerId : 0;
     if (t.L) {
       if (!Number.isSafeInteger(t.sourceId) || t.sourceId <= 0) t.sourceId = t.id;
       if (!Number.isSafeInteger(t.segmentStartSample)) t.segmentStartSample = 0;
@@ -452,6 +456,8 @@
       t.clean ? 1 : 0,
       generated ? 0 : (t.fadeInMs || 0),
       generated ? 0 : (t.fadeOutMs || 0),
+      generated ? 50 : (Number.isFinite(t.fadeInCurve) ? t.fadeInCurve : 50),
+      generated ? 50 : (Number.isFinite(t.fadeOutCurve) ? t.fadeOutCurve : 50),
       hasTimedSourceAutomation ? trackStartSec(t) : 0,
       JSON.stringify(t.fx || {}),
       JSON.stringify(sourceAutomation)
@@ -548,7 +554,11 @@
       E.applyFlanger(L, R, { depth: fx.flangerDepth }, RATE);
     }
     // Fade-out covers the complete rendered clip, including Delay/Reverb tails.
-    if (!genKind(t)) E.applyClipFades(L, R, t.fadeInMs || 0, t.fadeOutMs || 0, RATE);
+    if (!genKind(t)) E.applyClipFades(
+      L, R, t.fadeInMs || 0, t.fadeOutMs || 0, RATE,
+      Number.isFinite(t.fadeInCurve) ? t.fadeInCurve : 50,
+      Number.isFinite(t.fadeOutCurve) ? t.fadeOutCurve : 50
+    );
     var rendered = { L: L, R: R, play: play };
     trackAudioCache.set(t, cacheKey, rendered);
     return rendered;
@@ -1199,6 +1209,42 @@
     }
     g.shadowBlur = 0;
 
+    // Fade-кривые совпадают с огибающими DSP и редактируются ручками на волне.
+    if (t.L && selectedLength > 1) {
+      var fadeInSamples = Math.min(Math.floor(selectedLength / 2),
+        Math.round(clamp(Number(t.fadeInMs) || 0, 0, 3000) * RATE / 1000));
+      var fadeOutSamples = Math.min(Math.floor(selectedLength / 2),
+        Math.round(clamp(Number(t.fadeOutMs) || 0, 0, 3000) * RATE / 1000));
+      function drawFadeCurve(startX, endX, incoming, curve, stroke) {
+        if (endX - startX < 3) return;
+        var steps = Math.max(8, Math.min(64, Math.ceil(endX - startX)));
+        g.save();
+        g.globalAlpha = 0.98;
+        g.strokeStyle = stroke;
+        g.lineWidth = 1.6;
+        g.shadowColor = stroke;
+        g.shadowBlur = 4;
+        g.beginPath();
+        for (var ci = 0; ci <= steps; ci++) {
+          var progress = ci / steps;
+          var level = E.evaluateClipFadeGain(progress, curve, incoming);
+          var cy = hh - 4 - level * (hh - 10);
+          var cx = startX + (endX - startX) * progress;
+          if (ci === 0) g.moveTo(cx, cy); else g.lineTo(cx, cy);
+        }
+        g.stroke();
+        g.restore();
+      }
+      if (fadeInSamples > 1) {
+        drawFadeCurve(x0, x0 + (fadeInSamples / RATE) * pps, true,
+          Number.isFinite(t.fadeInCurve) ? t.fadeInCurve : 50, '#a8ff00');
+      }
+      if (fadeOutSamples > 1) {
+        drawFadeCurve(selectedEndX - (fadeOutSamples / RATE) * pps, selectedEndX, false,
+          Number.isFinite(t.fadeOutCurve) ? t.fadeOutCurve : 50, '#fcee0a');
+      }
+    }
+
     // Центральная линия по выбранному фрагменту и хвостам эффектов.
     g.globalAlpha = 0.18;
     g.fillStyle = color;
@@ -1430,6 +1476,24 @@
     });
   }
 
+  function crossfadeDurationControl(track, pair) {
+    var initial = pair.active ? pair.fadeMs : (Number(track.crossfadeMs) || pair.fadeMs || 100);
+    var output = h('output', { text: Math.round(initial) + ' мс' });
+    var input = h('input', {
+      type: 'range', min: 20, max: 3000, step: 10, value: initial,
+      'aria-label': 'Длительность кроссфейда, миллисекунды'
+    });
+    input.addEventListener('input', function () {
+      output.textContent = Math.round(Number(input.value)) + ' мс';
+    });
+    input.addEventListener('change', function () {
+      applyAdjacentCrossfade(track, Number(input.value));
+    });
+    return h('div', { class: 'ctl crossfade-duration' },
+      h('span', { text: pair.active ? 'Длительность перехода' : 'Длина кроссфейда' }),
+      input, output);
+  }
+
   function renderTracks() {
     var box = $('tracks');
     box.textContent = '';
@@ -1438,9 +1502,11 @@
     S.tracks.forEach(function (t) {
       var k = KINDS[t.kind];
       var off = anySolo ? !t.solo : t.mute;
+      var crossfadePair = t.L ? findCrossfadePair(t) : null;
       var cv = h('canvas', { 'aria-hidden': 'true' });
       var lane = h('div', { class: 'lane', role: 'slider', 'aria-label': 'Волна дорожки ' + t.name + ': нажми для перехода; перетащи аудиоклип для перемещения; тяни края, чтобы изменить длину' }, cv, h('div', { class: 'ph' }));
       var trimLeftHandle = null, trimRightHandle = null;
+      var fadeInCurveHandle = null, fadeOutCurveHandle = null, fadeCurveGesture = null;
       var trimGesture = null;
       var laneGesture = null;
       var slipMode = false, slipGesture = null, slipModeButton = null;
@@ -1450,6 +1516,12 @@
         trimRightHandle = h('button', { class: 'clip-trim-handle right', type: 'button', 'aria-label': 'Изменить конец фрагмента ' + t.name, title: 'Потяни, чтобы обрезать конец' });
         lane.appendChild(trimLeftHandle);
         lane.appendChild(trimRightHandle);
+        fadeInCurveHandle = h('button', { class: 'clip-fade-curve-handle in', type: 'button',
+          'aria-label': 'Изменить кривую Fade In ' + t.name, title: 'Потяни вверх или вниз, чтобы изменить форму Fade In' });
+        fadeOutCurveHandle = h('button', { class: 'clip-fade-curve-handle out', type: 'button',
+          'aria-label': 'Изменить кривую Fade Out ' + t.name, title: 'Потяни вверх или вниз, чтобы изменить форму Fade Out' });
+        lane.appendChild(fadeInCurveHandle);
+        lane.appendChild(fadeOutCurveHandle);
       }
       function positionTrimHandles(leftSample, rightSample) {
         if (!trimLeftHandle || !trimRightHandle) return;
@@ -1458,7 +1530,81 @@
         var right = rightSample == null ? clipEndSample(t) : rightSample;
         trimLeftHandle.style.left = (((t.offset / 1000 + left / RATE) / duration) * 100) + '%';
         trimRightHandle.style.left = (((t.offset / 1000 + right / RATE) / duration) * 100) + '%';
+        positionFadeCurveHandles();
       }
+      function positionFadeCurveHandles() {
+        if (!fadeInCurveHandle || !fadeOutCurveHandle) return;
+        var duration = Math.max(0.1, projDur());
+        var height = Math.max(16, lane.clientHeight || 48);
+        var length = clipLengthSamples(t);
+        var maxFade = Math.floor(length / 2);
+        var fadeInSamples = Math.min(maxFade, Math.round(clamp(Number(t.fadeInMs) || 0, 0, 3000) * RATE / 1000));
+        var fadeOutSamples = Math.min(maxFade, Math.round(clamp(Number(t.fadeOutMs) || 0, 0, 3000) * RATE / 1000));
+        var fadeInCurve = Number.isFinite(t.fadeInCurve) ? t.fadeInCurve : 50;
+        var fadeOutCurve = Number.isFinite(t.fadeOutCurve) ? t.fadeOutCurve : 50;
+        fadeInCurveHandle.hidden = fadeInSamples <= 1;
+        fadeOutCurveHandle.hidden = fadeOutSamples <= 1;
+        if (fadeInSamples > 1) {
+          var inTime = trackStartSec(t) + fadeInSamples / (2 * RATE);
+          var inGain = E.evaluateClipFadeGain(0.5, fadeInCurve, true);
+          fadeInCurveHandle.style.left = (inTime / duration * 100) + '%';
+          fadeInCurveHandle.style.top = (height - 4 - inGain * (height - 10)) + 'px';
+        }
+        if (fadeOutSamples > 1) {
+          var outTime = trackStartSec(t) + (length - fadeOutSamples / 2) / RATE;
+          var outGain = E.evaluateClipFadeGain(0.5, fadeOutCurve, false);
+          fadeOutCurveHandle.style.left = (outTime / duration * 100) + '%';
+          fadeOutCurveHandle.style.top = (height - 4 - outGain * (height - 10)) + 'px';
+        }
+      }
+      function attachFadeCurveHandle(handle, side) {
+        if (!handle) return;
+        handle.addEventListener('pointerdown', function (ev) {
+          if (!ev.isPrimary || (ev.pointerType === 'mouse' && ev.button !== 0) || S.rec || S.busy) return;
+          ev.preventDefault();
+          ev.stopPropagation();
+          var rect = lane.getBoundingClientRect();
+          if (!rect.height) return;
+          var field = side === 'in' ? 'fadeInCurve' : 'fadeOutCurve';
+          fadeCurveGesture = {
+            pointerId: ev.pointerId, field: field, side: side, startY: ev.clientY,
+            height: rect.height, startValue: Number.isFinite(t[field]) ? t[field] : 50, moved: false
+          };
+          suppressSeekClick = true;
+          try { handle.setPointerCapture(ev.pointerId); } catch (error) { /* pointer capture недоступен */ }
+        });
+        handle.addEventListener('pointermove', function (ev) {
+          var gesture = fadeCurveGesture;
+          if (!gesture || gesture.pointerId !== ev.pointerId || gesture.side !== side) return;
+          var dy = gesture.startY - ev.clientY;
+          if (Math.abs(dy) < 2 && !gesture.moved) return;
+          gesture.moved = true;
+          ev.preventDefault();
+          t[gesture.field] = Math.round(clamp(gesture.startValue + (dy / Math.max(1, gesture.height)) * 100, 0, 100));
+          drawLane(t, cv);
+          positionFadeCurveHandles();
+        });
+        function finishFadeCurve(ev, cancelled) {
+          var gesture = fadeCurveGesture;
+          if (!gesture || gesture.pointerId !== ev.pointerId || gesture.side !== side) return;
+          fadeCurveGesture = null;
+          if (cancelled) {
+            t[gesture.field] = gesture.startValue;
+            drawLane(t, cv);
+            positionFadeCurveHandles();
+          } else if (gesture.moved) {
+            trackAudioCache.delete(t);
+            changed(false, t.id);
+            status((side === 'in' ? 'Кривая Fade In' : 'Кривая Fade Out') +
+              ' изменена. Огибающая обновлена без изменения PCM.');
+          }
+          setTimeout(function () { suppressSeekClick = false; }, 0);
+        }
+        handle.addEventListener('pointerup', function (ev) { finishFadeCurve(ev, false); });
+        handle.addEventListener('pointercancel', function (ev) { finishFadeCurve(ev, true); });
+      }
+      attachFadeCurveHandle(fadeInCurveHandle, 'in');
+      attachFadeCurveHandle(fadeOutCurveHandle, 'out');
       positionTrimHandles();
       if (t.L && (t.kind === 'file' || t.kind === 'voice')) {
         slipModeButton = h('button', {
@@ -1735,9 +1881,10 @@
         (t.L && (t.kind === 'file' || t.kind === 'voice')) ? h('button', { class: 'sm', type: 'button', 'aria-label': 'Создать копию аудиоклипа ' + t.name, text: 'Копия', onclick: function () { duplicateAudioClip(t); } }) : null,
         (t.L && (t.kind === 'file' || t.kind === 'voice')) ? h('button', { class: 'sm', type: 'button', 'aria-label': 'Разрезать аудиодорожку ' + t.name + ' в позиции курсора', text: 'Разрезать', onclick: function () { splitTrack(t); } }) : null,
         (t.L && findJoinableAudioPair(t)) ? h('button', { class: 'sm', type: 'button', 'aria-label': 'Объединить смежные аудиофрагменты с дорожкой ' + t.name, text: 'Объединить', onclick: function () { joinAdjacentTracks(t); } }) : null,
-        (t.L && findCrossfadePair(t)) ? h('button', { class: 'sm', type: 'button', 'aria-label': 'Создать кроссфейд с соседним аудиоклипом', text: 'Кроссфейд', onclick: function () { applyAdjacentCrossfade(t); } }) : null,
+        (t.L && crossfadePair) ? h('button', { class: 'sm', type: 'button', 'aria-label': 'Создать или настроить кроссфейд с соседним аудиоклипом', text: crossfadePair.active ? 'Настроить переход' : 'Кроссфейд', onclick: function () { applyAdjacentCrossfade(t, crossfadePair.active ? crossfadePair.fadeMs : (Number(t.crossfadeMs) || crossfadePair.fadeMs || 100)); } }) : null,
         h('button', { class: 'sm danger', type: 'button', 'aria-label': 'Удалить дорожку ' + t.name, text: '✕', onclick: function () { removeTrack(t.id); } }));
       var card = h('div', { class: 'track' + (off ? ' off' : '') }, head, lane,
+        crossfadePair ? crossfadeDurationControl(t, crossfadePair) : null,
         slider('Громкость', -40, 6, 0.5, t.gainDb, function (v) { return (v > 0 ? '+' : '') + v.toFixed(1) + ' дБ'; }, function (v) { t.gainDb = v; changed(false); drawLane(t, cv); }),
         slider('Панорама', -1, 1, 0.05, t.pan, function (v) { return Math.abs(v) < 0.03 ? 'центр' : (v < 0 ? 'Л ' : 'П ') + Math.round(Math.abs(v) * 100); }, function (v) { t.pan = v; changed(false); }),
         slider('Сдвиг', -2000, 8000, 10, t.offset + clipStartSample(t) / RATE * 1000, function (v) { return v + ' мс'; }, function (v) { t.offset = v - clipStartSample(t) / RATE * 1000; changed(false); drawLane(t, cv); positionTrimHandles(); }));
@@ -1831,11 +1978,11 @@
           card.appendChild(slider('Плавный вход', 0, fadeMaxMs, 10,
             clamp(Number(t.fadeInMs) || 0, 0, fadeMaxMs),
             function (v) { return v ? Math.round(v) + ' мс' : 'выкл'; },
-            function (v) { t.fadeInMs = v; changed(false); drawLane(t, cv); }));
+            function (v) { clearCrossfadeLink(t); t.fadeInMs = v; changed(false, t.id); drawLane(t, cv); positionTrimHandles(); }));
           card.appendChild(slider('Плавное затухание', 0, fadeMaxMs, 10,
             clamp(Number(t.fadeOutMs) || 0, 0, fadeMaxMs),
             function (v) { return v ? Math.round(v) + ' мс' : 'выкл'; },
-            function (v) { t.fadeOutMs = v; changed(false); drawLane(t, cv); }));
+            function (v) { clearCrossfadeLink(t); t.fadeOutMs = v; changed(false, t.id); drawLane(t, cv); positionTrimHandles(); }));
         }
       }
       box.appendChild(card);
@@ -1910,6 +2057,7 @@
       status('Достигнут лимит: 64 дорожки. Удали ненужную дорожку перед разрезанием.', true);
       return;
     }
+    clearCrossfadeLink(t);
 
     // Зафиксировать точный курсор воспроизведения перед изменением дорожки.
     if (S.playing) pausePlay();
@@ -1985,6 +2133,13 @@
   function isAudioLane(t) {
     return !!(t && t.L && (t.kind === 'file' || t.kind === 'voice'));
   }
+  function clearCrossfadeLink(track) {
+    if (!track || !track.crossfadePeerId) return;
+    var peerId = track.crossfadePeerId;
+    var peer = S.tracks.filter(function (candidate) { return candidate.id === peerId; })[0];
+    track.crossfadePeerId = 0;
+    if (peer && peer.crossfadePeerId === track.id) peer.crossfadePeerId = 0;
+  }
   function audioTracksAreJoinable(left, right) {
     if (!isAudioLane(left) || !isAudioLane(right) || left.kind !== right.kind ||
         (!!left.R !== !!right.R) || left.L.length === 0 || right.L.length === 0 ||
@@ -2029,61 +2184,115 @@
   function findCrossfadePair(track) {
     if (!isAudioLane(track)) return null;
     var anySolo = S.tracks.some(function (candidate) { return candidate.solo; });
-    var tolerance = 1 / RATE;
+    var toleranceMs = 1000 / RATE + 0.01;
     for (var i = 0; i < S.tracks.length; i++) {
       var other = S.tracks[i];
       if (!isAudioLane(other) || other.id === track.id ||
           audioSourceId(track) === audioSourceId(other)) continue;
 
+      var linked = track.crossfadePeerId === other.id && other.crossfadePeerId === track.id;
+      if (linked) {
+        var trackStartValue = trackStartSec(track);
+        var otherStartValue = trackStartSec(other);
+        var left = trackStartValue <= otherStartValue ? track : other;
+        var right = left === track ? other : track;
+        var leftEnd = trackStartSec(left) + clipLengthSamples(left) / RATE;
+        var rightStart = trackStartSec(right);
+        var overlapMs = (leftEnd - rightStart) * 1000;
+        if (overlapMs >= 20 &&
+            Math.abs((Number(left.fadeOutMs) || 0) - overlapMs) <= toleranceMs &&
+            Math.abs((Number(right.fadeInMs) || 0) - overlapMs) <= toleranceMs &&
+            !left.mute && !right.mute &&
+            (!anySolo || (left.solo && right.solo)) &&
+            hasNeutralClipProcessing(left) && hasNeutralClipProcessing(right)) {
+          return { left: left, right: right, active: true, fadeMs: overlapMs };
+        }
+        continue;
+      }
+
       var trackStart = trackStartSec(track);
       var otherStart = trackStartSec(other);
       var trackEnd = trackStart + clipLengthSamples(track) / RATE;
       var otherEnd = otherStart + clipLengthSamples(other) / RATE;
-      var left = null, right = null, leftEnd = 0, rightStart = 0;
-      if (Math.abs(trackEnd - otherStart) <= tolerance) {
-        left = track; right = other; leftEnd = trackEnd; rightStart = otherStart;
-      } else if (Math.abs(otherEnd - trackStart) <= tolerance) {
-        left = other; right = track; leftEnd = otherEnd; rightStart = trackStart;
+      var freshLeft = null, freshRight = null, freshLeftEnd = 0, freshRightStart = 0;
+      if (Math.abs(trackEnd - otherStart) <= 1 / RATE) {
+        freshLeft = track; freshRight = other; freshLeftEnd = trackEnd; freshRightStart = otherStart;
+      } else if (Math.abs(otherEnd - trackStart) <= 1 / RATE) {
+        freshLeft = other; freshRight = track; freshLeftEnd = otherEnd; freshRightStart = trackStart;
       } else {
         continue;
       }
 
-      // Не заменяем пользовательские Fade на внутренней стороне перехода.
-      if ((Number(left.fadeOutMs) || 0) > 0 || (Number(right.fadeInMs) || 0) > 0 ||
-          left.mute || right.mute || (anySolo && (!left.solo || !right.solo)) ||
-          !hasNeutralClipProcessing(left) || !hasNeutralClipProcessing(right)) continue;
+      if ((Number(freshLeft.fadeOutMs) || 0) > 0 || (Number(freshRight.fadeInMs) || 0) > 0 ||
+          freshLeft.mute || freshRight.mute || (anySolo && (!freshLeft.solo || !freshRight.solo)) ||
+          !hasNeutralClipProcessing(freshLeft) || !hasNeutralClipProcessing(freshRight)) continue;
       try {
         var plan = E.planAdjacentCrossfade(
-          right.offset, leftEnd * 1000, rightStart * 1000,
-          clipLengthSamples(left), clipLengthSamples(right),
-          100, RATE, -2000, MAXSEC * 1000
+          freshRight.offset, freshLeftEnd * 1000, freshRightStart * 1000,
+          clipLengthSamples(freshLeft), clipLengthSamples(freshRight),
+          Number(track.crossfadeMs) || 100, RATE, -2000, MAXSEC * 1000
         );
-        return { left: left, right: right, plan: plan };
+        return { left: freshLeft, right: freshRight, active: false, fadeMs: plan.fadeMs, plan: plan };
       } catch (error) {
         // Эта пара не подходит; проверяем следующую дорожку.
       }
     }
     return null;
   }
-  function applyAdjacentCrossfade(track) {
+  function applyAdjacentCrossfade(track, requestedMs) {
     if (S.rec || S.busy) {
-      status('Останови запись и текущую обработку перед созданием кроссфейда.', true);
+      status('Останови запись и текущую обработку перед созданием или настройкой кроссфейда.', true);
       return;
     }
     var pair = findCrossfadePair(track);
     if (!pair) {
-      status('Кроссфейд доступен для соприкасающихся аудиоклипов без FX, чистки и конфликтующих внутренних Fade.', true);
+      status('Кроссфейд доступен для подходящих соседних клипов без FX и чистки голоса.', true);
       return;
     }
-    pair.right.offset = pair.plan.rightOffsetMs;
-    pair.left.fadeOutMs = pair.plan.fadeMs;
-    pair.right.fadeInMs = pair.plan.fadeMs;
-    trackAudioCache.delete(pair.left);
-    trackAudioCache.delete(pair.right);
-    changed(true, pair.left.id);
-    saveSoon(pair.right.id);
-    status('Создан плавный кроссфейд ' + pair.plan.fadeMs.toFixed(1) +
-      ' мс. Левый клип затухает, правый одновременно входит; исходные PCM-данные сохранены.');
+    try {
+      var desiredMs = clamp(Number(requestedMs) || pair.fadeMs || 100, 20, 3000);
+      var plan;
+      if (pair.active) {
+        var requestedSamples = Math.round(desiredMs * RATE / 1000);
+        var overlapSamples = Math.min(requestedSamples,
+          Math.floor(Math.min(clipLengthSamples(pair.left), clipLengthSamples(pair.right)) / 2));
+        if (overlapSamples < Math.round(RATE * 0.02)) {
+          throw new Error('Оба клипа должны быть длиннее 40 мс для такого перехода.');
+        }
+        var actualFadeMs = overlapSamples * 1000 / RATE;
+        var leftEnd = trackStartSec(pair.left) + clipLengthSamples(pair.left) / RATE;
+        var nextRightStart = leftEnd - overlapSamples / RATE;
+        var nextRightOffset = (nextRightStart - clipStartSample(pair.right) / RATE) * 1000;
+        if (nextRightOffset < -2000 || nextRightOffset > MAXSEC * 1000) {
+          throw new Error('Переход выходит за границы временной шкалы проекта.');
+        }
+        plan = { rightOffsetMs: nextRightOffset, fadeMs: actualFadeMs, overlapSamples: overlapSamples };
+      } else {
+        plan = E.planAdjacentCrossfade(
+          pair.right.offset,
+          (trackStartSec(pair.left) + clipLengthSamples(pair.left) / RATE) * 1000,
+          trackStartSec(pair.right) * 1000,
+          clipLengthSamples(pair.left),
+          clipLengthSamples(pair.right),
+          desiredMs, RATE, -2000, MAXSEC * 1000
+        );
+      }
+      pair.right.offset = plan.rightOffsetMs;
+      pair.left.fadeOutMs = plan.fadeMs;
+      pair.right.fadeInMs = plan.fadeMs;
+      pair.left.crossfadePeerId = pair.right.id;
+      pair.right.crossfadePeerId = pair.left.id;
+      pair.left.crossfadeMs = plan.fadeMs;
+      pair.right.crossfadeMs = plan.fadeMs;
+      trackAudioCache.delete(pair.left);
+      trackAudioCache.delete(pair.right);
+      changed(true, pair.left.id);
+      saveSoon(pair.right.id);
+      status((pair.active ? 'Кроссфейд обновлён: ' : 'Создан кроссфейд: ') +
+        plan.fadeMs.toFixed(1) + ' мс. Длительность и кривые можно менять прямо на волновой форме.');
+    } catch (error) {
+      status(error && error.message ? error.message : 'Не удалось настроить кроссфейд.', true);
+    }
   }
 
   function joinAdjacentTracks(track) {
@@ -2124,7 +2333,10 @@
 
   function removeTrack(id) {
     var removed = S.tracks.filter(function (t) { return t.id === id; })[0];
-    if (removed) trackAudioCache.delete(removed);
+    if (removed) {
+      clearCrossfadeLink(removed);
+      trackAudioCache.delete(removed);
+    }
     S.tracks = S.tracks.filter(function (t) { return t.id !== id; });
     if (S.panel && S.panel.trackId === id) closePanel();
     var sourceStillUsed = removed && removed.L && S.tracks.some(function (t) {
@@ -3070,7 +3282,7 @@
           id:t.id,kind:t.kind,name:t.name,gainDb:t.gainDb,pan:t.pan,mute:t.mute,solo:t.solo,
           offset:t.offset,params:t.params||null,
           fx:t.fx||{low:0,mid:0,high:0,comp:0,delayMix:0,delayTimeMs:260,delayFeedback:30,reverb:0},
-          automation:E.normalizeTrackAutomation(t.automation),repeats:t.repeats||0,clean:!!t.clean,fadeInMs:t.fadeInMs||0,fadeOutMs:t.fadeOutMs||0,sourceId:t.L?audioSourceId(t):undefined,segmentStartSample:t.L?clipSegmentStartSample(t):undefined,segmentEndSample:t.L?clipSegmentEndSample(t):undefined,trimStartSample:t.L?clipStartSample(t):undefined,trimEndSample:t.L?clipEndSample(t):undefined
+          automation:E.normalizeTrackAutomation(t.automation),repeats:t.repeats||0,clean:!!t.clean,fadeInMs:t.fadeInMs||0,fadeOutMs:t.fadeOutMs||0,fadeInCurve:Number.isFinite(t.fadeInCurve)?t.fadeInCurve:50,fadeOutCurve:Number.isFinite(t.fadeOutCurve)?t.fadeOutCurve:50,crossfadeMs:t.crossfadeMs||100,crossfadePeerId:t.crossfadePeerId||undefined,sourceId:t.L?audioSourceId(t):undefined,segmentStartSample:t.L?clipSegmentStartSample(t):undefined,segmentEndSample:t.L?clipSegmentEndSample(t):undefined,trimStartSample:t.L?clipStartSample(t):undefined,trimEndSample:t.L?clipEndSample(t):undefined
         };
       })
     };
@@ -3166,7 +3378,7 @@
           var t = {
             id:m.id,kind:m.kind,name:m.name,gainDb:m.gainDb,pan:m.pan,mute:m.mute,solo:m.solo,
             offset:m.offset,params:m.params,fx:E.normalizeTrackFx(m.fx),automation:E.normalizeTrackAutomation(m.automation),
-            repeats:m.repeats,clean:m.clean,fadeInMs:Number.isFinite(m.fadeInMs)?clamp(m.fadeInMs,0,3000):0,fadeOutMs:Number.isFinite(m.fadeOutMs)?clamp(m.fadeOutMs,0,3000):0,sourceId:Number.isSafeInteger(m.sourceId)&&m.sourceId>0?m.sourceId:m.id,segmentStartSample:Number.isSafeInteger(m.segmentStartSample)?m.segmentStartSample:0,segmentEndSample:Number.isSafeInteger(m.segmentEndSample)?m.segmentEndSample:undefined,trimStartSample:Number.isSafeInteger(m.trimStartSample)?m.trimStartSample:undefined,trimEndSample:Number.isSafeInteger(m.trimEndSample)?m.trimEndSample:undefined
+            repeats:m.repeats,clean:m.clean,fadeInMs:Number.isFinite(m.fadeInMs)?clamp(m.fadeInMs,0,3000):0,fadeOutMs:Number.isFinite(m.fadeOutMs)?clamp(m.fadeOutMs,0,3000):0,fadeInCurve:Number.isFinite(m.fadeInCurve)?clamp(m.fadeInCurve,0,100):50,fadeOutCurve:Number.isFinite(m.fadeOutCurve)?clamp(m.fadeOutCurve,0,100):50,crossfadeMs:Number.isFinite(m.crossfadeMs)?clamp(m.crossfadeMs,20,3000):100,crossfadePeerId:Number.isSafeInteger(m.crossfadePeerId)&&m.crossfadePeerId>0?m.crossfadePeerId:0,sourceId:Number.isSafeInteger(m.sourceId)&&m.sourceId>0?m.sourceId:m.id,segmentStartSample:Number.isSafeInteger(m.segmentStartSample)?m.segmentStartSample:0,segmentEndSample:Number.isSafeInteger(m.segmentEndSample)?m.segmentEndSample:undefined,trimStartSample:Number.isSafeInteger(m.trimStartSample)?m.trimStartSample:undefined,trimEndSample:Number.isSafeInteger(m.trimEndSample)?m.trimEndSample:undefined
           };
           if (genKind(t)) {
             await tick();
@@ -3369,7 +3581,7 @@
       id:t.id,kind:t.kind,name:t.name,gainDb:t.gainDb,pan:t.pan,mute:t.mute,solo:t.solo,
       offset:t.offset,params:t.params||null,
       fx:t.fx||{low:0,mid:0,high:0,comp:0,delayMix:0,delayTimeMs:260,delayFeedback:30,reverb:0},
-      automation:E.normalizeTrackAutomation(t.automation),repeats:t.repeats||0,clean:!!t.clean,fadeInMs:t.fadeInMs||0,fadeOutMs:t.fadeOutMs||0,sourceId:t.L?audioSourceId(t):undefined,segmentStartSample:t.L?clipSegmentStartSample(t):undefined,segmentEndSample:t.L?clipSegmentEndSample(t):undefined,trimStartSample:t.L?clipStartSample(t):undefined,trimEndSample:t.L?clipEndSample(t):undefined
+      automation:E.normalizeTrackAutomation(t.automation),repeats:t.repeats||0,clean:!!t.clean,fadeInMs:t.fadeInMs||0,fadeOutMs:t.fadeOutMs||0,fadeInCurve:Number.isFinite(t.fadeInCurve)?t.fadeInCurve:50,fadeOutCurve:Number.isFinite(t.fadeOutCurve)?t.fadeOutCurve:50,crossfadeMs:t.crossfadeMs||100,crossfadePeerId:t.crossfadePeerId||undefined,sourceId:t.L?audioSourceId(t):undefined,segmentStartSample:t.L?clipSegmentStartSample(t):undefined,segmentEndSample:t.L?clipSegmentEndSample(t):undefined,trimStartSample:t.L?clipStartSample(t):undefined,trimEndSample:t.L?clipEndSample(t):undefined
     };
   }
   function storedProjectMeta(meta, tracks) {
@@ -3461,6 +3673,10 @@
           id:m.id,kind:m.kind,name:m.name,gainDb:m.gainDb,pan:m.pan,mute:m.mute,solo:m.solo,
           offset:m.offset,params:m.params,fx:E.normalizeTrackFx(m.fx),automation:E.normalizeTrackAutomation(m.automation),
           repeats:m.repeats,clean:m.clean,fadeInMs:Number.isFinite(m.fadeInMs)?clamp(m.fadeInMs,0,3000):0,fadeOutMs:Number.isFinite(m.fadeOutMs)?clamp(m.fadeOutMs,0,3000):0,
+          fadeInCurve:Number.isFinite(m.fadeInCurve)?clamp(m.fadeInCurve,0,100):50,
+          fadeOutCurve:Number.isFinite(m.fadeOutCurve)?clamp(m.fadeOutCurve,0,100):50,
+          crossfadeMs:Number.isFinite(m.crossfadeMs)?clamp(m.crossfadeMs,20,3000):100,
+          crossfadePeerId:Number.isSafeInteger(m.crossfadePeerId)&&m.crossfadePeerId>0?m.crossfadePeerId:0,
           sourceId:Number.isSafeInteger(m.sourceId)&&m.sourceId>0?m.sourceId:m.id,
           segmentStartSample:Number.isSafeInteger(m.segmentStartSample)?m.segmentStartSample:0,
           segmentEndSample:Number.isSafeInteger(m.segmentEndSample)?m.segmentEndSample:undefined,
