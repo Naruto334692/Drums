@@ -2034,7 +2034,10 @@
         automation: E.normalizeTrackAutomation(t.automation),
         clean: !!t.clean,
         fadeInMs: Number(t.fadeInMs) || 0,
-        fadeOutMs: Number(t.fadeOutMs) || 0
+        fadeOutMs: Number(t.fadeOutMs) || 0,
+        fadeInCurve: Number.isFinite(t.fadeInCurve) ? t.fadeInCurve : 50,
+        fadeOutCurve: Number.isFinite(t.fadeOutCurve) ? t.fadeOutCurve : 50,
+        crossfadeMs: Number(t.crossfadeMs) || 100
       });
       // Полная волна и PCM общие; дублируется только метадата сегмента.
       copy.pk = t.pk;
@@ -2084,6 +2087,7 @@
       var originalName = String(t.name || 'Аудио').slice(0, 100);
       var originalFadeIn = t.fadeInMs || 0;
       var originalFadeOut = t.fadeOutMs || 0;
+      var originalFadeOutCurve = Number.isFinite(t.fadeOutCurve) ? t.fadeOutCurve : 50;
 
       // Сбрасываем только DSP-кэш изменившегося исходника. Сэмплы не нормализуются и не перекодируются.
       trackAudioCache.delete(t);
@@ -2116,7 +2120,10 @@
         automation: E.normalizeTrackAutomation(t.automation),
         clean: !!t.clean,
         fadeInMs: 0,
-        fadeOutMs: originalFadeOut
+        fadeOutMs: originalFadeOut,
+        fadeInCurve: 50,
+        fadeOutCurve: originalFadeOutCurve,
+        crossfadeMs: Number(t.crossfadeMs) || 100
       });
       // Waveform peaks refer to the unchanged full source, so both clips share them.
       rightTrack.pk = t.pk;
@@ -2317,6 +2324,7 @@
       left.segmentEndSample = rightSegmentEnd;
       left.trimEndSample = clipEndSample(right);
       left.fadeOutMs = Number(right.fadeOutMs) || 0;
+      left.fadeOutCurve = Number.isFinite(right.fadeOutCurve) ? right.fadeOutCurve : 50;
       if (/\s·\s1$/.test(leftName) && /\s·\s2$/.test(rightName)) {
         left.name = leftName.replace(/\s·\s1$/, '').slice(0, 120);
       }
