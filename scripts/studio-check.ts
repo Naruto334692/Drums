@@ -868,6 +868,17 @@ async function main() {
       gainAutomation: [{ time: 0, value: 0 }, { time: 9 / RATE, value: -20 }],
       panAutomation: [{ time: 0, value: -1 }, { time: 9 / RATE, value: 1 }] }], 10);
     ok('Mixdown: автоматизация плавно меняет громкость', auto.L[0] > auto.L[9] && auto.R[0] < auto.R[9]);
+    const one = new Float32Array(11).fill(1);
+    const volumeRamp = mixdown([{ L: one, R: null, gain: 1, pan: 0, offset: 0, play: 11,
+      gainAutomation: [{ time: 0, value: 0 }, { time: 10 / RATE, value: -20 }] }], 11);
+    ok('Автоматизация таймлайна: громкость линейно изменяется между точками проекта',
+      volumeRamp.L[0] > volumeRamp.L[5] && volumeRamp.L[5] > volumeRamp.L[10] &&
+      near(volumeRamp.L[10], Math.pow(10, -20 / 20) * Math.SQRT1_2, 1e-6));
+    const panRamp = mixdown([{ L: one, R: null, gain: 1, pan: 0, offset: 0, play: 11,
+      panAutomation: [{ time: 0, value: -1 }, { time: 10 / RATE, value: 1 }] }], 11);
+    ok('Автоматизация таймлайна: панорама плавно переводит сигнал слева направо',
+      panRamp.L[0] > panRamp.L[5] && panRamp.R[0] < panRamp.R[5] &&
+      Math.abs(panRamp.L[10]) < 1e-6 && near(panRamp.R[10], 1, 1e-6));
     const safeMix = mixdown([
       { L: tone, R: new Float32Array(2), gain: 1, pan: 8, offset: 0, play: 100 },
       { L: tone, R: null, gain: Number.NaN, pan: 0, offset: 0, play: 100 },

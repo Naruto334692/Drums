@@ -1245,6 +1245,68 @@
       }
     }
 
+    // Автоматизация громкости и панорамы рисуется поверх волны в выбранном режиме.
+    var automationMode = t.timelineAutomationLane;
+    if (automationMode === 'gain' || automationMode === 'pan') {
+      var automationRange = automationMode === 'gain'
+        ? { min: -40, max: 6, step: 0.5, fallback: t.gainDb, color: '#a8ff00', label: 'ГРОМКОСТЬ' }
+        : { min: -1, max: 1, step: 0.05, fallback: t.pan, color: '#fcee0a', label: 'ПАНОРАМА' };
+      var automationPreview = t.timelineAutomationPreview &&
+        t.timelineAutomationPreview.mode === automationMode
+        ? t.timelineAutomationPreview.points : null;
+      var automationPoints = automationPreview ||
+        (t.automation && Array.isArray(t.automation[automationMode]) ? t.automation[automationMode] : []);
+      var automationY = function (value) {
+        var normalized = clamp((value - automationRange.min) /
+          (automationRange.max - automationRange.min), 0, 1);
+        return hh - 6 - normalized * (hh - 12);
+      };
+      g.save();
+      g.globalAlpha = 0.92;
+      g.strokeStyle = hexAlpha(automationRange.color, 0.2);
+      g.lineWidth = 1;
+      g.setLineDash([3, 4]);
+      var baselineY = automationY(automationRange.fallback);
+      g.beginPath();
+      g.moveTo(0, baselineY);
+      g.lineTo(w, baselineY);
+      g.stroke();
+      g.setLineDash([]);
+      g.strokeStyle = automationRange.color;
+      g.lineWidth = 2;
+      g.shadowColor = automationRange.color;
+      g.shadowBlur = 5;
+      g.beginPath();
+      var automationSteps = Math.max(24, Math.min(240, Math.ceil(w / 3)));
+      for (var ai = 0; ai <= automationSteps; ai++) {
+        var ax = (ai / automationSteps) * w;
+        var at = (ax / Math.max(1, w)) * dur;
+        var av = E.evaluateAutomation(automationPoints, at, automationRange.fallback);
+        var ay = automationY(av);
+        if (ai === 0) g.moveTo(ax, ay); else g.lineTo(ax, ay);
+      }
+      g.stroke();
+      g.shadowBlur = 0;
+      automationPoints.forEach(function (point) {
+        if (!point || !Number.isFinite(point.time) || point.time < 0 || point.time > dur) return;
+        var pointX = (point.time / Math.max(0.1, dur)) * w;
+        var pointY = automationY(point.value);
+        g.beginPath();
+        g.arc(pointX, pointY, 4.5, 0, Math.PI * 2);
+        g.fillStyle = automationRange.color;
+        g.fill();
+        g.lineWidth = 1.5;
+        g.strokeStyle = '#090909';
+        g.stroke();
+      });
+      g.shadowBlur = 0;
+      g.globalAlpha = 1;
+      g.fillStyle = automationRange.color;
+      g.font = '700 8px var(--mono,monospace)';
+      g.fillText(automationRange.label + ' · ' + automationPoints.length + ' ТОЧЕК', 6, 10);
+      g.restore();
+    }
+
     // Центральная линия по выбранному фрагменту и хвостам эффектов.
     g.globalAlpha = 0.18;
     g.fillStyle = color;
@@ -1505,6 +1567,36 @@
       var crossfadePair = t.L ? findCrossfadePair(t) : null;
       var cv = h('canvas', { 'aria-hidden': 'true' });
       var lane = h('div', { class: 'lane', role: 'slider', 'aria-label': 'Волна дорожки ' + t.name + ': нажми для перехода; перетащи аудиоклип для перемещения; тяни края, чтобы изменить длину' }, cv, h('div', { class: 'ph' }));
+      var automationMode = 'off';
+      var automationGesture = null;
+      t.timelineAutomationLane = 'off';
+      var automationModeSelect = h('select', {
+        class: 'sm automation-mode',
+        'aria-label': 'Режим редактирования автоматизации дорожки ' + t.name,
+        title: 'Выбери кривую для редактирования прямо на волновой форме'
+      });
+      [
+        { value: 'off', label: 'Авто: выкл' },
+        { value: 'gain', label: 'Авто: громкость' },
+        { value: 'pan', label: 'Авто: панорама' }
+      ].forEach(function (option) {
+        automationModeSelect.appendChild(h('option', { value: option.value, text: option.label }));
+      });
+      automationModeSelect.addEventListener('change', function () {
+        automationMode = automationModeSelect.value === 'gain' || automationModeSelect.value === 'pan'
+          ? automationModeSelect.value : 'off';
+        t.timelineAutomationLane = automationMode;
+        lane.classList.toggle('is-automation-mode', automationMode !== 'off');
+        lane.setAttribute('aria-label', automationMode === 'off'
+          ? 'Волна дорожки ' + t.name + ': нажми для перехода'
+          : 'Редактирование автоматизации ' + (automationMode === 'gain' ? 'громкости' : 'панорамы') +
+            ' дорожки ' + t.name + ': коснись, чтобы добавить точку, или перетащи существующую');
+        drawLane(t, cv);
+        status(automationMode === 'off'
+          ? 'Автоматизация на таймлайне выключена. Нажатие по волне снова устанавливает курсор.'
+          : 'Режим автоматизации ' + (automationMode === 'gain' ? 'громкости' : 'панорамы') +
+            ': коснись волны, чтобы добавить точку, и перетаскивай точки для редактирования.');
+      });
       var trimLeftHandle = null, trimRightHandle = null;
       var fadeInCurveHandle = null, fadeOutCurveHandle = null, fadeCurveGesture = null;
       var trimGesture = null;
@@ -1701,6 +1793,7 @@
         attachTrimHandle(trimRightHandle, 'right');
         lane.addEventListener('pointerdown', function (ev) {
           if (!ev.isPrimary || (ev.pointerType === 'mouse' && ev.button !== 0) || S.rec || S.busy) return;
+          if (automationMode !== 'off') return;
           var rect = lane.getBoundingClientRect();
           if (!rect.width) return;
           var duration = projDur();
@@ -1862,7 +1955,119 @@
           suppressSeekClick = false;
         });
       }
+      lane.addEventListener('pointerdown', function (ev) {
+        if (automationMode === 'off' || !ev.isPrimary ||
+            (ev.pointerType === 'mouse' && ev.button !== 0) || S.rec || S.busy) return;
+        var definition = automationMode === 'gain'
+          ? { min: -40, max: 6, step: 0.5 }
+          : { min: -1, max: 1, step: 0.05 };
+        var rect = lane.getBoundingClientRect();
+        if (!rect.width || !rect.height) return;
+        var duration = Math.max(0.1, projDur());
+        var points = t.automation && Array.isArray(t.automation[automationMode])
+          ? t.automation[automationMode] : [];
+        var hit = -1, best = 15;
+        points.forEach(function (point, index) {
+          var px = (point.time / duration) * rect.width;
+          var py = (1 - (point.value - definition.min) /
+            (definition.max - definition.min)) * rect.height;
+          var dx = px - (ev.clientX - rect.left);
+          var dy = py - (ev.clientY - rect.top);
+          var distance = Math.sqrt(dx * dx + dy * dy);
+          if (distance < best) { best = distance; hit = index; }
+        });
+        if (hit < 0 && points.length >= 200) {
+          status('Лимит автоматизации — 200 точек на параметр.', true);
+          return;
+        }
+        var draft = points.map(function (point) { return { time: point.time, value: point.value }; });
+        var added = hit < 0;
+        var pointIndex = hit;
+        var snapMode = $('snapGrid') ? $('snapGrid').value : 'off';
+        var snapSeconds = snapMode === 'off' ? 0.01 : E.timelineSnapMs(S.bpm, snapMode) / 1000;
+        var x = clamp((ev.clientX - rect.left) / rect.width, 0, 1);
+        var y = clamp((ev.clientY - rect.top) / rect.height, 0, 1);
+        var time = clamp(x * duration, 0, MAXSEC);
+        time = clamp(Math.round(time / snapSeconds) * snapSeconds, 0, MAXSEC);
+        var value = definition.max - y * (definition.max - definition.min);
+        value = clamp(Math.round(value / definition.step) * definition.step, definition.min, definition.max);
+        if (added) {
+          draft.push({ time: time, value: value });
+          pointIndex = draft.length - 1;
+        }
+        automationGesture = {
+          pointerId: ev.pointerId,
+          mode: automationMode,
+          min: definition.min,
+          max: definition.max,
+          step: definition.step,
+          duration: duration,
+          added: added,
+          moved: false,
+          pointIndex: pointIndex,
+          originalPoints: points.map(function (point) { return { time: point.time, value: point.value }; }),
+          points: draft
+        };
+        t.timelineAutomationPreview = { mode: automationMode, points: draft };
+        suppressSeekClick = true;
+        try { lane.setPointerCapture(ev.pointerId); } catch (error) { /* pointer capture недоступен */ }
+        drawLane(t, cv);
+        ev.preventDefault();
+      });
+      lane.addEventListener('pointermove', function (ev) {
+        var gesture = automationGesture;
+        if (!gesture || gesture.pointerId !== ev.pointerId) return;
+        var rect = lane.getBoundingClientRect();
+        if (!rect.width || !rect.height) return;
+        var x = clamp((ev.clientX - rect.left) / rect.width, 0, 1);
+        var y = clamp((ev.clientY - rect.top) / rect.height, 0, 1);
+        var snapMode = $('snapGrid') ? $('snapGrid').value : 'off';
+        var snapSeconds = snapMode === 'off' ? 0.01 : E.timelineSnapMs(S.bpm, snapMode) / 1000;
+        var time = clamp(x * gesture.duration, 0, MAXSEC);
+        time = clamp(Math.round(time / snapSeconds) * snapSeconds, 0, MAXSEC);
+        var value = gesture.max - y * (gesture.max - gesture.min);
+        value = clamp(Math.round(value / gesture.step) * gesture.step, gesture.min, gesture.max);
+        var point = gesture.points[gesture.pointIndex];
+        if (!point) return;
+        if (Math.abs(time - point.time) >= 0.001 || Math.abs(value - point.value) >= 0.001) {
+          gesture.moved = true;
+          point.time = time;
+          point.value = value;
+          t.timelineAutomationPreview = { mode: gesture.mode, points: gesture.points };
+          drawLane(t, cv);
+        }
+        ev.preventDefault();
+      });
+      function finishAutomationGesture(ev, cancelled) {
+        var gesture = automationGesture;
+        if (!gesture || gesture.pointerId !== ev.pointerId) return;
+        automationGesture = null;
+        delete t.timelineAutomationPreview;
+        if (cancelled) {
+          drawLane(t, cv);
+        } else if (gesture.added || gesture.moved) {
+          var normalized = E.normalizeAutomationPoints(
+            gesture.points, gesture.min, gesture.max
+          );
+          if (!t.automation) t.automation = E.normalizeTrackAutomation({});
+          t.automation[gesture.mode] = normalized;
+          changed(false);
+          drawLane(t, cv);
+          status((gesture.added ? 'Точка добавлена: ' : 'Точка перемещена: ') +
+            (gesture.mode === 'gain' ? 'громкость' : 'панорама') +
+            ', ' + normalized.length + ' точек. Изменение сохранено и доступно для отмены.');
+        } else {
+          drawLane(t, cv);
+        }
+        setTimeout(function () { suppressSeekClick = false; }, 0);
+      }
+      lane.addEventListener('pointerup', function (ev) { finishAutomationGesture(ev, false); });
+      lane.addEventListener('pointercancel', function (ev) { finishAutomationGesture(ev, true); });
       lane.addEventListener('click', function (ev) {
+        if (automationMode !== 'off') {
+          ev.preventDefault();
+          return;
+        }
         if (suppressSeekClick) {
           suppressSeekClick = false;
           ev.preventDefault();
@@ -1874,6 +2079,7 @@
       var head = h('div', { class: 'head' },
         h('span', { class: 'kind', text: k.label }),
         h('span', { class: 'name', text: t.name }),
+        automationModeSelect,
         h('button', { class: 'sm', type: 'button', 'aria-pressed': String(t.mute), 'aria-label': 'Выключить звук дорожки ' + t.name, text: 'M', onclick: function () { t.mute = !t.mute; changed(true); } }),
         h('button', { class: 'sm', type: 'button', 'aria-pressed': String(t.solo), 'aria-label': 'Слушать только дорожку ' + t.name, text: 'S', onclick: function () { t.solo = !t.solo; changed(true); } }),
         genKind(t) ? h('button', { class: 'sm', type: 'button', 'aria-label': 'Изменить дорожку ' + t.name, text: 'Изм.', onclick: function () { openPanel(t.kind === 'sound' && t.params && t.params.sound === 'pianoRoll' ? 'piano' : t.kind, t.id); } }) : null,
