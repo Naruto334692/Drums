@@ -1987,6 +1987,7 @@
       }
       box.appendChild(card);
       drawLane(t, cv);
+      positionTrimHandles();
     });
     updateClock();
   }

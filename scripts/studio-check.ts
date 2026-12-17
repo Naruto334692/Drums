@@ -1,7 +1,7 @@
 // Проверка студии: громкость (LUFS), истинный пик, лимитер, мастеринг, микс, чистка голоса, WAV, звуки.
 // Сборка и запуск: npx esbuild scripts/studio-check.ts --bundle --platform=node --format=cjs --outfile=/tmp/studio-check.js && node /tmp/studio-check.js
 import {
-  RATE, loudness, truePeak, samplePeak, toDb, fromDb, meterPercent, limit, compress, master, MASTER_PRESETS, normalizeMasterSettings, DEFAULT_MASTER_SETTINGS, mixdown, guardPeaks, mixAutomationEffect, noiseGateStereo, applyTrackEq, applyTrackEqAutomation, applyTrackCompressor, applyTrackCompressorAutomation, applyTrackDelay, applyTrackReverb, normalizeTrackFx, copyTrackFx, DEFAULT_TRACK_FX, normalizeAutomationPoints, normalizeTrackAutomation, evaluateAutomation, pitchShiftLength, scalePlaybackLength, applyPitchShift, applyClipFades,
+  RATE, loudness, truePeak, samplePeak, toDb, fromDb, meterPercent, limit, compress, master, MASTER_PRESETS, normalizeMasterSettings, DEFAULT_MASTER_SETTINGS, mixdown, guardPeaks, mixAutomationEffect, noiseGateStereo, applyTrackEq, applyTrackEqAutomation, applyTrackCompressor, applyTrackCompressorAutomation, applyTrackDelay, applyTrackReverb, normalizeTrackFx, copyTrackFx, DEFAULT_TRACK_FX, normalizeAutomationPoints, normalizeTrackAutomation, evaluateAutomation, pitchShiftLength, scalePlaybackLength, applyPitchShift, applyClipFades, evaluateClipFadeGain,
   fitTo, collectPcmChunks, resamplePcmChunks, prepareImportedAudioChannel, trimPcm, splitPcmAt, normalizeClipRegion, duplicateClipOffsetMs, timelineSnapMs, moveTrackOffset, slipClipRegion, joinPcm, planAdjacentCrossfade, cleanVoice, encodeWav16, encodeWav16Chunks, peaksOf, measure,
 } from '../src/studio/dsp';
 import { GROOVES, SOUNDS, renderGroove, renderInstrument, renderSound, pieceInfo, INSTRUMENTS, STEP_RACK_CHANNELS, STEP_RACK_PRESETS, normalizeStepPattern, renderPianoRoll, normalizePianoRollNotes, movePianoRollNote, resizePianoRollNote, quantizePianoRollNotes, copyPianoRollNote, pastePianoRollNote } from '../src/studio/gen';
@@ -461,6 +461,19 @@ async function main() {
       if (!near(sumSquares, 1, 1e-6)) equalPower = false;
     }
     ok('Кроссфейд: равномощные кривые Fade Out и Fade In не создают провал громкости', equalPower);
+    ok('Fade Curve: вход начинается с тишины и заканчивается полным уровнем',
+      evaluateClipFadeGain(0, 50, true) === 0 && evaluateClipFadeGain(1, 50, true) === 1);
+    ok('Fade Curve: выход начинается с полного уровня и заканчивается тишиной',
+      evaluateClipFadeGain(0, 50, false) === 1 && evaluateClipFadeGain(1, 50, false) === 0);
+    ok('Fade Curve: ручка меняет кривизну, не меняя крайние точки',
+      evaluateClipFadeGain(0.5, 0, true) < evaluateClipFadeGain(0.5, 100, true) &&
+      evaluateClipFadeGain(0, 0, true) === 0 && evaluateClipFadeGain(1, 100, true) === 1);
+    const curveLeft = new Float32Array(20).fill(1);
+    const curveRight = new Float32Array(20).fill(1);
+    applyClipFades(curveLeft, null, 20, 0, 1000, 0, 50);
+    applyClipFades(curveRight, null, 20, 0, 1000, 100, 50);
+    ok('Fade Curve: применение пользовательской формы меняет PCM-копию',
+      curveLeft[9] < curveRight[9] && curveLeft[0] === 0 && curveRight[19] === 1);
   }
 
   // 0.0 Сборка PCM из блоков записи без лишних полноразмерных копий
