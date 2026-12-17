@@ -2,7 +2,7 @@
 // Сборка и запуск: npx esbuild scripts/studio-check.ts --bundle --platform=node --format=cjs --outfile=/tmp/studio-check.js && node /tmp/studio-check.js
 import {
   RATE, loudness, truePeak, samplePeak, toDb, fromDb, meterPercent, limit, compress, master, MASTER_PRESETS, normalizeMasterSettings, DEFAULT_MASTER_SETTINGS, mixdown, guardPeaks, mixAutomationEffect, noiseGateStereo, applyTrackEq, applyTrackEqAutomation, applyTrackCompressor, applyTrackCompressorAutomation, applyTrackDelay, applyTrackReverb, normalizeTrackFx, copyTrackFx, DEFAULT_TRACK_FX, normalizeAutomationPoints, normalizeTrackAutomation, evaluateAutomation, pitchShiftLength, scalePlaybackLength, applyPitchShift, applyClipFades,
-  fitTo, collectPcmChunks, resamplePcmChunks, prepareImportedAudioChannel, trimPcm, splitPcmAt, normalizeClipRegion, duplicateClipOffsetMs, timelineSnapMs, moveTrackOffset, slipClipRegion, joinPcm, cleanVoice, encodeWav16, encodeWav16Chunks, peaksOf, measure,
+  fitTo, collectPcmChunks, resamplePcmChunks, prepareImportedAudioChannel, trimPcm, splitPcmAt, normalizeClipRegion, duplicateClipOffsetMs, timelineSnapMs, moveTrackOffset, slipClipRegion, joinPcm, planAdjacentCrossfade, cleanVoice, encodeWav16, encodeWav16Chunks, peaksOf, measure,
 } from '../src/studio/dsp';
 import { GROOVES, SOUNDS, renderGroove, renderInstrument, renderSound, pieceInfo, INSTRUMENTS, STEP_RACK_CHANNELS, STEP_RACK_PRESETS, normalizeStepPattern, renderPianoRoll, normalizePianoRollNotes, movePianoRollNote, resizePianoRollNote, quantizePianoRollNotes, copyPianoRollNote, pastePianoRollNote } from '../src/studio/gen';
 
@@ -401,6 +401,30 @@ async function main() {
     ok('Объединение: соблюдает лимит длины PCM', tooLong);
   }
 
+  // Adjacent clip crossfade planning: equal overlap, bounded offset and sample alignment.
+  {
+    const plan = planAdjacentCrossfade(1000, 2000, 2000, RATE, Math.round(RATE * 0.5), 100, RATE, -2000, 180000);
+    ok('Кроссфейд: сдвигает правый клип ровно на длительность перекрытия',
+      near(plan.rightOffsetMs, 900, 1e-9) && plan.overlapSamples === Math.round(RATE * 0.1));
+    ok('Кроссфейд: использует одну sample-точную длительность для обеих огибающих',
+      near(plan.fadeMs, plan.overlapSamples * 1000 / RATE, 1e-12));
+    const oneSample = planAdjacentCrossfade(1000, 2000, 2000 + 1000 / RATE, RATE, RATE, 100, RATE);
+    ok('Кроссфейд: допускает расхождение границ не более одного сэмпла',
+      oneSample.overlapSamples === plan.overlapSamples);
+    let gapRejected = false;
+    try { planAdjacentCrossfade(1000, 2000, 2001, RATE, RATE, 100, RATE); } catch { gapRejected = true; }
+    ok('Кроссфейд: отклоняет клипы с заметным временным разрывом', gapRejected);
+    let shortRejected = false;
+    try { planAdjacentCrossfade(1000, 2000, 2000, 1000, 1000, 100, RATE); } catch { shortRejected = true; }
+    ok('Кроссфейд: отклоняет клипы, слишком короткие для плавного перехода', shortRejected);
+    let offsetRejected = false;
+    try { planAdjacentCrossfade(-1950, 2000, 2000, RATE, RATE, 100, RATE, -2000, 180000); } catch { offsetRejected = true; }
+    ok('Кроссфейд: не перемещает клип за левую границу проекта', offsetRejected);
+    let invalidSamplesRejected = false;
+    try { planAdjacentCrossfade(1000, 2000, 2000, 100.5, 1000, 100, RATE); } catch { invalidSamplesRejected = true; }
+    ok('Кроссфейд: требует целочисленные длины PCM', invalidSamplesRejected);
+  }
+
   // Clip fades: sample-accurate, stereo-linked and bounded to avoid overlap.
   {
     const left = new Float32Array(100).fill(1);
@@ -427,6 +451,16 @@ async function main() {
     let mismatchRejected = false;
     try { applyClipFades(new Float32Array(10), new Float32Array(9), 10, 10, 1000); } catch { mismatchRejected = true; }
     ok('Fade: отклоняет рассинхронизированные стереоканалы', mismatchRejected);
+    const outgoing = new Float32Array(60).fill(1);
+    const incoming = new Float32Array(60).fill(1);
+    applyClipFades(outgoing, null, 0, 20, 1000);
+    applyClipFades(incoming, null, 20, 0, 1000);
+    let equalPower = true;
+    for (let i = 0; i < 20; i++) {
+      const sumSquares = outgoing[40 + i] ** 2 + incoming[i] ** 2;
+      if (!near(sumSquares, 1, 1e-6)) equalPower = false;
+    }
+    ok('Кроссфейд: равномощные кривые Fade Out и Fade In не создают провал громкости', equalPower);
   }
 
   // 0.0 Сборка PCM из блоков записи без лишних полноразмерных копий

@@ -5,6 +5,7 @@ const workflow = fs.readFileSync('.github/workflows/build-apk.yml', 'utf8');
 const app = fs.readFileSync('src/studio/app.js', 'utf8');
 const audio = fs.readFileSync('src/music/audio.ts', 'utf8');
 const projectFormat = fs.readFileSync('src/studio/project-format.ts', 'utf8');
+const dspSource = fs.readFileSync('src/studio/dsp.ts', 'utf8');
 const layoutProjectFormatCheck = projectFormat.includes('trimStartSample') && projectFormat.includes('trimEndSample') && projectFormat.includes('hasTrimMetadata');
 const marker = 'export const STUDIO_HTML = ';
 const at = generatedSource.indexOf(marker);
@@ -57,6 +58,9 @@ const checks = [
 
   ['Смежные сегменты одного исходника объединяются без пересоздания PCM', app.includes("text: 'Объединить'") && app.includes('function audioTracksAreJoinable') && app.includes('audioSourceId(left) !== audioSourceId(right)') && app.includes('left.segmentEndSample = rightSegmentEnd') && !app.includes('E.joinPcm(left.L.subarray') && app.includes('changed(true, left.id)')],
   ['Объединение блокируется при активных эффектах, чистке голоса или автоматизации', app.includes('!!left.clean || !!right.clean') && app.includes('neutralFx') && app.includes('emptyAutomation')],
+  ['Кроссфейд доступен для соседних независимых аудиоклипов и проверяет обработку/границы', app.includes("text: 'Кроссфейд'") && app.includes('function findCrossfadePair') && app.includes('function hasNeutralClipProcessing') && app.includes('E.planAdjacentCrossfade(') && app.includes('audioSourceId(track) === audioSourceId(other)')],
+  ['Кроссфейд сдвигает правый клип и задаёт парные Fade без изменения PCM', app.includes('pair.right.offset = pair.plan.rightOffsetMs') && app.includes('pair.left.fadeOutMs = pair.plan.fadeMs') && app.includes('pair.right.fadeInMs = pair.plan.fadeMs') && app.includes('saveSoon(pair.right.id)') && app.includes('Исходные PCM-данные сохранены')],
+  ['DSP-планировщик кроссфейда ограничивает сэмплы, время и границы проекта', dspSource.includes('export function planAdjacentCrossfade') && dspSource.includes('maxFadeSamples') && dspSource.includes('oneSampleMs')],
 
   ['Аудиодвижок применяет огибающие gain и pitch по времени ноты', audio.includes('const gainCurve =') && audio.includes('pitchStart + (pitchEnd - pitchStart) * progress')],
   ['Стойка Step Sequencer встроена в HTML и имеет мобильную прокрутку', template.includes('.rack-steps') && html.includes('.rack-step-scroll')],

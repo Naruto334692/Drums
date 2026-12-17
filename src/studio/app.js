@@ -1735,6 +1735,7 @@
         (t.L && (t.kind === 'file' || t.kind === 'voice')) ? h('button', { class: 'sm', type: 'button', 'aria-label': 'Создать копию аудиоклипа ' + t.name, text: 'Копия', onclick: function () { duplicateAudioClip(t); } }) : null,
         (t.L && (t.kind === 'file' || t.kind === 'voice')) ? h('button', { class: 'sm', type: 'button', 'aria-label': 'Разрезать аудиодорожку ' + t.name + ' в позиции курсора', text: 'Разрезать', onclick: function () { splitTrack(t); } }) : null,
         (t.L && findJoinableAudioPair(t)) ? h('button', { class: 'sm', type: 'button', 'aria-label': 'Объединить смежные аудиофрагменты с дорожкой ' + t.name, text: 'Объединить', onclick: function () { joinAdjacentTracks(t); } }) : null,
+        (t.L && findCrossfadePair(t)) ? h('button', { class: 'sm', type: 'button', 'aria-label': 'Создать кроссфейд с соседним аудиоклипом', text: 'Кроссфейд', onclick: function () { applyAdjacentCrossfade(t); } }) : null,
         h('button', { class: 'sm danger', type: 'button', 'aria-label': 'Удалить дорожку ' + t.name, text: '✕', onclick: function () { removeTrack(t.id); } }));
       var card = h('div', { class: 'track' + (off ? ' off' : '') }, head, lane,
         slider('Громкость', -40, 6, 0.5, t.gainDb, function (v) { return (v > 0 ? '+' : '') + v.toFixed(1) + ' дБ'; }, function (v) { t.gainDb = v; changed(false); drawLane(t, cv); }),
@@ -2018,6 +2019,73 @@
     }
     return null;
   }
+  function hasNeutralClipProcessing(track) {
+    if (!isAudioLane(track) || track.clean) return false;
+    var neutralFx = JSON.stringify(E.normalizeTrackFx({}));
+    if (JSON.stringify(E.normalizeTrackFx(track.fx)) !== neutralFx) return false;
+    var emptyAutomation = JSON.stringify(E.normalizeTrackAutomation({}));
+    return JSON.stringify(E.normalizeTrackAutomation(track.automation)) === emptyAutomation;
+  }
+  function findCrossfadePair(track) {
+    if (!isAudioLane(track)) return null;
+    var anySolo = S.tracks.some(function (candidate) { return candidate.solo; });
+    var tolerance = 1 / RATE;
+    for (var i = 0; i < S.tracks.length; i++) {
+      var other = S.tracks[i];
+      if (!isAudioLane(other) || other.id === track.id ||
+          audioSourceId(track) === audioSourceId(other)) continue;
+
+      var trackStart = trackStartSec(track);
+      var otherStart = trackStartSec(other);
+      var trackEnd = trackStart + clipLengthSamples(track) / RATE;
+      var otherEnd = otherStart + clipLengthSamples(other) / RATE;
+      var left = null, right = null, leftEnd = 0, rightStart = 0;
+      if (Math.abs(trackEnd - otherStart) <= tolerance) {
+        left = track; right = other; leftEnd = trackEnd; rightStart = otherStart;
+      } else if (Math.abs(otherEnd - trackStart) <= tolerance) {
+        left = other; right = track; leftEnd = otherEnd; rightStart = trackStart;
+      } else {
+        continue;
+      }
+
+      // Не заменяем пользовательские Fade на внутренней стороне перехода.
+      if ((Number(left.fadeOutMs) || 0) > 0 || (Number(right.fadeInMs) || 0) > 0 ||
+          left.mute || right.mute || (anySolo && (!left.solo || !right.solo)) ||
+          !hasNeutralClipProcessing(left) || !hasNeutralClipProcessing(right)) continue;
+      try {
+        var plan = E.planAdjacentCrossfade(
+          right.offset, leftEnd * 1000, rightStart * 1000,
+          clipLengthSamples(left), clipLengthSamples(right),
+          100, RATE, -2000, MAXSEC * 1000
+        );
+        return { left: left, right: right, plan: plan };
+      } catch (error) {
+        // Эта пара не подходит; проверяем следующую дорожку.
+      }
+    }
+    return null;
+  }
+  function applyAdjacentCrossfade(track) {
+    if (S.rec || S.busy) {
+      status('Останови запись и текущую обработку перед созданием кроссфейда.', true);
+      return;
+    }
+    var pair = findCrossfadePair(track);
+    if (!pair) {
+      status('Кроссфейд доступен для соприкасающихся аудиоклипов без FX, чистки и конфликтующих внутренних Fade.', true);
+      return;
+    }
+    pair.right.offset = pair.plan.rightOffsetMs;
+    pair.left.fadeOutMs = pair.plan.fadeMs;
+    pair.right.fadeInMs = pair.plan.fadeMs;
+    trackAudioCache.delete(pair.left);
+    trackAudioCache.delete(pair.right);
+    changed(true, pair.left.id);
+    saveSoon(pair.right.id);
+    status('Создан плавный кроссфейд ' + pair.plan.fadeMs.toFixed(1) +
+      ' мс. Левый клип затухает, правый одновременно входит; исходные PCM-данные сохранены.');
+  }
+
   function joinAdjacentTracks(track) {
     if (S.rec || S.busy) {
       status('Останови запись и текущую обработку перед объединением.', true);

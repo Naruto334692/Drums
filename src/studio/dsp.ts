@@ -1559,6 +1559,52 @@ export function applyClipFades(
   return { fadeInSamples, fadeOutSamples };
 }
 
+/**
+ * Рассчитывает безопасный кроссфейд двух соприкасающихся аудиоклипов.
+ * Возвращает новое смещение правого клипа и общую длительность равных Fade In/Fade Out.
+ * PCM не изменяется; фактические огибающие применяются отдельно к рабочим копиям.
+ */
+export function planAdjacentCrossfade(
+  currentRightOffsetMs: number,
+  leftEndMs: number,
+  rightStartMs: number,
+  leftSamples: number,
+  rightSamples: number,
+  requestedFadeMs = 100,
+  fs = RATE,
+  minOffsetMs = -2000,
+  maxOffsetMs = 180000,
+): { rightOffsetMs: number; fadeMs: number; overlapSamples: number } {
+  if (![currentRightOffsetMs, leftEndMs, rightStartMs, requestedFadeMs, fs, minOffsetMs, maxOffsetMs].every(Number.isFinite) ||
+      !Number.isSafeInteger(leftSamples) || !Number.isSafeInteger(rightSamples) ||
+      leftSamples <= 0 || rightSamples <= 0 || fs <= 0 ||
+      requestedFadeMs < 20 || requestedFadeMs > 3000 ||
+      minOffsetMs > maxOffsetMs ||
+      currentRightOffsetMs < minOffsetMs - 1e-6 || currentRightOffsetMs > maxOffsetMs + 1e-6) {
+    throw new RangeError('Некорректные параметры кроссфейда.');
+  }
+
+  const oneSampleMs = 1000 / fs;
+  if (Math.abs(leftEndMs - rightStartMs) > oneSampleMs + 1e-7) {
+    throw new RangeError('Клипы должны соприкасаться без временного разрыва.');
+  }
+
+  const requestedSamples = Math.round(requestedFadeMs * fs / 1000);
+  const maxFadeSamples = Math.floor(Math.min(leftSamples, rightSamples) / 2);
+  const minimumFadeSamples = Math.max(1, Math.round(fs * 0.02));
+  const overlapSamples = Math.min(requestedSamples, maxFadeSamples);
+  if (overlapSamples < minimumFadeSamples) {
+    throw new RangeError('Для кроссфейда оба клипа должны быть длиннее 40 мс.');
+  }
+
+  const fadeMs = overlapSamples * 1000 / fs;
+  const rightOffsetMs = currentRightOffsetMs - fadeMs;
+  if (rightOffsetMs < minOffsetMs - 1e-6 || rightOffsetMs > maxOffsetMs + 1e-6) {
+    throw new RangeError('Кроссфейд выйдет за допустимые границы временной шкалы.');
+  }
+  return { rightOffsetMs, fadeMs, overlapSamples };
+}
+
 export function prepareImportedAudioChannel(
   source: Float32Array,
   sourceRate: number,
