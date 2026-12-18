@@ -17,7 +17,86 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  npm-audit-review:
+    if: github.event_name == 'pull_request' && github.head_ref == 'security/npm-audit-review'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.head_ref }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Пересобрать lock-файл по проверенным overrides
+        shell: bash
+        env:
+          HEAD_BRANCH: ${{ github.head_ref }}
+        run: |
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package-lock.json
+          if ! git diff --cached --quiet; then
+            git commit -m "Update audited npm dependency lockfile"
+            git push origin "HEAD:${HEAD_BRANCH}"
+          fi
+      - name: Чистая установка зависимостей
+        run: npm ci
+      - name: Проверить патч SVG и css-select 7
+        run: node scripts/css-select-compat-check.js
+      - name: Проверить TypeScript
+        run: npm run typecheck
+      - name: Собрать встроенную студию и страницы аудио
+        run: |
+          node scripts/build-studio.js
+          node scripts/build-track.js
+          node scripts/build-trim.js
+      - name: Проверить DAW-макет и аудио-регрессии
+        run: |
+          node scripts/studio-layout-check.js
+          node scripts/trim-check.js
+          npx esbuild scripts/studio-check.ts --bundle --platform=node --format=cjs --outfile=/tmp/studio-check.js && node /tmp/studio-check.js
+          npx esbuild scripts/lesson-player-check.ts --bundle --platform=node --format=cjs --outfile=/tmp/lesson-player-check.js && node /tmp/lesson-player-check.js
+          npx esbuild scripts/audio-output-check.ts --bundle --platform=node --format=cjs --outfile=/tmp/audio-output-check.js && node /tmp/audio-output-check.js
+          npx esbuild scripts/audio-playback-gate-check.ts --bundle --platform=node --format=cjs --outfile=/tmp/audio-playback-gate-check.js && node /tmp/audio-playback-gate-check.js
+          npx esbuild scripts/audio-mode-queue-check.ts --bundle --platform=node --format=cjs --outfile=/tmp/audio-mode-queue-check.js && node /tmp/audio-mode-queue-check.js
+      - name: Проверить npm audit и блокировать неизвестные уязвимости
+        shell: bash
+        run: |
+          set +e
+          npm audit --json > /tmp/npm-audit.json
+          audit_status=$?
+          set -e
+          node <<'NODE'
+          const fs = require('node:fs');
+          const report = JSON.parse(fs.readFileSync('/tmp/npm-audit.json', 'utf8'));
+          const vulnerabilities = report.vulnerabilities ?? {};
+          const allowed = new Set(['expo', '@expo/fingerprint', 'minimatch']);
+          const entries = Object.entries(vulnerabilities);
+          const blockers = entries.filter(([, item]) => ['high', 'critical'].includes(item.severity));
+          const unexpected = entries.filter(([name]) => !allowed.has(name));
+          console.log('AUDIT_META', JSON.stringify(report.metadata?.vulnerabilities ?? {}));
+          for (const [name, issue] of entries) {
+            console.log('AUDIT_PACKAGE', JSON.stringify({
+              name,
+              severity: issue.severity,
+              isDirect: issue.isDirect,
+              range: issue.range,
+              nodes: issue.nodes,
+              fixAvailable: issue.fixAvailable,
+              via: issue.via
+            }));
+          }
+          if (blockers.length || unexpected.length) {
+            console.error('Blocking npm audit findings remain.');
+            process.exit(1);
+          }
+          console.log('Only the documented Expo/@expo/fingerprint/minimatch moderate finding remains.');
+          NODE
+          echo "npm audit exit code: $audit_status (the documented Expo/minimatch exception is reviewed in docs/SECURITY-NPM-AUDIT.md)"
   apk:
+    if: github.event_name != 'pull_request' || github.head_ref != 'security/npm-audit-review'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:

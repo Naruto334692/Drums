@@ -35,7 +35,8 @@
     "ios": "expo run:ios",
     "web": "expo start --web",
     "typecheck": "tsc --noEmit",
-    "export": "expo export"
+    "export": "expo export",
+    "postinstall": "node scripts/patch-dependencies.js"
   },
   "private": true,
   "codegenConfig": {
@@ -44,6 +45,14 @@
     "jsSrcsDir": "specs",
     "android": {
       "javaPackageName": "com.musicmaster.audio.specs"
+    }
+  },
+  "overrides": {
+    "cross-spawn": "7.1.1",
+    "node-forge": "1.4.4",
+    "terser": "5.51.3",
+    "react-native-svg": {
+      "css-select": "7.0.0"
     }
   }
 }
