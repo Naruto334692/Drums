@@ -17,7 +17,41 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  npm-audit-review:
+    if: github.event_name == 'pull_request' && github.head_ref == 'security/npm-audit-review'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Получить полный npm audit без изменения зависимостей
+        shell: bash
+        run: |
+          set +e
+          npm audit --json > /tmp/npm-audit.json
+          audit_status=$?
+          set -e
+          node <<'NODE'
+          const fs = require('node:fs');
+          const report = JSON.parse(fs.readFileSync('/tmp/npm-audit.json', 'utf8'));
+          console.log('AUDIT_META', JSON.stringify(report.metadata?.vulnerabilities ?? {}));
+          for (const [name, issue] of Object.entries(report.vulnerabilities ?? {})) {
+            console.log('AUDIT_PACKAGE', JSON.stringify({
+              name,
+              severity: issue.severity,
+              isDirect: issue.isDirect,
+              range: issue.range,
+              nodes: issue.nodes,
+              fixAvailable: issue.fixAvailable,
+              via: issue.via
+            }));
+          }
+          NODE
+          echo "npm audit exit code: $audit_status (diagnostic-only run)"
   apk:
+    if: github.event_name != 'pull_request' || github.head_ref != 'security/npm-audit-review'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
