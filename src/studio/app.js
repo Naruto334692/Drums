@@ -754,6 +754,18 @@
       }
     }
   }
+  function formatTimelineAutomationValue(mode, value) {
+    value = Number.isFinite(value) ? value : 0;
+    if (mode === 'pan') {
+      if (Math.abs(value) < 0.025) return 'ЦЕНТР';
+      return (value < 0 ? 'L ' : 'R ') + Math.round(Math.abs(value) * 100) + '%';
+    }
+    if (mode === 'gain' || mode === 'low' || mode === 'mid' || mode === 'high') {
+      return (value > 0 ? '+' : '') + value.toFixed(1) + ' dB';
+    }
+    return Math.round(value) + '%';
+  }
+
   function updateClock() {
     var dur = projDur();
     var pos = S.playing ? curPos() : S.pos;
@@ -765,6 +777,29 @@
     for (var i = 0; i < lanes.length; i++) {
       var ph = lanes[i].firstChild.nextSibling;
       if (ph) ph.style.transform = 'translateX(' + (pos / dur) * lanes[i].clientWidth + 'px)';
+    }
+    var automationReadouts = document.querySelectorAll('.automation-readout');
+    for (var ri = 0; ri < automationReadouts.length; ri++) {
+      var readout = automationReadouts[ri];
+      var automationTrack = readout.__automationTrack;
+      var automationMode = readout.__automationMode;
+      var automationConfig = automationTrack
+        ? timelineAutomationConfig(automationTrack, automationMode) : null;
+      if (!automationConfig) {
+        readout.hidden = true;
+        continue;
+      }
+      var points = automationTrack.automation &&
+        Array.isArray(automationTrack.automation[automationMode])
+        ? automationTrack.automation[automationMode] : [];
+      var value = E.evaluateAutomation(points, pos, automationConfig.fallback);
+      var formatted = formatTimelineAutomationValue(automationMode, value);
+      readout.hidden = false;
+      readout.textContent = automationConfig.label + ' ' + formatted;
+      readout.style.color = automationConfig.color;
+      readout.setAttribute('aria-label', 'Текущее значение ' +
+        automationConfig.description + ': ' + formatted);
+      readout.title = 'Значение в позиции ' + fmt(pos) + ': ' + formatted;
     }
     if (S.rec) updateRecUi();
     updateOutputMeter();
@@ -1611,6 +1646,13 @@
         'aria-label': 'Режим редактирования автоматизации дорожки ' + t.name,
         title: 'Выбери кривую для редактирования прямо на волновой форме'
       });
+      var automationReadout = h('span', {
+        class: 'automation-readout',
+        text: '—',
+        hidden: true
+      });
+      automationReadout.__automationTrack = t;
+      automationReadout.__automationMode = 'off';
       var automationDeleteButton = h('button', {
         class: 'sm automation-delete',
         type: 'button',
@@ -1658,6 +1700,7 @@
           ? automationModeSelect.value : 'off';
         var activeAutomation = timelineAutomationConfig(t, automationMode);
         t.timelineAutomationLane = automationMode;
+        automationReadout.__automationMode = automationMode;
         delete timelineAutomationSelections[t.id];
         automationDeleteButton.disabled = true;
         lane.classList.toggle('is-automation-mode', automationMode !== 'off');
@@ -1666,6 +1709,7 @@
             ' дорожки ' + t.name + ': коснись, чтобы добавить точку, или перетащи существующую'
           : 'Волна дорожки ' + t.name + ': нажми для перехода');
         drawLane(t, cv);
+        updateClock();
         status(activeAutomation
           ? 'Режим автоматизации ' + activeAutomation.description +
             ': коснись волны, чтобы добавить точку, и перетаскивай точки для редактирования.'
@@ -2200,6 +2244,7 @@
         h('span', { class: 'kind', text: k.label }),
         h('span', { class: 'name', text: t.name }),
         automationModeSelect,
+        automationReadout,
         automationDeleteButton,
         h('button', { class: 'sm', type: 'button', 'aria-pressed': String(t.mute), 'aria-label': 'Выключить звук дорожки ' + t.name, text: 'M', onclick: function () { t.mute = !t.mute; changed(true); } }),
         h('button', { class: 'sm', type: 'button', 'aria-pressed': String(t.solo), 'aria-label': 'Слушать только дорожку ' + t.name, text: 'S', onclick: function () { t.solo = !t.solo; changed(true); } }),
