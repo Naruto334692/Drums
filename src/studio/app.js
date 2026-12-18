@@ -1105,6 +1105,31 @@
     return 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',' + a + ')';
   }
 
+  // Общая схема диапазонов автоматизации для всех параметров DSP дорожки.
+  var TIMELINE_AUTOMATION_LANES = [
+    { value:'gain', optionLabel:'Авто: громкость', label:'ГРОМКОСТЬ', description:'громкости', min:-40, max:6, step:0.5, color:'#a8ff00', current:function(t){return t.gainDb;} },
+    { value:'pan', optionLabel:'Авто: панорама', label:'ПАНОРАМА', description:'панорамы', min:-1, max:1, step:0.05, color:'#fcee0a', current:function(t){return t.pan;} },
+    { value:'delay', optionLabel:'Авто: Delay', label:'DELAY', description:'уровня Delay', min:0, max:100, step:5, color:'#35d9ff', current:function(t){return t.fx && t.fx.delayMix;} },
+    { value:'reverb', optionLabel:'Авто: Reverb', label:'REVERB', description:'уровня Reverb', min:0, max:100, step:5, color:'#9185ff', current:function(t){return t.fx && t.fx.reverb;} },
+    { value:'low', optionLabel:'Авто: EQ НЧ', label:'EQ НЧ', description:'низких частот EQ', min:-12, max:12, step:0.5, color:'#ffb347', current:function(t){return t.fx && t.fx.low;} },
+    { value:'mid', optionLabel:'Авто: EQ СЧ', label:'EQ СЧ', description:'средних частот EQ', min:-12, max:12, step:0.5, color:'#ff65ca', current:function(t){return t.fx && t.fx.mid;} },
+    { value:'high', optionLabel:'Авто: EQ ВЧ', label:'EQ ВЧ', description:'высоких частот EQ', min:-12, max:12, step:0.5, color:'#45d6ff', current:function(t){return t.fx && t.fx.high;} },
+    { value:'comp', optionLabel:'Авто: компрессор', label:'КОМПРЕССОР', description:'силы компрессора', min:0, max:100, step:5, color:'#ff67ca', current:function(t){return t.fx && t.fx.comp;} }
+  ];
+  function timelineAutomationConfig(t, mode) {
+    for (var i = 0; i < TIMELINE_AUTOMATION_LANES.length; i++) {
+      var lane = TIMELINE_AUTOMATION_LANES[i];
+      if (lane.value !== mode) continue;
+      var current = lane.current(t);
+      return {
+        min:lane.min, max:lane.max, step:lane.step,
+        fallback:Number.isFinite(current) ? current : 0,
+        color:lane.color, label:lane.label, description:lane.description
+      };
+    }
+    return null;
+  }
+
   function drawLane(t, cv) {
     var dpr = Math.min(2, window.devicePixelRatio || 1);
     var w = cv.clientWidth, hh = cv.clientHeight;
@@ -1245,12 +1270,10 @@
       }
     }
 
-    // Автоматизация громкости и панорамы рисуется поверх волны в выбранном режиме.
+    // Выбранная огибающая DSP рисуется поверх волны дорожки.
     var automationMode = t.timelineAutomationLane;
-    if (automationMode === 'gain' || automationMode === 'pan') {
-      var automationRange = automationMode === 'gain'
-        ? { min: -40, max: 6, step: 0.5, fallback: t.gainDb, color: '#a8ff00', label: 'ГРОМКОСТЬ' }
-        : { min: -1, max: 1, step: 0.05, fallback: t.pan, color: '#fcee0a', label: 'ПАНОРАМА' };
+    var automationRange = timelineAutomationConfig(t, automationMode);
+    if (automationRange) {
       var automationPreview = t.timelineAutomationPreview &&
         t.timelineAutomationPreview.mode === automationMode
         ? t.timelineAutomationPreview.points : null;
@@ -1623,29 +1646,30 @@
         drawLane(t, cv);
         status('Точка автоматизации удалена. Изменение сохранено и доступно для отмены.');
       }
-      [
-        { value: 'off', label: 'Авто: выкл' },
-        { value: 'gain', label: 'Авто: громкость' },
-        { value: 'pan', label: 'Авто: панорама' }
-      ].forEach(function (option) {
+      var automationOptions = [{ value:'off', label:'Авто: выкл' }];
+      TIMELINE_AUTOMATION_LANES.forEach(function (option) {
+        automationOptions.push({ value:option.value, label:option.optionLabel });
+      });
+      automationOptions.forEach(function (option) {
         automationModeSelect.appendChild(h('option', { value: option.value, text: option.label }));
       });
       automationModeSelect.addEventListener('change', function () {
-        automationMode = automationModeSelect.value === 'gain' || automationModeSelect.value === 'pan'
+        automationMode = timelineAutomationConfig(t, automationModeSelect.value)
           ? automationModeSelect.value : 'off';
+        var activeAutomation = timelineAutomationConfig(t, automationMode);
         t.timelineAutomationLane = automationMode;
         delete timelineAutomationSelections[t.id];
         automationDeleteButton.disabled = true;
         lane.classList.toggle('is-automation-mode', automationMode !== 'off');
-        lane.setAttribute('aria-label', automationMode === 'off'
-          ? 'Волна дорожки ' + t.name + ': нажми для перехода'
-          : 'Редактирование автоматизации ' + (automationMode === 'gain' ? 'громкости' : 'панорамы') +
-            ' дорожки ' + t.name + ': коснись, чтобы добавить точку, или перетащи существующую');
+        lane.setAttribute('aria-label', activeAutomation
+          ? 'Редактирование автоматизации ' + activeAutomation.description +
+            ' дорожки ' + t.name + ': коснись, чтобы добавить точку, или перетащи существующую'
+          : 'Волна дорожки ' + t.name + ': нажми для перехода');
         drawLane(t, cv);
-        status(automationMode === 'off'
-          ? 'Автоматизация на таймлайне выключена. Нажатие по волне снова устанавливает курсор.'
-          : 'Режим автоматизации ' + (automationMode === 'gain' ? 'громкости' : 'панорамы') +
-            ': коснись волны, чтобы добавить точку, и перетаскивай точки для редактирования.');
+        status(activeAutomation
+          ? 'Режим автоматизации ' + activeAutomation.description +
+            ': коснись волны, чтобы добавить точку, и перетаскивай точки для редактирования.'
+          : 'Автоматизация на таймлайне выключена. Нажатие по волне снова устанавливает курсор.');
       });
       var trimLeftHandle = null, trimRightHandle = null;
       var fadeInCurveHandle = null, fadeOutCurveHandle = null, fadeCurveGesture = null;
@@ -2008,9 +2032,8 @@
       lane.addEventListener('pointerdown', function (ev) {
         if (automationMode === 'off' || !ev.isPrimary ||
             (ev.pointerType === 'mouse' && ev.button !== 0) || S.rec || S.busy) return;
-        var definition = automationMode === 'gain'
-          ? { min: -40, max: 6, step: 0.5 }
-          : { min: -1, max: 1, step: 0.05 };
+        var definition = timelineAutomationConfig(t, automationMode);
+        if (!definition) return;
         var rect = lane.getBoundingClientRect();
         if (!rect.width || !rect.height) return;
         var duration = Math.max(0.1, projDur());
@@ -2061,6 +2084,7 @@
         automationGesture = {
           pointerId: ev.pointerId,
           mode: automationMode,
+          label: definition.description,
           min: definition.min,
           max: definition.max,
           step: definition.step,
@@ -2142,8 +2166,8 @@
           changed(false);
           drawLane(t, cv);
           status((gesture.added ? 'Точка добавлена: ' : 'Точка перемещена: ') +
-            (gesture.mode === 'gain' ? 'громкость' : 'панорама') +
-            ', ' + normalized.length + ' точек. Изменение сохранено и доступно для отмены.');
+            gesture.label + ', ' + normalized.length +
+            ' точек. Изменение сохранено и доступно для отмены.');
         } else {
           drawLane(t, cv);
         }

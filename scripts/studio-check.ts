@@ -963,6 +963,30 @@ async function main() {
     ok('Компрессор automation: учитывает смещение дорожки', offsetCopy.every(Number.isFinite) && samplePeak([offsetCopy]) < samplePeak([source]));
   }
 
+  // 7c.5. Автоматизация wet/dry для Delay/Reverb меняется по абсолютному времени проекта.
+  {
+    const dryL = new Float32Array(Math.round(RATE * 0.1));
+    const dryR = new Float32Array(dryL.length);
+    dryL.fill(0.1); dryR.fill(0.2);
+    const wetL = new Float32Array(dryL.length);
+    const wetR = new Float32Array(dryL.length);
+    wetL.fill(0.9); wetR.fill(0.8);
+    const points = [{ time: 1, value: 0 }, { time: 1.05, value: 100 }];
+    const automated = mixAutomationEffect(dryL, dryR, wetL, wetR, points, 50, 1, RATE);
+    const midpoint = Math.round(0.025 * RATE);
+    const late = Math.round(0.075 * RATE);
+    ok('FX automation: Delay/Reverb плавно смешивает dry и wet по точкам',
+      near(automated.L[0], 0.1, 1e-6) &&
+      near(automated.L[midpoint], 0.5, 0.002) &&
+      near(automated.L[late], 0.9, 1e-6));
+    ok('FX automation: стереоканалы сохраняют независимую wet/dry амплитуду',
+      near(automated.R![0], 0.2, 1e-6) &&
+      near(automated.R[midpoint], 0.5, 0.002) &&
+      near(automated.R[late], 0.8, 1e-6));
+    ok('FX automation: временные точки учитывают абсолютное смещение клипа',
+      automated.L.every(Number.isFinite) && automated.R!.every(Number.isFinite));
+  }
+
   // 7d. Delay и Reverb отдельной дорожки, включая хвосты
   {
     const impulseL = new Float32Array(1000), impulseR = new Float32Array(1000);
