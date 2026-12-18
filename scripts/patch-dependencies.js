@@ -16,7 +16,7 @@ if (!fs.existsSync(svgPackagePath) || !fs.existsSync(svgCssPath)) {
   fail('react-native-svg source files were not found; refusing to continue with an unpatched css-select adapter.');
 } else {
   const svgPackage = JSON.parse(fs.readFileSync(svgPackagePath, 'utf8'));
-  if (!/^15\\.16\\./.test(svgPackage.version)) {
+  if (!/^15[.]16[.]/.test(svgPackage.version)) {
     fail('Unexpected react-native-svg version ' + svgPackage.version + '; review the adapter patch before continuing.');
   } else {
     let source = fs.readFileSync(svgCssPath, 'utf8');
