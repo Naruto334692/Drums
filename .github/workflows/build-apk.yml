@@ -151,6 +151,19 @@ jobs:
       - name: Переименовать файл
         run: cp android/app/build/outputs/apk/release/app-release.apk music-master.apk
 
+      - name: Создать и проверить ZIP исходного кода
+        run: |
+          git archive --format=zip --prefix=music-master-ai/ HEAD -o music-master-ai-source.zip
+          unzip -t music-master-ai-source.zip
+          sha256sum music-master-ai-source.zip
+
+      - name: Сохранить архив исходников как артефакт сборки
+        uses: actions/upload-artifact@v4
+        with:
+          name: music-master-source
+          path: music-master-ai-source.zip
+          retention-days: 30
+
       - name: Сохранить APK как артефакт сборки
         uses: actions/upload-artifact@v4
         with:
@@ -163,6 +176,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: >
-          gh release create "apk-${{ github.run_number }}" music-master.apk
+          gh release create "apk-${{ github.run_number }}" music-master.apk music-master-ai-source.zip
           --title "Music Master, сборка ${{ github.run_number }}"
-          --notes "APK для установки на Android. Подписан отладочным ключом, для Google Play нужна сборка со своим ключом."
+          --notes "APK и ZIP исходного кода для этой версии. APK подписан отладочным ключом; для Google Play нужна сборка со своим ключом."

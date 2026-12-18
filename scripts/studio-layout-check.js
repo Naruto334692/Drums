@@ -80,6 +80,7 @@ const checks = [
   ['Step Sequencer создаёт отдельные синхронные дорожки', app.includes('function commitRackPanel') && app.includes("kind: 'sound'") && app.includes('E.STEP_RACK_PRESETS')],
   ['Кнопка записи ведёт к настройкам микрофона', template.includes('href="#voiceInput"') && html.includes('href="#voiceInput"')],
   ['Адаптивная сетка для широких экранов', template.includes('@media (min-width:900px)') && html.includes('@media (min-width:900px)')],
+  ['CI создаёт ZIP исходников, проверяет целостность и публикует его рядом с APK', workflow.includes('git archive --format=zip --prefix=music-master-ai/ HEAD -o music-master-ai-source.zip') && workflow.includes('unzip -t music-master-ai-source.zip') && workflow.includes('name: Сохранить архив исходников как артефакт сборки') && workflow.includes('music-master.apk music-master-ai-source.zip')],
   ['Сборка встроенной страницы выполняется в CI до тестов', workflow.includes('node scripts/build-studio.js') && workflow.indexOf('node scripts/build-studio.js') < workflow.indexOf('node scripts/studio-layout-check.js')],
 ];
 let failures = 0;
