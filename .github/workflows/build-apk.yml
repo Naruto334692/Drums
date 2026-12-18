@@ -47,12 +47,20 @@ jobs:
         run: node scripts/css-select-compat-check.js
       - name: Проверить TypeScript
         run: npm run typecheck
-      - name: Проверить DAW и аудио-регрессии
+      - name: Собрать встроенную студию и страницы аудио
+        run: |
+          node scripts/build-studio.js
+          node scripts/build-track.js
+          node scripts/build-trim.js
+      - name: Проверить DAW-макет и аудио-регрессии
         run: |
           node scripts/studio-layout-check.js
-          node scripts/studio-check.js
-          node scripts/lesson-player-check.js
-          node scripts/audio-output-check.js
+          node scripts/trim-check.js
+          npx esbuild scripts/studio-check.ts --bundle --platform=node --format=cjs --outfile=/tmp/studio-check.js && node /tmp/studio-check.js
+          npx esbuild scripts/lesson-player-check.ts --bundle --platform=node --format=cjs --outfile=/tmp/lesson-player-check.js && node /tmp/lesson-player-check.js
+          npx esbuild scripts/audio-output-check.ts --bundle --platform=node --format=cjs --outfile=/tmp/audio-output-check.js && node /tmp/audio-output-check.js
+          npx esbuild scripts/audio-playback-gate-check.ts --bundle --platform=node --format=cjs --outfile=/tmp/audio-playback-gate-check.js && node /tmp/audio-playback-gate-check.js
+          npx esbuild scripts/audio-mode-queue-check.ts --bundle --platform=node --format=cjs --outfile=/tmp/audio-mode-queue-check.js && node /tmp/audio-mode-queue-check.js
       - name: Проверить npm audit и блокировать неизвестные уязвимости
         shell: bash
         run: |
