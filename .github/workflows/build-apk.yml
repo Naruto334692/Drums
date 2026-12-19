@@ -117,6 +117,12 @@ jobs:
       - name: Установить пакеты
         run: npm ci
 
+      - name: Проверить версии зависимостей, SVG-адаптер и npm audit
+        run: |
+          npm ls cross-spawn css-select css-what minimatch node-forge terser
+          node scripts/css-select-compat-check.js
+          npm audit --audit-level=low
+
       - name: Проверить нативное C++-ядро аудио
         run: |
           cmake -S native/audio-core -B /tmp/music-master-native-audio-core -DCMAKE_BUILD_TYPE=Release
