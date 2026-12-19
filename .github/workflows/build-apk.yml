@@ -253,7 +253,6 @@ jobs:
             timeout --signal=TERM --kill-after=60s "${limit_minutes}m" \
               ./gradlew "${gradle_args[@]}" 2>&1 | tee "${log_file}"
             status=${PIPESTATUS[0]}
-            set -e
             if [ "${status}" -eq 124 ] || [ "${status}" -eq 137 ]; then
               echo "Gradle attempt ${attempt} exceeded its ${limit_minutes}-minute limit." >&2
             fi
@@ -265,7 +264,7 @@ jobs:
           status=$?
           set -e
           if [ "${status}" -ne 0 ]; then
-            echo "Первичная сборка завершилась ошибкой или тайм-аутом; очищаю состояние Gradle и повторяю сборку."
+            echo "Первичная сборка завершилась ошибкой или тайм-аутом; запускаю повторную попытку с отдельным диагностическим логом."
             sleep 10
             set +e
             run_attempt 2
