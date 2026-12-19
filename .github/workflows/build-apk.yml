@@ -222,10 +222,22 @@ jobs:
 
       - name: Собрать APK
         working-directory: android
-        run: >
-          ./gradlew assembleRelease --no-daemon
-          -PreactNativeArchitectures=arm64-v8a,armeabi-v7a
-          -Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=1g"
+        shell: bash
+        run: |
+          set +e
+          ./gradlew assembleRelease --no-daemon --refresh-dependencies --info \
+            -PreactNativeArchitectures=arm64-v8a,armeabi-v7a \
+            -Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=1g"
+          status=$?
+          if [ "$status" -ne 0 ]; then
+            echo "Первичная сборка завершилась ошибкой; повторяю разрешение Gradle-плагинов после обновления кэша."
+            sleep 10
+            ./gradlew assembleRelease --no-daemon --refresh-dependencies \
+              -PreactNativeArchitectures=arm64-v8a,armeabi-v7a \
+              -Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=1g"
+            status=$?
+          fi
+          exit "$status"
 
       - name: Переименовать файл
         run: cp android/app/build/outputs/apk/release/app-release.apk music-master.apk
