@@ -18,7 +18,7 @@ concurrency:
 
 jobs:
   npm-audit-review:
-    if: github.event_name == 'pull_request' && github.head_ref == 'security/npm-audit-review'
+    if: github.event_name == 'pull_request' && github.head_ref == 'security/minimatch-override'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -61,22 +61,23 @@ jobs:
           npx esbuild scripts/audio-output-check.ts --bundle --platform=node --format=cjs --outfile=/tmp/audio-output-check.js && node /tmp/audio-output-check.js
           npx esbuild scripts/audio-playback-gate-check.ts --bundle --platform=node --format=cjs --outfile=/tmp/audio-playback-gate-check.js && node /tmp/audio-playback-gate-check.js
           npx esbuild scripts/audio-mode-queue-check.ts --bundle --platform=node --format=cjs --outfile=/tmp/audio-mode-queue-check.js && node /tmp/audio-mode-queue-check.js
-      - name: Проверить npm audit и блокировать неизвестные уязвимости
+      - name: Проверить Expo fingerprint с minimatch 11
+        run: |
+          npm ls minimatch
+          npx expo prebuild --platform android --no-install
+      - name: Проверить npm audit без исключений
         shell: bash
         run: |
           set +e
           npm audit --json > /tmp/npm-audit.json
           audit_status=$?
           set -e
-          node <<'NODE'
+          AUDIT_STATUS="$audit_status" node <<'NODE'
           const fs = require('node:fs');
           const report = JSON.parse(fs.readFileSync('/tmp/npm-audit.json', 'utf8'));
-          const vulnerabilities = report.vulnerabilities ?? {};
-          const allowed = new Set(['expo', '@expo/fingerprint', 'minimatch']);
-          const entries = Object.entries(vulnerabilities);
-          const blockers = entries.filter(([, item]) => ['high', 'critical'].includes(item.severity));
-          const unexpected = entries.filter(([name]) => !allowed.has(name));
-          console.log('AUDIT_META', JSON.stringify(report.metadata?.vulnerabilities ?? {}));
+          const entries = Object.entries(report.vulnerabilities ?? {});
+          const summary = report.metadata?.vulnerabilities ?? {};
+          console.log('AUDIT_META', JSON.stringify(summary));
           for (const [name, issue] of entries) {
             console.log('AUDIT_PACKAGE', JSON.stringify({
               name,
@@ -88,15 +89,14 @@ jobs:
               via: issue.via
             }));
           }
-          if (blockers.length || unexpected.length) {
-            console.error('Blocking npm audit findings remain.');
+          if (report.error || Number(process.env.AUDIT_STATUS) !== 0 || entries.length !== 0 || (summary.total ?? 0) !== 0) {
+            console.error('npm audit did not return a clean report; blocking merge.');
             process.exit(1);
           }
-          console.log('Only the documented Expo/@expo/fingerprint/minimatch moderate finding remains.');
+          console.log('npm audit: zero vulnerabilities.');
           NODE
-          echo "npm audit exit code: $audit_status (the documented Expo/minimatch exception is reviewed in docs/SECURITY-NPM-AUDIT.md)"
   apk:
-    if: github.event_name != 'pull_request' || github.head_ref != 'security/npm-audit-review'
+    if: github.event_name != 'pull_request' || github.head_ref != 'security/minimatch-override'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
