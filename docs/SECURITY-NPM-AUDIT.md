@@ -20,7 +20,7 @@ The initial lockfile audit reported **9 vulnerable package nodes: 1 low, 7 moder
 - The SVG postinstall patch checks the installed `react-native-svg` version and expected source blocks; it fails closed if the upstream source changes.
 - The CSS selector compatibility test exercises tag and attribute selection against the new adapter contract.
 - The fingerprint override is scoped only to `@expo/fingerprint`. Expo SDK 58 uses the public `Minimatch` class, including `pattern`, `negate` and `match()`; CI runs `npm ls minimatch` and `expo prebuild` after a clean install to verify the real toolchain.
-- The security CI gate now fails on any non-zero `npm audit` result. No exception/allow-list is used.
+- The regular Android APK workflow now runs `npm audit --audit-level=low` after every clean npm install and runs the css-select adapter compatibility check. Any finding at low severity or above fails every normal build; no exception/allow-list is used.
 
 ## Validation
 
