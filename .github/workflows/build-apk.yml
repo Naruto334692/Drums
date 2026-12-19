@@ -232,8 +232,18 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
+          plugin_init_script="${RUNNER_TEMP:-/tmp}/gradle-plugin-portal-first.init.gradle"
+          cat > "${plugin_init_script}" <<'GRADLE'
+          gradle.beforeSettings { settings ->
+            settings.pluginManagement.repositories.maven {
+              name = 'GradlePluginPortalFirst'
+              url = uri('https://plugins.gradle.org/m2/')
+            }
+          }
+          GRADLE
           gradle_args=(
             assembleRelease
+            --init-script "${plugin_init_script}"
             --no-daemon
             --refresh-dependencies
             --info
