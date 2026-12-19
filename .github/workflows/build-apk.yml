@@ -228,22 +228,51 @@ jobs:
 
       - name: Собрать APK
         working-directory: android
+        timeout-minutes: 65
         shell: bash
         run: |
+          set -Eeuo pipefail
+          gradle_args=(
+            assembleRelease
+            --no-daemon
+            --refresh-dependencies
+            --info
+            --console=plain
+            --stacktrace
+            --max-workers=2
+            -PreactNativeArchitectures=arm64-v8a,armeabi-v7a
+            -Dorg.gradle.jvmargs=-Xmx4g\ -XX:MaxMetaspaceSize=1g
+          )
+          run_attempt() {
+            local attempt="$1"
+            local limit_minutes=25
+            local log_file="${RUNNER_TEMP:-/tmp}/music-master-gradle-attempt-${attempt}.log"
+            local status=0
+            echo "Gradle attempt ${attempt}; hard limit: ${limit_minutes} minutes; log: ${log_file}"
+            set +e
+            timeout --signal=TERM --kill-after=60s "${limit_minutes}m" \
+              ./gradlew "${gradle_args[@]}" 2>&1 | tee "${log_file}"
+            status=${PIPESTATUS[0]}
+            set -e
+            if [ "${status}" -eq 124 ] || [ "${status}" -eq 137 ]; then
+              echo "Gradle attempt ${attempt} exceeded its ${limit_minutes}-minute limit." >&2
+            fi
+            return "${status}"
+          }
+          status=0
           set +e
-          ./gradlew assembleRelease --no-daemon --refresh-dependencies --info \
-            -PreactNativeArchitectures=arm64-v8a,armeabi-v7a \
-            -Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=1g"
+          run_attempt 1
           status=$?
-          if [ "$status" -ne 0 ]; then
-            echo "Первичная сборка завершилась ошибкой; повторяю разрешение Gradle-плагинов после обновления кэша."
+          set -e
+          if [ "${status}" -ne 0 ]; then
+            echo "Первичная сборка завершилась ошибкой или тайм-аутом; очищаю состояние Gradle и повторяю сборку."
             sleep 10
-            ./gradlew assembleRelease --no-daemon --refresh-dependencies \
-              -PreactNativeArchitectures=arm64-v8a,armeabi-v7a \
-              -Dorg.gradle.jvmargs="-Xmx4g -XX:MaxMetaspaceSize=1g"
+            set +e
+            run_attempt 2
             status=$?
+            set -e
           fi
-          exit "$status"
+          exit "${status}"
 
       - name: Переименовать файл
         run: cp android/app/build/outputs/apk/release/app-release.apk music-master.apk
