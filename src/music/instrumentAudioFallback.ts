@@ -3,6 +3,21 @@
  * It retries mono only after a stereo creation/readiness failure and only when
  * the caller explicitly permits it (Android, active request, stereo PCM source).
  */
+export interface InstrumentMonoFallbackEligibility {
+  platform: string;
+  cancelled: boolean;
+  requestIsCurrent: boolean;
+  sourceChannels: number;
+}
+
+/** Mono retry is a compatibility fallback for a live stereo lesson on Android only. */
+export function canRetryInstrumentMonoPlayback(input: InstrumentMonoFallbackEligibility): boolean {
+  return input.platform === 'android' &&
+    !input.cancelled &&
+    input.requestIsCurrent &&
+    input.sourceChannels === 2;
+}
+
 export interface InstrumentMonoFallbackOptions<T> {
   canRetry: () => boolean;
   tryStereo: () => Promise<T>;
