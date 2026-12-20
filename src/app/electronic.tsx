@@ -91,7 +91,7 @@ export default function ElectronicScreen() {
       return;
     }
     const previousId = activeIds.current.get(midi);
-    const startFrame = current.currentFrame + 64;
+    const startFrame = current.currentFrame;
     if (previousId !== undefined &&
         !releaseNativeTone({startFrame,voiceId:previousId})) {
       stopNativeAudio();
@@ -124,7 +124,7 @@ export default function ElectronicScreen() {
     activeIds.current.delete(midi);
     const current = getNativeAudioStatus();
     const accepted = current.running && releaseNativeTone({
-      startFrame:current.currentFrame+64,voiceId,
+      startFrame:current.currentFrame,voiceId,
     });
     setActiveNotes((previous) => {
       const next = new Set(previous);
