@@ -10,7 +10,7 @@ import { onsetIndexAt, renderPieceCached, type Rendered, type Timbre } from '../
 import type { Score } from '../music/core';
 import { configureLessonPlaybackRate, getLessonLoopRange } from '../music/playback';
 import { configureAudibleOutput, describeAudioPlaybackFailure, shouldTreatPlaybackStopAsInterruption } from '../music/audioOutput';
-import { ensureAudioMode, persist, waitForAudioPlayerReady, type Stored } from './player';
+import { ensureAudioMode, persist, persistCached, waitForAudioPlayerReady, type Stored } from './player';
 import { downmixPcmWavToMono, inspectPcmWav } from '../music/wav';
 import { canRetryInstrumentMonoPlayback, runWithInstrumentMonoFallback } from '../music/instrumentAudioFallback';
 import { waitForPlaybackProgress, waitForPlaybackStart } from '../music/audioPlaybackGate';
@@ -105,7 +105,7 @@ export function usePiecePlayer(id: string, score: Score, bpm: number, metronome:
       playbackStage = 'генерация мелодии';
       const rendered: Rendered = renderPieceCached(cur.score, cur.bpm, cur.metronome, cur.timbre);
       playbackStage = 'запись WAV в кэш';
-      const stored = await persist(rendered.wav);
+      const stored = await persistCached(rendered.wav);
       if (my !== tokenRef.current) {
         stored.dispose();
         return;
