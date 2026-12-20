@@ -106,6 +106,8 @@ shared output when exclusive mode is unavailable. The stream buffer is tuned
 around two device bursts; the actual frame count is reported by the stream.
 The displayed buffer duration is not a measurement of total speaker latency.
 
+The interactive keyboard also samples Oboe's `calculateLatencyMillis()` estimate and `getXRunCount()` about once per second from the control/UI thread, never from the realtime callback. The latency figure is an estimate based on stream timestamps, not a guaranteed acoustic measurement at the phone speaker or a Bluetooth endpoint. The xrun counter is reported as unavailable when the active Oboe backend does not support it; zero is never substituted for an unsupported reading.
+
 The interactive electronic-keyboard screen is available from the global
 quick-access menu. On iOS, the native AudioUnit provider has not yet been
 implemented; existing lesson playback remains available through the existing
