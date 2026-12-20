@@ -6,6 +6,21 @@ import {
   type NativeToneCommand, type NativeToneRelease,
 } from './nativeAudioValidation';
 
+export interface NativeAudioDiagnostics {
+  estimatedLatencyMs: number | null;
+  xRunCount: number | null;
+}
+
+export function getNativeAudioDiagnostics(): NativeAudioDiagnostics {
+  const native = NativeMusicMasterAudio;
+  if (native == null) return { estimatedLatencyMs: null, xRunCount: null };
+  const latency = native.estimatedLatencyMs();
+  const xruns = native.xRunCount();
+  return {
+    estimatedLatencyMs: Number.isFinite(latency) && latency >= 0 ? latency : null,
+    xRunCount: Number.isInteger(xruns) && xruns >= 0 ? xruns : null,
+  };
+}
 export interface NativeAudioStatus {
   available: boolean; running: boolean; sampleRateHz: number;
   bufferFrames: number; activeVoices: number; currentFrame: number;
