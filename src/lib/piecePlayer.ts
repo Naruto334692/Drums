@@ -92,8 +92,8 @@ export function usePiecePlayer(id: string, score: Score, bpm: number, metronome:
     setPlaying(true);
     setPreparing(true);
     setError(null);
-    // Пауза в один кадр, чтобы кнопка и индикатор успели обновиться до тяжёлого расчёта
-    await new Promise<void>((resolve) => setTimeout(resolve, 30));
+    // Короткая уступка JS event loop позволяет обновить индикатор без фиксированной 30 мс задержки
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
     if (my !== tokenRef.current) return;
 
     const cur = latest.current;

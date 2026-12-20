@@ -24,7 +24,7 @@ bool OboeAudioOutput::prepare(std::int32_t requestedSampleRateHz,
     builder.setSampleRate(requestedSampleRateHz);
     builder.setPerformanceMode(oboe::PerformanceMode::LowLatency);
     builder.setSharingMode(mode);
-    builder.setUsage(oboe::Usage::Media);
+    builder.setUsage(oboe::Usage::Game);
     builder.setDataCallback(this);
     builder.setErrorCallback(this);
     return builder.openStream(stream_);

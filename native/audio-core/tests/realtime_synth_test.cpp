@@ -74,6 +74,20 @@ int main() {
     check("publishes completed block frame", synth.currentFrame() == 256U);
   }
 
+  // Interactive controls can queue at the latest completed audio frame without an extra fixed lookahead.
+  {
+    RealtimeElectronicSynth synth(sampleRate);
+    std::vector<float> left(128), right(128);
+    const std::uint64_t currentFrame = synth.currentFrame();
+    check("accepts note-on at the current completed frame",
+          currentFrame == 0U && synth.scheduleNoteOn(
+              currentFrame, 11U, 440.0F, 0.35F, 0.0F, SynthWaveform::Sine));
+    check("renders an immediate note command in the first callback",
+          synth.renderBlock(left.size(), left.data(), right.data()));
+    check("immediate note starts without a deliberately added 64-frame lead",
+          left[0] == 0.0F && energy(left, 1, left.size()) > 0.001);
+  }
+
   // Every waveform is finite and produces a usable signal.
   {
     const SynthWaveform waveforms[] = {
