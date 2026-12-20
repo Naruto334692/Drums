@@ -1,5 +1,5 @@
 import fs from 'node:fs';
-import { runWithInstrumentMonoFallback } from '../src/music/instrumentAudioFallback';
+import { canRetryInstrumentMonoPlayback, runWithInstrumentMonoFallback } from '../src/music/instrumentAudioFallback';
 
 const player = fs.readFileSync('src/lib/player.ts', 'utf8');
 const piecePlayer = fs.readFileSync('src/lib/piecePlayer.ts', 'utf8');
@@ -34,13 +34,25 @@ check('Both lesson players share the independently tested audio-output configura
   player.includes('configureAudibleOutput(player, 1);') &&
   piecePlayer.includes('configureAudibleOutput(created, cur.volume);') &&
   piecePlayer.includes('configureAudibleOutput(player, volume);'));
-check('Android instrument lessons retain stereo first and retry a failed stereo WAV as mono',
-  piecePlayer.includes("Platform.OS === 'android'") &&
+const fallbackPolicy = fs.readFileSync('src/music/instrumentAudioFallback.ts', 'utf8');
+check('Android instrument lessons use the shared, tested eligibility policy and retain stereo-first mono fallback',
+  piecePlayer.includes("import { canRetryInstrumentMonoPlayback, runWithInstrumentMonoFallback } from '../music/instrumentAudioFallback'") &&
+  piecePlayer.includes('canRetry: () => canRetryInstrumentMonoPlayback({') &&
   piecePlayer.includes('downmixPcmWavToMono(rendered.wav)') &&
   piecePlayer.includes('runWithInstrumentMonoFallback') &&
   piecePlayer.includes('releaseFailedAttempt: releasePlayerForRetry') &&
   piecePlayer.includes('загрузка стерео WAV в аудиоплеер') &&
-  piecePlayer.includes('загрузка резервного моно WAV'));
+  piecePlayer.includes('загрузка резервного моно WAV') &&
+  fallbackPolicy.includes('export function canRetryInstrumentMonoPlayback') &&
+  fallbackPolicy.includes("input.platform === 'android'") &&
+  fallbackPolicy.includes('!input.cancelled') &&
+  fallbackPolicy.includes('input.requestIsCurrent') &&
+  fallbackPolicy.includes('input.sourceChannels === 2') &&
+  canRetryInstrumentMonoPlayback({ platform: 'android', cancelled: false, requestIsCurrent: true, sourceChannels: 2 }) &&
+  !canRetryInstrumentMonoPlayback({ platform: 'ios', cancelled: false, requestIsCurrent: true, sourceChannels: 2 }) &&
+  !canRetryInstrumentMonoPlayback({ platform: 'android', cancelled: true, requestIsCurrent: true, sourceChannels: 2 }) &&
+  !canRetryInstrumentMonoPlayback({ platform: 'android', cancelled: false, requestIsCurrent: false, sourceChannels: 2 }) &&
+  !canRetryInstrumentMonoPlayback({ platform: 'android', cancelled: false, requestIsCurrent: true, sourceChannels: 1 }));
 check('Both lesson players configure regular native playback status updates',
   player.includes('createAudioPlayer({ uri: stored.uri }, { updateInterval: 200 })') &&
   piecePlayer.includes('createAudioPlayer({ uri: source.uri }, { updateInterval: 200 })') &&
