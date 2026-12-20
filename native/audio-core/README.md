@@ -82,7 +82,9 @@ The Oboe callback renders fixed-size stereo blocks into preallocated arrays,
 then interleaves float samples into the device buffer. Stream creation and
 teardown happen on the control thread; the callback does not allocate memory,
 lock a mutex, log, or cross the JS bridge. Exclusive low-latency mode is
-attempted first, with shared-mode fallback.
+attempted first, with shared-mode fallback. Interactive output requests
+`Usage::Game` and 48 kHz where supported; the stream buffer is held around two
+device bursts to balance touch response with underrun resistance.
 
 This integration is Android-only at this stage. iOS still reports the native
 module unavailable and continues using the existing Expo Audio renderer.
