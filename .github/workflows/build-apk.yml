@@ -223,6 +223,8 @@ jobs:
 
       - name: Проверить подключение нативного Android-аудио
         run: node scripts/native-audio-android-check.js
+      - name: Проверить диагностику низкой задержки Oboe
+        run: node scripts/native-audio-diagnostics-check.js
       - name: Проверить генерацию Turbo Native Module
         run: |
           npx @react-native-community/cli codegen --path . --platform android --outputPath android/app/build/generated/source/codegen
