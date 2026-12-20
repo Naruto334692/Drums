@@ -105,6 +105,18 @@ std::int32_t OboeAudioOutput::sampleRateHz() const noexcept { return sampleRateH
 std::int32_t OboeAudioOutput::bufferFrames() const noexcept { return bufferFrames_.load(std::memory_order_acquire); }
 std::uint32_t OboeAudioOutput::activeVoiceCount() const noexcept { return activeVoiceCount_.load(std::memory_order_acquire); }
 std::uint64_t OboeAudioOutput::currentFrame() const noexcept { return engine_ ? engine_->currentFrame() : 0U; }
+double OboeAudioOutput::estimatedLatencyMs() noexcept {
+  if (!stream_ || !running_.load(std::memory_order_acquire)) return -1.0;
+  const auto estimate = stream_->calculateLatencyMillis();
+  if (!estimate) return -1.0;
+  const double value = estimate.value();
+  return std::isfinite(value) && value >= 0.0 ? value : -1.0;
+}
+std::int32_t OboeAudioOutput::xRunCount() noexcept {
+  if (!stream_ || !stream_->isXRunCountSupported()) return -1;
+  const auto count = stream_->getXRunCount();
+  return count ? count.value() : -1;
+}
 oboe::DataCallbackResult OboeAudioOutput::onAudioReady(oboe::AudioStream*,void* audioData,
     std::int32_t numFrames) noexcept {
   if (!audioData || numFrames <= 0) return oboe::DataCallbackResult::Continue;
