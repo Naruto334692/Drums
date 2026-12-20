@@ -3,8 +3,8 @@ import {AppState, Platform, Pressable, View} from 'react-native';
 import {Btn, Chip, Screen, T} from '../components/ui';
 import {midiFreq} from '../music/core';
 import {
-  getNativeAudioStatus, prepareNativeAudio, releaseNativeTone,
-  scheduleNativeTone, stopNativeAudio, type NativeAudioStatus,
+  getNativeAudioDiagnostics, getNativeAudioStatus, prepareNativeAudio, releaseNativeTone,
+  scheduleNativeTone, stopNativeAudio, type NativeAudioDiagnostics, type NativeAudioStatus,
 } from '../lib/nativeAudio';
 import {useTheme} from '../lib/theme';
 
@@ -26,6 +26,7 @@ const WAVEFORMS = [
 export default function ElectronicScreen() {
   const c = useTheme();
   const [status,setStatus] = useState<NativeAudioStatus>(()=>getNativeAudioStatus());
+  const [diagnostics,setDiagnostics] = useState<NativeAudioDiagnostics>(()=>getNativeAudioDiagnostics());
   const [waveform,setWaveform] = useState<(typeof WAVEFORMS)[number]['id']>(0);
   const [activeNotes,setActiveNotes] = useState<Set<number>>(()=>new Set());
   const [message,setMessage] = useState('');
@@ -75,9 +76,13 @@ export default function ElectronicScreen() {
     const timer = setInterval(() => {
       if (alive) setStatus(getNativeAudioStatus());
     },500);
+    const diagnosticsTimer = setInterval(() => {
+      if (alive) setDiagnostics(getNativeAudioDiagnostics());
+    },1000);
     return () => {
       alive = false;
       clearInterval(timer);
+      clearInterval(diagnosticsTimer);
       subscription.remove();
       activeIds.current.clear();
       stopNativeAudio();
@@ -162,6 +167,15 @@ export default function ElectronicScreen() {
             : message}
         </T>
         {status.running ? <T v="small" muted>Длительность блока не равна измеренной задержке до динамика.</T> : null}
+        {status.running ? <T v="small" muted>
+          {diagnostics.estimatedLatencyMs !== null
+            ? `Оценка задержки Oboe: ${diagnostics.estimatedLatencyMs.toFixed(1)} мс`
+            : 'Оценка задержки Oboe недоступна на этом устройстве'}
+          {' · '}
+          {diagnostics.xRunCount !== null
+            ? `срывов буфера: ${diagnostics.xRunCount}`
+            : 'счётчик срывов недоступен'}
+        </T> : null}
       </View>
       {status.available && !status.running ? (
         <Btn kind="ink" small label="Повторить подключение аудио"

@@ -28,6 +28,9 @@ class OboeAudioOutput final : public oboe::AudioStreamDataCallback,
   std::int32_t bufferFrames() const noexcept;
   std::uint32_t activeVoiceCount() const noexcept;
   std::uint64_t currentFrame() const noexcept;
+  // Control-thread diagnostics; never call these from the realtime callback.
+  double estimatedLatencyMs() noexcept;
+  std::int32_t xRunCount() noexcept;
   oboe::DataCallbackResult onAudioReady(oboe::AudioStream*, void*,
                                         std::int32_t) noexcept override;
   void onErrorAfterClose(oboe::AudioStream*, oboe::Result) noexcept override;
