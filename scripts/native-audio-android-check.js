@@ -8,6 +8,9 @@ const jni = path.join(android, 'app', 'src', 'main', 'jni');
 const cmakePath = path.join(jni, 'CMakeLists.txt');
 const onLoadPath = path.join(jni, 'OnLoad.cpp');
 const outputPath = path.join(root, 'native', 'android-audio', 'OboeAudioOutput.cpp');
+const outputHeaderPath = path.join(root, 'native', 'android-audio', 'OboeAudioOutput.h');
+const nativeAdapterPath = path.join(root, 'src', 'lib', 'nativeAudio.ts');
+const electronicScreenPath = path.join(root, 'src', 'app', 'electronic.tsx');
 const turboHeaderPath = path.join(root, 'native', 'turbo', 'NativeMusicMasterAudio.h');
 const turboSourcePath = path.join(root, 'native', 'turbo', 'NativeMusicMasterAudio.cpp');
 const specPath = path.join(root, 'specs', 'NativeMusicMasterAudio.ts');
@@ -25,6 +28,9 @@ const gradle = read(gradlePath);
 const cmake = read(cmakePath);
 const onLoad = read(onLoadPath);
 const output = read(outputPath);
+const outputHeader = read(outputHeaderPath);
+const nativeAdapter = read(nativeAdapterPath);
+const electronicScreen = read(electronicScreenPath);
 const turboHeader = read(turboHeaderPath);
 const turboSource = read(turboSourcePath);
 const spec = read(specPath);
@@ -55,6 +61,28 @@ check('Turbo Module declares note-on and note-off methods',
   turboSource.includes('NativeMusicMasterAudio::releaseTone'));
 check('Codegen contract exposes electronic note commands',
   spec.includes('scheduleTone') && spec.includes('releaseTone'));
+
+const callbackStart = output.indexOf('OboeAudioOutput::onAudioReady');
+const callbackEnd = output.indexOf('OboeAudioOutput::onErrorAfterClose', callbackStart);
+const callbackBody = callbackStart >= 0 && callbackEnd > callbackStart
+  ? output.slice(callbackStart, callbackEnd) : '';
+check('Oboe exposes latency estimate and xrun diagnostics on the control path',
+  outputHeader.includes('estimatedLatencyMs()') && outputHeader.includes('xRunCount()') &&
+  output.includes('calculateLatencyMillis()') && output.includes('getXRunCount()'));
+check('Oboe latency and xrun queries are not called in the audio callback',
+  callbackBody.length > 0 && !callbackBody.includes('calculateLatencyMillis') &&
+  !callbackBody.includes('getXRunCount'));
+check('xrun counter reports unsupported/error as a sentinel instead of zero',
+  output.includes('!stream_->isXRunCountSupported()') &&
+  output.includes('return count ? count.value() : -1;'));
+check('TurboModule and TypeScript expose optional latency diagnostics',
+  turboHeader.includes('estimatedLatencyMs') && turboHeader.includes('xRunCount') &&
+  spec.includes('estimatedLatencyMs: () => number') && spec.includes('xRunCount: () => number') &&
+  nativeAdapter.includes('getNativeAudioDiagnostics'));
+check('electronic keyboard refreshes latency diagnostics outside the audio callback',
+  electronicScreen.includes('getNativeAudioDiagnostics()') &&
+  electronicScreen.includes('},1000);') &&
+  electronicScreen.includes('Оценка задержки Oboe'));
 
 if (failures > 0) {
   process.exitCode = 1;
