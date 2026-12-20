@@ -44,6 +44,9 @@ check('latency and xrun queries stay outside the realtime audio callback',
   callbackBody.length > 0 &&
   !callbackBody.includes('calculateLatencyMillis') &&
   !callbackBody.includes('getXRunCount'));
+check('realtime callback contains no allocation, locks, waits, logging or file I/O',
+  callbackBody.length > 0 &&
+  !/\\b(new|malloc|calloc|realloc|free|mutex|sleep|printf|fprintf|cout|ofstream|ifstream|fopen|fread|fwrite)\\b/.test(callbackBody));
 check('unsupported xrun readings are not reported as zero',
   output.includes('!stream_->isXRunCountSupported()') &&
   output.includes('return count ? count.value() : -1;'));
