@@ -6,6 +6,7 @@ import { AppState, Platform } from 'react-native';
 import type { Pattern } from '../data/types';
 import { renderLoopCached } from './synth';
 import { inspectPcmWav } from '../music/wav';
+import { createAudioFileCache } from './audioFileCache';
 import { waitForPlaybackProgress, waitForPlaybackStart } from '../music/audioPlaybackGate';
 import { createAudioModeQueue } from '../music/audioModeQueue';
 import { configureAudibleOutput, describeAudioPlaybackFailure, shouldTreatPlaybackStopAsInterruption } from '../music/audioOutput';
@@ -90,6 +91,20 @@ export async function persist(wav: Uint8Array): Promise<Stored> {
     try { file.delete(); } catch { /* частичный файл удалён или недоступен */ }
     throw error;
   }
+}
+
+/**
+ * Cache a few recently rendered lesson files. Active players hold leases so
+ * LRU eviction cannot delete the WAV currently used by Expo Audio.
+ */
+const lessonAudioFileCache = createAudioFileCache<Stored>({
+  maxEntries: 3,
+  maxBytes: 12 * 1024 * 1024,
+  create: persist,
+});
+
+export function persistCached(wav: Uint8Array): Promise<Stored> {
+  return lessonAudioFileCache.acquire(wav);
 }
 
 export interface PatternPlayer {
