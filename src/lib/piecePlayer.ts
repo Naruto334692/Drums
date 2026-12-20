@@ -12,7 +12,7 @@ import { configureLessonPlaybackRate, getLessonLoopRange } from '../music/playba
 import { configureAudibleOutput, describeAudioPlaybackFailure, shouldTreatPlaybackStopAsInterruption } from '../music/audioOutput';
 import { ensureAudioMode, persist, waitForAudioPlayerReady, type Stored } from './player';
 import { downmixPcmWavToMono, inspectPcmWav } from '../music/wav';
-import { runWithInstrumentMonoFallback } from '../music/instrumentAudioFallback';
+import { canRetryInstrumentMonoPlayback, runWithInstrumentMonoFallback } from '../music/instrumentAudioFallback';
 import { waitForPlaybackProgress, waitForPlaybackStart } from '../music/audioPlaybackGate';
 
 export interface PiecePlayer {
@@ -138,10 +138,12 @@ export function usePiecePlayer(id: string, score: Score, bpm: number, metronome:
       };
 
       player = await runWithInstrumentMonoFallback({
-        canRetry: () => Platform.OS === 'android' &&
-          !readinessController.signal.aborted &&
-          my === tokenRef.current &&
-          inspectPcmWav(rendered.wav).channels === 2,
+        canRetry: () => canRetryInstrumentMonoPlayback({
+          platform: Platform.OS,
+          cancelled: readinessController.signal.aborted,
+          requestIsCurrent: my === tokenRef.current,
+          sourceChannels: inspectPcmWav(rendered.wav).channels,
+        }),
         tryStereo: async () => {
           const stereoPlayer = createInstrumentPlayer(stored, false);
           playbackStage = 'загрузка стерео WAV в аудиоплеер';
