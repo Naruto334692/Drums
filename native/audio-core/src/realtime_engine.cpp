@@ -78,6 +78,16 @@ bool RealtimePluckedStringEngine::schedulePluck(
   return true;
 }
 
+bool RealtimePluckedStringEngine::hasQueueCapacity(
+    std::size_t commandCount) const noexcept {
+  if (!valid_ || commandCount > kCommandCapacity) return false;
+  const std::uint32_t write = writeIndex_.load(std::memory_order_relaxed);
+  const std::uint32_t read = readIndex_.load(std::memory_order_acquire);
+  const std::uint32_t queued = write - read;
+  if (queued > kCommandCapacity) return false;
+  return commandCount <= static_cast<std::size_t>(kCommandCapacity - queued);
+}
+
 bool RealtimePluckedStringEngine::renderBlock(
     std::size_t frameCount,
     float* outputLeft,

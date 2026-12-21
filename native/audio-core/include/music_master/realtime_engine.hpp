@@ -43,6 +43,9 @@ class RealtimePluckedStringEngine final {
       float pan = 0.0F,
       std::uint32_t seed = 1) noexcept;
 
+  /** True when the SPSC queue can accept this many commands without writing. */
+  bool hasQueueCapacity(std::size_t commandCount) const noexcept;
+
   /** Render the next stereo block. Buffers are cleared before mixing. */
   bool renderBlock(
       std::size_t frameCount,

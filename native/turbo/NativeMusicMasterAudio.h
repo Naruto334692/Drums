@@ -23,6 +23,7 @@ class NativeMusicMasterAudio final
   double xRunCount(jsi::Runtime& runtime);
 
   bool prepare(jsi::Runtime& runtime, double sampleRateHz, double bufferFrames);
+  bool canSchedulePlucks(jsi::Runtime& runtime, double count);
   bool schedulePluck(
       jsi::Runtime& runtime,
       double startFrame,

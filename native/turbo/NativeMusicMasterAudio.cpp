@@ -22,6 +22,10 @@ bool NativeMusicMasterAudio::prepare(jsi::Runtime&,double rate,double frames) {
   if (!isIntegerInRange(rate,8000,192000) || !isIntegerInRange(frames,16,4096)) return false;
   return output_.prepare(static_cast<std::int32_t>(rate),static_cast<std::int32_t>(frames));
 }
+bool NativeMusicMasterAudio::canSchedulePlucks(jsi::Runtime&,double count) {
+  if (!isIntegerInRange(count,1,64)) return false;
+  return output_.canSchedulePlucks(static_cast<std::size_t>(count));
+}
 bool NativeMusicMasterAudio::schedulePluck(jsi::Runtime&,double frame,double frequency,
     double gain,double pan,double seed) {
   constexpr double maxSafe=9007199254740991.0, maxU32=4294967295.0;

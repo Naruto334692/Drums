@@ -195,6 +195,8 @@ jobs:
         run: npx esbuild scripts/lesson-player-check.ts --bundle --platform=node --format=cjs --outfile=/tmp/lesson-player-check.js && node /tmp/lesson-player-check.js
       - name: Проверить планировщик нативных уроков
         run: npx esbuild scripts/native-lesson-plan-check.ts --bundle --platform=node --format=cjs --outfile=/tmp/native-lesson-plan-check.js && node /tmp/native-lesson-plan-check.js
+      - name: Проверить безопасную отправку плана в нативную очередь
+        run: npx esbuild scripts/native-pluck-submission-check.ts --bundle --platform=node --format=cjs --outfile=/tmp/native-pluck-submission-check.js && node /tmp/native-pluck-submission-check.js
 
       - name: Проверить общий аудиовыход инструментов и барабанов
         run: npx esbuild scripts/audio-output-check.ts --bundle --platform=node --format=cjs --outfile=/tmp/audio-output-check.js && node /tmp/audio-output-check.js

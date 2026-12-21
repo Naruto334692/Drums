@@ -100,7 +100,8 @@ export function createNativeLessonPluckPlan(
     const frequencyHz = midiFreq(note.m);
     if (
       !Number.isFinite(frequencyHz) || frequencyHz < 20 ||
-      frequencyHz > 2000 || frequencyHz >= sampleRateHz / 2
+      frequencyHz > 2000 || frequencyHz >= sampleRateHz / 2 ||
+      Math.round(sampleRateHz / frequencyHz) > 8192
     ) return null;
 
     candidates.push({ tick: event.t, durationTicks: event.d, midi: note.m, velocity, order });

@@ -109,12 +109,17 @@ int main() {
     check("rejects invalid pan", !engine.schedulePluck(101, 330.0F, 0.2F, 1.5F));
 
     RealtimePluckedStringEngine full(sampleRate);
+    check("empty queue can admit a complete 64-command plan",
+          full.hasQueueCapacity(RealtimePluckedStringEngine::kCommandCapacity));
+    check("queue preflight rejects a request larger than capacity",
+          !full.hasQueueCapacity(RealtimePluckedStringEngine::kCommandCapacity + 1U));
     bool filled = true;
     for (std::size_t i = 0; i < RealtimePluckedStringEngine::kCommandCapacity; ++i) {
       filled = full.schedulePluck(0, 220.0F + static_cast<float>(i), 0.1F, 0.0F,
                                   static_cast<std::uint32_t>(i + 1U)) && filled;
     }
     check("fills fixed 64-command queue", filled);
+    check("preflight detects a full queue", !full.hasQueueCapacity(1U));
     check("rejects overflow instead of allocating", !full.schedulePluck(0, 440.0F));
     std::vector<float> left(128), right(128);
     RealtimeEngineStats stats{};
@@ -122,7 +127,10 @@ int main() {
     check("starts queued commands and caps active voices",
           stats.commandsStarted == RealtimePluckedStringEngine::kCommandCapacity &&
           stats.activeVoices == 16U);
+    check("queue reports full capacity after consumption", full.hasQueueCapacity(64U));
     check("queue accepts new commands after consumption", full.schedulePluck(128, 660.0F));
+    check("preflight accounts for the newly queued command",
+          full.hasQueueCapacity(63U) && !full.hasQueueCapacity(64U));
   }
 
   // 64-bit sample-frame publication remains coherent across the 32-bit boundary.

@@ -4,6 +4,7 @@
 #include <oboe/Oboe.h>
 #include <array>
 #include <atomic>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 namespace music_master::android_audio {
@@ -18,6 +19,7 @@ class OboeAudioOutput final : public oboe::AudioStreamDataCallback,
   bool prepare(std::int32_t sampleRateHz, std::int32_t bufferFrames) noexcept;
   bool schedulePluck(std::uint64_t startFrame, float frequencyHz, float gain,
                      float pan, std::uint32_t seed) noexcept;
+  bool canSchedulePlucks(std::size_t count) const noexcept;
   bool scheduleTone(std::uint64_t startFrame, std::uint32_t voiceId,
                     float frequencyHz, float gain, float pan,
                     audio::SynthWaveform waveform) noexcept;
