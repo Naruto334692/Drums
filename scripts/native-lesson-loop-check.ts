@@ -68,7 +68,7 @@ if (plan) {
     plan, first.cursor, 20000, 48000, 128, 100000, queue.queue,
   );
   check('refills upcoming note and next loop without JS millisecond note timing',
-    second.status === 'queue-full' &&
+    second.status === 'ok' &&
     second.scheduledCount === 2 &&
     queue.scheduled[1]?.startFrame === plan.startFrame + 24000 &&
     queue.scheduled[2]?.startFrame === plan.startFrame + loopFrames);
