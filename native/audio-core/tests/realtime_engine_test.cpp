@@ -155,6 +155,56 @@ int main() {
           engine.currentFrame() == 0x100000050ULL);
   }
 
+
+  // Sample-frame pluck note-off releases the matching voice without a click.
+  {
+    RealtimePluckedStringEngine whole(sampleRate);
+    RealtimePluckedStringEngine split(sampleRate);
+    constexpr std::uint32_t voiceId = 42U;
+    constexpr std::size_t totalFrames = 256;
+    std::vector<float> wholeLeft(totalFrames), wholeRight(totalFrames);
+    std::vector<float> splitLeft(totalFrames), splitRight(totalFrames);
+    RealtimeEngineStats stats{};
+
+    check("queues pluck with a stable voice ID",
+          whole.schedulePluck(0, 330.0F, 0.4F, 0.0F, 91U, voiceId));
+    check("queues matching sample-frame note-off",
+          whole.schedulePluckRelease(64, voiceId, 64U));
+    check("renders pluck and release in one block",
+          whole.renderBlock(totalFrames, wholeLeft.data(), wholeRight.data(), &stats));
+    check("reports note-on and note-off commands",
+          stats.commandsStarted == 1U && stats.commandsReleased == 1U &&
+          stats.commandsRejected == 0U && stats.activeVoices == 0U);
+    check("keeps sound before the release frame", energy(wholeLeft, 0, 64) > 0.001);
+    check("fades smoothly during the release window", energy(wholeLeft, 64, 128) > 0.0001);
+    check("is silent after the requested release window",
+          allZero(wholeLeft, 128, totalFrames) && allZero(wholeRight, 128, totalFrames));
+
+    check("queues identical pluck and release for split-block comparison",
+          split.schedulePluck(0, 330.0F, 0.4F, 0.0F, 91U, voiceId) &&
+          split.schedulePluckRelease(64, voiceId, 64U));
+    bool splitOk = true;
+    for (std::size_t offset = 0; offset < totalFrames; offset += 64U) {
+      splitOk = split.renderBlock(
+          64U, splitLeft.data() + offset, splitRight.data() + offset) && splitOk;
+    }
+    check("renders split release callbacks", splitOk);
+    double maxError = 0.0;
+    for (std::size_t i = 0; i < totalFrames; ++i) {
+      maxError = std::max(maxError,
+          std::abs(static_cast<double>(wholeLeft[i] - splitLeft[i])));
+      maxError = std::max(maxError,
+          std::abs(static_cast<double>(wholeRight[i] - splitRight[i])));
+    }
+    check("note-off audio is identical across callback block sizes", maxError < 1.0e-7);
+
+    RealtimePluckedStringEngine invalid(sampleRate);
+    check("rejects note-off with reserved zero voice ID",
+          !invalid.schedulePluckRelease(0, 0U, 64U));
+    check("rejects zero-length note-off release",
+          !invalid.schedulePluckRelease(0, voiceId, 0U));
+  }
+
   // Repeated consume/refill cycles reuse ring slots without growing storage.
   {
     RealtimePluckedStringEngine engine(sampleRate);
