@@ -27,7 +27,7 @@ const plan = createNativeLessonPluckPlan(simple, 120, 48000, 1024, 17);
 check('creates a plan for plain single-note acoustic-guitar score', plan !== null);
 check('sorts events by score tick before native enqueue', plan?.events[0]?.tick === 0 && plan.events[1]?.tick === 12);
 check('uses exact sample-frame conversion at 120 BPM', plan?.events[0]?.startFrame === 1024 && plan.events[1]?.startFrame === 25024);
-check('preserves absolute start frame and exercise end boundary', plan?.startFrame === 1024 && plan.endFrame === 49024);
+check('uses the full 4/4 bar as the loop boundary', plan?.startFrame === 1024 && plan.endFrame === 49024);
 check('converts MIDI pitch to frequency', Math.abs((plan?.events[0]?.frequencyHz ?? 0) - 261.625565) < 0.01);
 check('maps velocity to conservative gain', plan?.events[0]?.gain === 0.25);
 check('uses centered stereo pan and deterministic seeds', plan?.events.every((e) => e.pan === 0 && Number.isInteger(e.seed)) === true);
@@ -56,5 +56,5 @@ check('rejects invalid sample rates and unsafe frame positions', createNativeLes
 check('rejects out-of-range MIDI pitch that is below pluck-engine range', createNativeLessonPluckPlan(makeScore([{ t: 0, d: 12, n: [toNote({ l: 0, a: 0, o: -1 })] }]), 120, 48000, 0) === null);
 check('rejects invalid velocity', createNativeLessonPluckPlan(makeScore([{ t: 0, d: 12, n: [{ ...a4, velocity: 1.5 }] }]), 120, 48000, 0) === null);
 check('rejects malformed, empty and rest-only scores', createNativeLessonPluckPlan(makeScore([]), 120, 48000, 0) === null && createNativeLessonPluckPlan(makeScore([{ t: 0, d: 12, n: [] }]), 120, 48000, 0) === null);
-check('retains silence/rest positions when calculating total exercise end', plan?.endFrame === 49024);
+check('retains the complete bar even when the last note ends early', plan?.endFrame === 97024);
 console.log('All native lesson score planner checks passed.');
