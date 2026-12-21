@@ -47,9 +47,9 @@ check('rejects slash/rhythm-only guitar strum notation', createNativeLessonPluck
 check('rejects expressive pitch/gain automation', createNativeLessonPluckPlan(makeScore([{ t: 0, d: 12, n: [{ ...a4, pitchEnd: 1 }] }]), 120, 48000, 0) === null);
 
 // Queue and numeric boundaries.
-const atCapacity = makeScore(Array.from({ length: NATIVE_PLUCK_QUEUE_CAPACITY }, (_, t) => ({ t, d: 1, n: [a4] })));
+const atCapacity = { ...makeScore(Array.from({ length: NATIVE_PLUCK_QUEUE_CAPACITY }, (_, t) => ({ t, d: 1, n: [a4] }))), bars: 2 };
 check('accepts exactly the native 64-command queue capacity', createNativeLessonPluckPlan(atCapacity, 120, 48000, 0)?.events.length === 64);
-const overCapacity = makeScore(Array.from({ length: NATIVE_PLUCK_QUEUE_CAPACITY + 1 }, (_, t) => ({ t, d: 1, n: [a4] })));
+const overCapacity = { ...makeScore(Array.from({ length: NATIVE_PLUCK_QUEUE_CAPACITY + 1 }, (_, t) => ({ t, d: 1, n: [a4] }))), bars: 2 };
 check('rejects more than 64 commands before native queue writes', createNativeLessonPluckPlan(overCapacity, 120, 48000, 0) === null);
 check('rejects unsupported BPM values', createNativeLessonPluckPlan(simple, 20, 48000, 0) === null && createNativeLessonPluckPlan(simple, 301, 48000, 0) === null);
 check('rejects invalid sample rates and unsafe frame positions', createNativeLessonPluckPlan(simple, 120, 7999, 0) === null && createNativeLessonPluckPlan(simple, 120, 48000, Number.MAX_SAFE_INTEGER) === null);
