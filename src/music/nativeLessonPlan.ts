@@ -28,7 +28,6 @@ export interface NativeLessonPluckPlan {
 
 interface Candidate {
   tick: number;
-  durationTicks: number;
   midi: number;
   velocity: number;
   order: number;
@@ -61,6 +60,8 @@ export function createNativeLessonPluckPlan(
 ): NativeLessonPluckPlan | null {
   if (
     !score || score.inst !== 'gt' || score.swing === true ||
+    (score.beats !== 3 && score.beats !== 4) ||
+    !Number.isSafeInteger(score.bars) || score.bars < 1 || score.bars > 256 ||
     !Array.isArray(score.evs) || score.evs.length === 0 ||
     !Number.isFinite(bpm) || bpm < 30 || bpm > 300 ||
     !Number.isSafeInteger(sampleRateHz) || sampleRateHz < 8000 || sampleRateHz > 192000 ||
@@ -68,8 +69,10 @@ export function createNativeLessonPluckPlan(
     !Number.isInteger(seed) || seed < 0 || seed > 0xffffffff
   ) return null;
 
+  const loopTicks = score.beats * score.bars * PPQ;
+  if (!Number.isSafeInteger(loopTicks) || loopTicks <= 0) return null;
+
   const candidates: Candidate[] = [];
-  let endTick = 0;
 
   for (let order = 0; order < score.evs.length; order++) {
     const event = score.evs[order];
@@ -80,8 +83,7 @@ export function createNativeLessonPluckPlan(
     ) return null;
 
     const eventEnd = event.t + event.d;
-    if (!Number.isSafeInteger(eventEnd)) return null;
-    endTick = Math.max(endTick, eventEnd);
+    if (!Number.isSafeInteger(eventEnd) || event.t >= loopTicks || eventEnd > loopTicks) return null;
 
     // Паузы оставляют временную структуру партитуры, но не занимают команду очереди.
     if (event.n.length === 0) continue;
@@ -104,7 +106,7 @@ export function createNativeLessonPluckPlan(
       Math.round(sampleRateHz / frequencyHz) > 8192
     ) return null;
 
-    candidates.push({ tick: event.t, durationTicks: event.d, midi: note.m, velocity, order });
+    candidates.push({ tick: event.t, midi: note.m, velocity, order });
   }
 
   if (candidates.length === 0 || candidates.length > NATIVE_PLUCK_QUEUE_CAPACITY) return null;
@@ -115,8 +117,10 @@ export function createNativeLessonPluckPlan(
   const framesPerTick = sampleRateHz * 60 / (bpm * PPQ);
   if (!Number.isFinite(framesPerTick) || framesPerTick <= 0) return null;
 
-  const relativeEnd = Math.round(endTick * framesPerTick);
-  const endFrame = startFrame + relativeEnd;
+  // The loop boundary comes from the full time signature and bar count,
+  // not from the last note/rest entry in the score.
+  const loopFrames = Math.round(loopTicks * framesPerTick);
+  const endFrame = startFrame + loopFrames;
   if (!Number.isSafeInteger(endFrame) || endFrame <= startFrame) return null;
 
   const events: NativeLessonPluckCommand[] = [];
