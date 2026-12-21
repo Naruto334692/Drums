@@ -27,12 +27,22 @@ bool NativeMusicMasterAudio::canSchedulePlucks(jsi::Runtime&,double count) {
   return output_.canSchedulePlucks(static_cast<std::size_t>(count));
 }
 bool NativeMusicMasterAudio::schedulePluck(jsi::Runtime&,double frame,double frequency,
-    double gain,double pan,double seed) {
+    double gain,double pan,double seed,double voiceId) {
   constexpr double maxSafe=9007199254740991.0, maxU32=4294967295.0;
   if (!isIntegerInRange(frame,0,maxSafe)||!std::isfinite(frequency)||
-      !std::isfinite(gain)||!std::isfinite(pan)||!isIntegerInRange(seed,0,maxU32)) return false;
+      !std::isfinite(gain)||!std::isfinite(pan)||!isIntegerInRange(seed,0,maxU32)||
+      !isIntegerInRange(voiceId,1,maxU32)) return false;
   return output_.schedulePluck(static_cast<std::uint64_t>(frame),static_cast<float>(frequency),
-      static_cast<float>(gain),static_cast<float>(pan),static_cast<std::uint32_t>(seed));
+      static_cast<float>(gain),static_cast<float>(pan),static_cast<std::uint32_t>(seed),
+      static_cast<std::uint32_t>(voiceId));
+}
+bool NativeMusicMasterAudio::schedulePluckRelease(jsi::Runtime&,double frame,
+    double voiceId,double releaseFrames) {
+  constexpr double maxSafe=9007199254740991.0, maxU32=4294967295.0;
+  if (!isIntegerInRange(frame,0,maxSafe)||!isIntegerInRange(voiceId,1,maxU32)||
+      !isIntegerInRange(releaseFrames,1,192000)) return false;
+  return output_.schedulePluckRelease(static_cast<std::uint64_t>(frame),
+      static_cast<std::uint32_t>(voiceId),static_cast<std::uint32_t>(releaseFrames));
 }
 bool NativeMusicMasterAudio::scheduleTone(jsi::Runtime&,double frame,double voiceId,
     double frequency,double gain,double pan,double waveform) {
