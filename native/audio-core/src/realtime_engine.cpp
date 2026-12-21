@@ -56,7 +56,8 @@ bool RealtimePluckedStringEngine::schedulePluck(
     float frequencyHz,
     float gain,
     float pan,
-    std::uint32_t seed) noexcept {
+    std::uint32_t seed,
+    std::uint32_t voiceId) noexcept {
   if (!valid_ || !validPluck(frequencyHz, sampleRate_, gain, pan)) {
     return false;
   }
@@ -71,7 +72,28 @@ bool RealtimePluckedStringEngine::schedulePluck(
   }
 
   commands_[write % kCommandCapacity] =
-      PluckCommand{startFrame, frequencyHz, gain, pan, seed};
+      PluckCommand{CommandType::Pluck, startFrame, frequencyHz, gain, pan, seed, voiceId, 0U};
+  lastScheduledFrame_ = startFrame;
+  hasScheduledFrame_ = true;
+  writeIndex_.store(write + 1U, std::memory_order_release);
+  return true;
+}
+
+bool RealtimePluckedStringEngine::schedulePluckRelease(
+    std::uint64_t startFrame,
+    std::uint32_t voiceId,
+    std::uint32_t releaseFrames) noexcept {
+  if (!valid_ || voiceId == 0U || releaseFrames == 0U ||
+      releaseFrames > 192000U) return false;
+  if (hasScheduledFrame_ && startFrame < lastScheduledFrame_) return false;
+
+  const std::uint32_t write = writeIndex_.load(std::memory_order_relaxed);
+  const std::uint32_t read = readIndex_.load(std::memory_order_acquire);
+  if (write - read >= kCommandCapacity) return false;
+
+  commands_[write % kCommandCapacity] =
+      PluckCommand{CommandType::Release, startFrame, 0.0F, 0.0F, 0.0F, 0U,
+                   voiceId, releaseFrames};
   lastScheduledFrame_ = startFrame;
   hasScheduledFrame_ = true;
   writeIndex_.store(write + 1U, std::memory_order_release);
@@ -146,14 +168,20 @@ bool RealtimePluckedStringEngine::renderBlock(
       renderedUntil = commandOffset;
     }
 
-    if (triggerPluckedString(
-            voices_, command.frequencyHz, sampleRate_,
-            command.gain, command.pan, command.seed)) {
-      if (stats != nullptr) {
-        ++stats->commandsStarted;
+    if (command.type == CommandType::Pluck) {
+      if (triggerPluckedString(
+              voices_, command.frequencyHz, sampleRate_,
+              command.gain, command.pan, command.seed, command.voiceId)) {
+        if (stats != nullptr) ++stats->commandsStarted;
+      } else if (stats != nullptr) {
+        ++stats->commandsRejected;
       }
-    } else if (stats != nullptr) {
-      ++stats->commandsRejected;
+    } else {
+      if (releasePluckedStringVoice(voices_, command.voiceId, command.releaseFrames)) {
+        if (stats != nullptr) ++stats->commandsReleased;
+      } else if (stats != nullptr) {
+        ++stats->commandsRejected;
+      }
     }
     ++read;
   }
