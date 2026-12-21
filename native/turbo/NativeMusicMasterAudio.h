@@ -30,7 +30,13 @@ class NativeMusicMasterAudio final
       double frequencyHz,
       double gain,
       double pan,
-      double seed);
+      double seed,
+      double voiceId);
+  bool schedulePluckRelease(
+      jsi::Runtime& runtime,
+      double startFrame,
+      double voiceId,
+      double releaseFrames);
   bool scheduleTone(
       jsi::Runtime& runtime,
       double startFrame,
