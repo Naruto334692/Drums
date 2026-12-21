@@ -18,7 +18,9 @@ class OboeAudioOutput final : public oboe::AudioStreamDataCallback,
   OboeAudioOutput& operator=(const OboeAudioOutput&) = delete;
   bool prepare(std::int32_t sampleRateHz, std::int32_t bufferFrames) noexcept;
   bool schedulePluck(std::uint64_t startFrame, float frequencyHz, float gain,
-                     float pan, std::uint32_t seed) noexcept;
+                     float pan, std::uint32_t seed, std::uint32_t voiceId) noexcept;
+  bool schedulePluckRelease(std::uint64_t startFrame, std::uint32_t voiceId,
+                            std::uint32_t releaseFrames) noexcept;
   bool canSchedulePlucks(std::size_t count) const noexcept;
   bool scheduleTone(std::uint64_t startFrame, std::uint32_t voiceId,
                     float frequencyHz, float gain, float pan,
