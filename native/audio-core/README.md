@@ -18,6 +18,7 @@ A platform-independent C++17 audio-rendering core. It is built and tested separa
 - Sine, triangle, polyBLEP saw and polyBLEP square oscillators for electronic practice instruments.
 - A separate bounded 64-command SPSC queue for electronic notes.
 - A sample-frame realtime plucked-string engine with a bounded 64-command SPSC queue.
+- Stable pluck voice IDs with sample-frame note-off commands and allocation-free linear release envelopes.
 - Exact block-boundary scheduling; commands submitted during a callback are deferred to the next callback.
 - Explicit single-producer/single-consumer threading contract and bounded queue overflow behavior.
 
@@ -43,6 +44,7 @@ ctest --test-dir build/native-audio-core --output-on-failure
 - `triggerPluckedString(...)` claims a free voice in the fixed bank, or steals the oldest voice when all 16 slots are active.
 - `renderPluckedStringBank(...)` adds every active voice to caller-owned stereo buffers and optionally reports voice counts.
 - `RealtimePluckedStringEngine::schedulePluck(...)` queues a sample-frame-timed command from the single control producer.
+- `RealtimePluckedStringEngine::schedulePluckRelease(...)` releases the matching plucked-string voice at an exact sample frame.
 - `RealtimeElectronicSynth::scheduleNoteOn(...)` and `scheduleNoteOff(...)` queue sample-frame-timed electronic key events.
 - `RealtimeElectronicSynth::renderBlock(...)` renders up to 16 electronic voices into fixed stereo buffers.
 - `RealtimePluckedStringEngine::renderBlock(...)` consumes queued commands and mixes the next stereo block on the audio thread.
