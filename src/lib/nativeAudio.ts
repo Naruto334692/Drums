@@ -1,4 +1,6 @@
 import NativeMusicMasterAudio from '../../specs/NativeMusicMasterAudio';
+import type { NativeLessonPluckPlan } from '../music/nativeLessonPlan';
+import { submitNativePluckPlan } from '../music/nativePluckSubmission';
 import {
   isValidNativeAudioConfig, isValidNativePluckCommand,
   isValidNativeToneCommand, isValidNativeToneRelease,
@@ -48,6 +50,24 @@ export function scheduleNativePluck(command: NativePluckCommand, sampleRateHz: n
   const native = NativeMusicMasterAudio;
   if (native == null || !isValidNativePluckCommand(command, sampleRateHz)) return false;
   return native.schedulePluck(command.startFrame, command.frequencyHz, command.gain, command.pan, command.seed);
+}
+
+/**
+ * Submits a complete prevalidated lesson plan to the bounded native queue.
+ * If an unexpected write fails after preflight, stop the stream before the WAV
+ * fallback starts so already queued plucks cannot overlap the fallback audio.
+ */
+export function scheduleNativePluckPlan(plan: NativeLessonPluckPlan): boolean {
+  const native = NativeMusicMasterAudio;
+  if (native == null) return false;
+  const status = getNativeAudioStatus();
+  if (!status.running || status.sampleRateHz !== plan.sampleRateHz) return false;
+  return submitNativePluckPlan(plan, status.sampleRateHz, {
+    canSchedulePlucks: (count) => native.canSchedulePlucks(count),
+    schedulePluck: (command) => native.schedulePluck(
+      command.startFrame, command.frequencyHz, command.gain, command.pan, command.seed),
+    stop: () => native.stop(),
+  });
 }
 
 export function scheduleNativeTone(command: NativeToneCommand, sampleRateHz: number): boolean {
