@@ -78,6 +78,10 @@ bool OboeAudioOutput::schedulePluck(std::uint64_t frame,float frequency,float ga
   return running_.load(std::memory_order_acquire) && engine_ &&
       engine_->schedulePluck(frame,frequency,gain,pan,seed);
 }
+bool OboeAudioOutput::canSchedulePlucks(std::size_t count) const noexcept {
+  return running_.load(std::memory_order_acquire) && engine_ &&
+      engine_->hasQueueCapacity(count);
+}
 bool OboeAudioOutput::scheduleTone(std::uint64_t frame,std::uint32_t voiceId,
     float frequency,float gain,float pan,audio::SynthWaveform waveform) noexcept {
   return running_.load(std::memory_order_acquire) && synth_ &&
