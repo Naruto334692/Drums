@@ -179,6 +179,9 @@ bool startPluckedString(
   voice.delayLength = requestedDelay;
   voice.writeIndex = 0;
   voice.quietFrames = 0;
+  voice.voiceId = 0;
+  voice.releaseFramesTotal = 0;
+  voice.releaseFramesRemaining = 0;
   voice.gain = gain;
   voice.pan = pan;
   // Keep the -60 dB decay time approximately constant across pitches.
@@ -220,10 +223,22 @@ bool renderPluckedString(
     const std::uint32_t next = (current + 1U) % voice.delayLength;
     const float sample = voice.delay[current];
     const float averaged = 0.5F * (sample + voice.delay[next]);
+    const float releaseGain = voice.releaseFramesRemaining > 0U
+        ? static_cast<float>(voice.releaseFramesRemaining) /
+              static_cast<float>(voice.releaseFramesTotal)
+        : 1.0F;
     voice.delay[current] = averaged * voice.damping;
     voice.writeIndex = next;
-    outputLeft[frame] += sample * voice.gain * leftPan;
-    outputRight[frame] += sample * voice.gain * rightPan;
+    outputLeft[frame] += sample * voice.gain * releaseGain * leftPan;
+    outputRight[frame] += sample * voice.gain * releaseGain * rightPan;
+
+    if (voice.releaseFramesRemaining > 0U) {
+      --voice.releaseFramesRemaining;
+      if (voice.releaseFramesRemaining == 0U) {
+        voice.active = false;
+        break;
+      }
+    }
 
     if (std::abs(voice.delay[current]) < kVoiceSilenceThreshold) {
       if (voice.quietFrames < voice.delayLength) {
@@ -246,7 +261,8 @@ bool triggerPluckedString(
     float sampleRate,
     float gain,
     float pan,
-    std::uint32_t seed) noexcept {
+    std::uint32_t seed,
+    std::uint32_t voiceId) noexcept {
   std::size_t selected = PluckedStringBank::kVoiceCount;
   std::uint64_t oldestAge = std::numeric_limits<std::uint64_t>::max();
 
@@ -266,11 +282,28 @@ bool triggerPluckedString(
     return false;
   }
 
+  bank.voices[selected].voiceId = voiceId;
   bank.ages[selected] = bank.nextAge;
   if (bank.nextAge < std::numeric_limits<std::uint64_t>::max()) {
     ++bank.nextAge;
   }
   return true;
+}
+
+
+bool releasePluckedStringVoice(
+    PluckedStringBank& bank,
+    std::uint32_t voiceId,
+    std::uint32_t releaseFrames) noexcept {
+  if (voiceId == 0U || releaseFrames == 0U) return false;
+  bool released = false;
+  for (PluckedStringVoice& voice : bank.voices) {
+    if (!voice.active || voice.voiceId != voiceId) continue;
+    voice.releaseFramesTotal = releaseFrames;
+    voice.releaseFramesRemaining = releaseFrames;
+    released = true;
+  }
+  return released;
 }
 
 bool renderPluckedStringBank(

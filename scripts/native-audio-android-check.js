@@ -65,14 +65,20 @@ check('Electronic keyboard note-off uses the current rendered frame',
 check('Lesson playback yields without a fixed 30ms pre-start delay',
   piecePlayer.includes('setTimeout(resolve, 0)') &&
   !piecePlayer.includes('setTimeout(resolve, 30)'));
-check('Oboe output exposes note-on and note-off commands',
+check('Oboe output exposes sample-frame pluck note-on and note-off',
+  output.includes('schedulePluck') && output.includes('schedulePluckRelease') &&
   output.includes('scheduleTone') && output.includes('releaseTone'));
+check('Realtime string engine releases matching pluck voices without callback allocation',
+  read(path.join(root, 'native', 'audio-core', 'src', 'realtime_engine.cpp')).includes('releasePluckedStringVoice') &&
+  read(path.join(root, 'native', 'audio-core', 'src', 'audio_core.cpp')).includes('releaseFramesRemaining'));
 check('Turbo Module declares note-on and note-off methods',
-  turboHeader.includes('scheduleTone') && turboHeader.includes('releaseTone') &&
+  turboHeader.includes('schedulePluckRelease') && turboHeader.includes('scheduleTone') && turboHeader.includes('releaseTone') &&
+  turboSource.includes('NativeMusicMasterAudio::schedulePluckRelease') &&
   turboSource.includes('NativeMusicMasterAudio::scheduleTone') &&
   turboSource.includes('NativeMusicMasterAudio::releaseTone'));
+
 check('Codegen contract exposes electronic note commands',
-  spec.includes('scheduleTone') && spec.includes('releaseTone'));
+  spec.includes('schedulePluckRelease') && spec.includes('scheduleTone') && spec.includes('releaseTone'));
 
 if (failures > 0) {
   process.exitCode = 1;

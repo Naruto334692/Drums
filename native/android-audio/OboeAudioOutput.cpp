@@ -74,9 +74,14 @@ bool OboeAudioOutput::prepare(std::int32_t requestedSampleRateHz,
   return true;
 }
 bool OboeAudioOutput::schedulePluck(std::uint64_t frame,float frequency,float gain,
-    float pan,std::uint32_t seed) noexcept {
+    float pan,std::uint32_t seed,std::uint32_t voiceId) noexcept {
   return running_.load(std::memory_order_acquire) && engine_ &&
-      engine_->schedulePluck(frame,frequency,gain,pan,seed);
+      engine_->schedulePluck(frame,frequency,gain,pan,seed,voiceId);
+}
+bool OboeAudioOutput::schedulePluckRelease(std::uint64_t frame,std::uint32_t voiceId,
+    std::uint32_t releaseFrames) noexcept {
+  return running_.load(std::memory_order_acquire) && engine_ &&
+      engine_->schedulePluckRelease(frame,voiceId,releaseFrames);
 }
 bool OboeAudioOutput::canSchedulePlucks(std::size_t count) const noexcept {
   return running_.load(std::memory_order_acquire) && engine_ &&

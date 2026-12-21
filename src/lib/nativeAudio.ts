@@ -2,9 +2,9 @@ import NativeMusicMasterAudio from '../../specs/NativeMusicMasterAudio';
 import type { NativeLessonPluckPlan } from '../music/nativeLessonPlan';
 import { submitNativePluckPlan } from '../music/nativePluckSubmission';
 import {
-  isValidNativeAudioConfig, isValidNativePluckCommand,
+  isValidNativeAudioConfig, isValidNativePluckCommand, isValidNativePluckRelease,
   isValidNativeToneCommand, isValidNativeToneRelease,
-  type NativeAudioConfig, type NativePluckCommand,
+  type NativeAudioConfig, type NativePluckCommand, type NativePluckRelease,
   type NativeToneCommand, type NativeToneRelease,
 } from './nativeAudioValidation';
 
@@ -49,7 +49,13 @@ export function prepareNativeAudio(config: NativeAudioConfig): boolean {
 export function scheduleNativePluck(command: NativePluckCommand, sampleRateHz: number): boolean {
   const native = NativeMusicMasterAudio;
   if (native == null || !isValidNativePluckCommand(command, sampleRateHz)) return false;
-  return native.schedulePluck(command.startFrame, command.frequencyHz, command.gain, command.pan, command.seed);
+  return native.schedulePluck(command.startFrame, command.frequencyHz, command.gain, command.pan, command.seed, command.voiceId);
+}
+
+export function releaseNativePluck(command: NativePluckRelease): boolean {
+  const native = NativeMusicMasterAudio;
+  if (native == null || !isValidNativePluckRelease(command)) return false;
+  return native.schedulePluckRelease(command.startFrame, command.voiceId, command.releaseFrames);
 }
 
 /**
@@ -65,7 +71,7 @@ export function scheduleNativePluckPlan(plan: NativeLessonPluckPlan): boolean {
   return submitNativePluckPlan(plan, status.sampleRateHz, {
     canSchedulePlucks: (count) => native.canSchedulePlucks(count),
     schedulePluck: (command) => native.schedulePluck(
-      command.startFrame, command.frequencyHz, command.gain, command.pan, command.seed),
+      command.startFrame, command.frequencyHz, command.gain, command.pan, command.seed, command.voiceId),
     stop: () => native.stop(),
   });
 }

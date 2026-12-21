@@ -12,6 +12,7 @@ namespace music_master::audio {
 struct RealtimeEngineStats {
   std::uint32_t commandsStarted{0};
   std::uint32_t commandsRejected{0};
+  std::uint32_t commandsReleased{0};
   std::uint32_t activeVoices{0};
 };
 
@@ -41,7 +42,14 @@ class RealtimePluckedStringEngine final {
       float frequencyHz,
       float gain = 0.25F,
       float pan = 0.0F,
-      std::uint32_t seed = 1) noexcept;
+      std::uint32_t seed = 1,
+      std::uint32_t voiceId = 0) noexcept;
+
+  /** Schedule a sample-frame note-off with a short linear release. */
+  bool schedulePluckRelease(
+      std::uint64_t startFrame,
+      std::uint32_t voiceId,
+      std::uint32_t releaseFrames = 128) noexcept;
 
   /** True when the SPSC queue can accept this many commands without writing. */
   bool hasQueueCapacity(std::size_t commandCount) const noexcept;
@@ -59,12 +67,17 @@ class RealtimePluckedStringEngine final {
   bool isValid() const noexcept { return valid_; }
 
  private:
+  enum class CommandType : std::uint8_t { Pluck, Release };
+
   struct PluckCommand {
+    CommandType type{CommandType::Pluck};
     std::uint64_t startFrame{0};
     float frequencyHz{440.0F};
     float gain{0.25F};
     float pan{0.0F};
     std::uint32_t seed{1};
+    std::uint32_t voiceId{0};
+    std::uint32_t releaseFrames{0};
   };
 
   bool valid_{false};

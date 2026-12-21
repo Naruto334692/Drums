@@ -16,6 +16,7 @@ export interface NativeLessonPluckCommand {
   gain: number;
   pan: 0;
   seed: number;
+  voiceId: number;
 }
 
 export interface NativeLessonPluckPlan {
@@ -139,6 +140,7 @@ export function createNativeLessonPluckPlan(
       gain: 0.25 * candidate.velocity,
       pan: 0,
       seed: eventSeed,
+      voiceId: index + 1,
     });
   }
 

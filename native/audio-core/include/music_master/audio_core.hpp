@@ -32,6 +32,9 @@ struct PluckedStringVoice {
   std::uint32_t delayLength{0};
   std::uint32_t writeIndex{0};
   std::uint32_t quietFrames{0};
+  std::uint32_t voiceId{0};
+  std::uint32_t releaseFramesTotal{0};
+  std::uint32_t releaseFramesRemaining{0};
   float gain{0.25F};
   float pan{0.0F};
   float damping{0.996F};
@@ -81,7 +84,14 @@ bool triggerPluckedString(
     float sampleRate,
     float gain = 0.25F,
     float pan = 0.0F,
-    std::uint32_t seed = 1) noexcept;
+    std::uint32_t seed = 1,
+    std::uint32_t voiceId = 0) noexcept;
+
+/** Start a click-free linear release for a matching active pluck voice. */
+bool releasePluckedStringVoice(
+    PluckedStringBank& bank,
+    std::uint32_t voiceId,
+    std::uint32_t releaseFrames) noexcept;
 
 /** Mix all active voices into existing buffers without clearing or allocating. */
 bool renderPluckedStringBank(
