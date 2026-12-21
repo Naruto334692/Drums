@@ -31,6 +31,7 @@ check('uses the full 4/4 bar as the loop boundary', plan?.startFrame === 1024 &&
 check('converts MIDI pitch to frequency', Math.abs((plan?.events[0]?.frequencyHz ?? 0) - 261.625565) < 0.01);
 check('maps velocity to conservative gain', plan?.events[0]?.gain === 0.25);
 check('uses centered stereo pan and deterministic seeds', plan?.events.every((e) => e.pan === 0 && Number.isInteger(e.seed)) === true);
+check('assigns stable nonzero voice IDs for note-off matching', plan?.events.every((e, index) => e.voiceId === index + 1) === true);
 const repeated = createNativeLessonPluckPlan(simple, 120, 48000, 1024, 17);
 check('produces deterministic repeatable event plans', JSON.stringify(plan) === JSON.stringify(repeated));
 
