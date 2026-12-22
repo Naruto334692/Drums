@@ -68,7 +68,7 @@ if (plan) {
     plan.commands.filter((c) => c.type === 'release').length === 2);
   check('places first note-off at its notated duration',
     plan.commands[1]?.type === 'release' &&
-    plan.commands[1].startFrame === plan.startFrame + 12000);
+    plan.commands[1].startFrame === plan.startFrame + 24000);
 
   const queue = makeQueue(1);
   const first = pumpNativeLessonLoop(
@@ -91,9 +91,9 @@ if (plan) {
     second.scheduledCount === 2 &&
     second.cursor.commandIndex === 3 &&
     queue.scheduled[1]?.type === 'release' &&
-    queue.scheduled[1]?.startFrame === plan.startFrame + 12000 &&
+    queue.scheduled[1]?.startFrame === plan.startFrame + 24000 &&
     queue.scheduled[2]?.type === 'pluck' &&
-    queue.scheduled[2]?.startFrame === plan.startFrame + 12000);
+    queue.scheduled[2]?.startFrame === plan.startFrame + 24000);
 
   queue.setAvailable(2);
   const third = pumpNativeLessonLoop(
@@ -103,7 +103,7 @@ if (plan) {
     third.status === 'queue-full' &&
     third.scheduledCount === 2 &&
     queue.scheduled[3]?.type === 'release' &&
-    queue.scheduled[3]?.startFrame === plan.startFrame + 18000 &&
+    queue.scheduled[3]?.startFrame === plan.startFrame + 36000 &&
     queue.scheduled[4]?.type === 'pluck' &&
     queue.scheduled[4]?.startFrame === plan.startFrame + loopFrames &&
     queue.scheduled[4]?.voiceId === 33 &&
@@ -124,7 +124,7 @@ if (plan) {
   const lateQueue = makeQueue(4);
   const lateCursor: NativeLessonLoopCursor = { loopIndex: 0, commandIndex: 1 };
   const late = pumpNativeLessonLoop(
-    plan, lateCursor, plan.startFrame + 12000, 48000, 256, 50000, lateQueue.queue,
+    plan, lateCursor, plan.startFrame + 24000, 48000, 256, 50000, lateQueue.queue,
   );
   check('stops native output when a note-off misses its safety lead',
     late.status === 'late' && lateQueue.stopped());
