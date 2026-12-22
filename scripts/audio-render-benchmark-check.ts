@@ -2,11 +2,6 @@ import { getPiece, INSTRUMENTS, totalOf } from '../src/music/catalog';
 import { renderPiece, renderPieceCached, resetAudioCache, type Timbre } from '../src/music/audio';
 import { inspectPcmWav } from '../src/music/wav';
 
-interface Timing {
-  label: string;
-  ms: number;
-}
-
 function check(label: string, value: boolean): void {
   console.log((value ? 'OK   ' : 'FAIL ') + label);
   if (!value) throw new Error(label);
