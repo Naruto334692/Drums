@@ -81,16 +81,21 @@ function pluck(o: PluckOpts): Buf {
   let prev = 0;
   let apX = 0;
   let apY = 0;
-  for (let i = 0; i < o.len; i++) {
-    const idx = i % N;
-    const x = ring[idx];
-    out[i] = x;
-    const avg = rho * 0.5 * (x + prev);
-    prev = x;
-    const ap = a * (avg - apY) + apX;
-    apX = avg;
-    apY = ap;
-    ring[idx] = ap;
+  // Обрабатываем кольцо целыми проходами: внутри горячего цикла нет
+  // ни деления по модулю, ни проверки перехода индекса через границу.
+  for (let base = 0; base < o.len; base += N) {
+    const count = Math.min(N, o.len - base);
+    let outIndex = base;
+    for (let i = 0; i < count; i++, outIndex++) {
+      const x = ring[i];
+      out[outIndex] = x;
+      const avg = rho * 0.5 * (x + prev);
+      prev = x;
+      const ap = a * (avg - apY) + apX;
+      apX = avg;
+      apY = ap;
+      ring[i] = ap;
+    }
   }
   return out;
 }
