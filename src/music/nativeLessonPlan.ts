@@ -1,17 +1,18 @@
 /**
  * Планирование простых акустических гитарных упражнений для нативного pluck-движка.
  *
- * Это отдельный, пока не подключённый к usePiecePlayer слой. Он допускает только
- * одноголосные ноты акустической гитары без приёмов и автоматизации. Все остальные
- * партитуры должны продолжать воспроизводиться существующим WAV/Expo Audio путём.
+ * Принимается только одноголосная акустическая гитара без неподдерживаемых приёмов.
+ * Все остальные партитуры продолжают использовать WAV/Expo Audio.
  */
 import { midiFreq, PPQ, type Score } from './core';
 
 export const NATIVE_PLUCK_QUEUE_CAPACITY = 64;
+export const NATIVE_PLUCK_MAX_NOTES = NATIVE_PLUCK_QUEUE_CAPACITY / 2;
 
 export interface NativeLessonPluckCommand {
   tick: number;
   startFrame: number;
+  durationFrames: number;
   frequencyHz: number;
   gain: number;
   pan: 0;
@@ -19,16 +20,29 @@ export interface NativeLessonPluckCommand {
   voiceId: number;
 }
 
+export interface NativeLessonPluckReleaseCommand {
+  tick: number;
+  startFrame: number;
+  voiceId: number;
+  releaseFrames: number;
+}
+
+export type NativeLessonScheduledCommand =
+  | ({ type: 'pluck' } & NativeLessonPluckCommand)
+  | ({ type: 'release' } & NativeLessonPluckReleaseCommand);
+
 export interface NativeLessonPluckPlan {
   sampleRateHz: number;
   bpm: number;
   startFrame: number;
   endFrame: number;
   events: NativeLessonPluckCommand[];
+  commands: NativeLessonScheduledCommand[];
 }
 
 interface Candidate {
   tick: number;
+  durationTicks: number;
   midi: number;
   velocity: number;
   order: number;
@@ -45,12 +59,9 @@ function hasUnsupportedEventFeature(event: Score['evs'][number]): boolean {
 }
 
 /**
- * Возвращает план только для безопасного подмножества: inst='gt', одна нота
- * на событие, без hammer/pull-off/slide/bend/palm mute/strum/chord и кривых.
- * Возвращает null при любом неподдерживаемом или некорректном значении.
- *
- * startFrame — абсолютная позиция первого события в часах Oboe. Вызывающая
- * сторона должна выбрать её в будущем времени (например, с запасом буфера).
+ * Возвращает план только для простых одиночных нот inst='gt'.
+ * Swing, аккорды, hammer/pull-off, slide, bend, palm mute и automation отклоняются.
+ * startFrame — абсолютная позиция первого события в часах Oboe.
  */
 export function createNativeLessonPluckPlan(
   score: Score,
@@ -74,7 +85,6 @@ export function createNativeLessonPluckPlan(
   if (!Number.isSafeInteger(loopTicks) || loopTicks <= 0) return null;
 
   const candidates: Candidate[] = [];
-
   for (let order = 0; order < score.evs.length; order++) {
     const event = score.evs[order];
     if (
@@ -86,7 +96,7 @@ export function createNativeLessonPluckPlan(
     const eventEnd = event.t + event.d;
     if (!Number.isSafeInteger(eventEnd) || event.t >= loopTicks || eventEnd > loopTicks) return null;
 
-    // Паузы оставляют временную структуру партитуры, но не занимают команду очереди.
+    // Паузы сохраняют временную структуру такта, но не занимают команду очереди.
     if (event.n.length === 0) continue;
     if (event.n.length !== 1) return null;
 
@@ -107,42 +117,84 @@ export function createNativeLessonPluckPlan(
       Math.round(sampleRateHz / frequencyHz) > 8192
     ) return null;
 
-    candidates.push({ tick: event.t, midi: note.m, velocity, order });
+    candidates.push({
+      tick: event.t,
+      durationTicks: event.d,
+      midi: note.m,
+      velocity,
+      order,
+    });
   }
 
-  if (candidates.length === 0 || candidates.length > NATIVE_PLUCK_QUEUE_CAPACITY) return null;
-
-  // Native SPSC queue requires nondecreasing absolute frame positions.
+  if (candidates.length === 0 || candidates.length > NATIVE_PLUCK_MAX_NOTES) return null;
   candidates.sort((a, b) => a.tick - b.tick || a.order - b.order);
 
   const framesPerTick = sampleRateHz * 60 / (bpm * PPQ);
   if (!Number.isFinite(framesPerTick) || framesPerTick <= 0) return null;
 
-  // The loop boundary comes from the full time signature and bar count,
-  // not from the last note/rest entry in the score.
+  // Цикл всегда заканчивается на полной границе размера, а не на последней ноте.
   const loopFrames = Math.round(loopTicks * framesPerTick);
   const endFrame = startFrame + loopFrames;
   if (!Number.isSafeInteger(endFrame) || endFrame <= startFrame) return null;
 
   const events: NativeLessonPluckCommand[] = [];
+  const orderedCommands: Array<{ command: NativeLessonScheduledCommand; order: number }> = [];
+
   for (let index = 0; index < candidates.length; index++) {
     const candidate = candidates[index];
     const relativeFrame = Math.round(candidate.tick * framesPerTick);
+    // Round absolute note boundaries, not start and duration independently.
+    // This keeps a note ending on the last tick exactly at the loop boundary.
+    const relativeReleaseFrame = Math.round(
+      (candidate.tick + candidate.durationTicks) * framesPerTick,
+    );
+    const durationFrames = relativeReleaseFrame - relativeFrame;
     const absoluteFrame = startFrame + relativeFrame;
-    if (!Number.isSafeInteger(absoluteFrame) || absoluteFrame < startFrame) return null;
+    const releaseFrame = startFrame + relativeReleaseFrame;
 
+    if (
+      !Number.isSafeInteger(absoluteFrame) || absoluteFrame < startFrame ||
+      !Number.isSafeInteger(durationFrames) || durationFrames < 1 ||
+      !Number.isSafeInteger(releaseFrame) || releaseFrame > endFrame
+    ) return null;
+
+    const voiceId = index + 1;
     const eventSeed = (seed + Math.imul(index + 1, 0x9e3779b9)) >>> 0;
-    events.push({
+    const event: NativeLessonPluckCommand = {
       tick: candidate.tick,
       startFrame: absoluteFrame,
+      durationFrames,
       frequencyHz: midiFreq(candidate.midi),
-      // Conservative initial level; note velocity scales rather than clips.
       gain: 0.25 * candidate.velocity,
       pan: 0,
       seed: eventSeed,
-      voiceId: index + 1,
+      voiceId,
+    };
+    events.push(event);
+    orderedCommands.push({
+      order: candidate.order,
+      command: { type: 'pluck', ...event },
+    });
+    orderedCommands.push({
+      order: candidate.order,
+      command: {
+        type: 'release',
+        tick: candidate.tick + candidate.durationTicks,
+        startFrame: releaseFrame,
+        voiceId,
+        releaseFrames: 128,
+      },
     });
   }
 
-  return { sampleRateHz, bpm, startFrame, endFrame, events };
+  orderedCommands.sort((a, b) =>
+    a.command.startFrame - b.command.startFrame ||
+    (a.command.type === b.command.type ? 0 : a.command.type === 'release' ? -1 : 1) ||
+    a.order - b.order,
+  );
+
+  const commands = orderedCommands.map((item) => item.command);
+  if (commands.length > NATIVE_PLUCK_QUEUE_CAPACITY) return null;
+
+  return { sampleRateHz, bpm, startFrame, endFrame, events, commands };
 }
