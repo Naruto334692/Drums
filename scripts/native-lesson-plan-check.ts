@@ -31,7 +31,7 @@ check('uses exact sample-frame conversion at 120 BPM', plan?.events[0]?.startFra
 check('uses the full 4/4 bar as the loop boundary', plan?.startFrame === 1024 && plan.endFrame === 97024);
 check('converts MIDI pitch to frequency', Math.abs((plan?.events[0]?.frequencyHz ?? 0) - 261.625565) < 0.01);
 check('maps velocity to conservative gain', plan?.events[0]?.gain === 0.25);
-check('maps note duration to exact sample frames', plan?.events[0]?.durationFrames === 12000 && plan.events[1]?.durationFrames === 6000);
+check('maps note duration to exact sample frames', plan?.events[0]?.durationFrames === 24000 && plan.events[1]?.durationFrames === 12000);
 check('assigns stable nonzero voice IDs for note-off matching', plan?.events.every((e, index) => e.voiceId === index + 1) === true);
 check('creates one note-off for every note-on', plan?.commands.length === plan?.events.length * 2);
 check('orders note-off before a simultaneous next note-on',
@@ -74,7 +74,7 @@ check('rejects malformed, empty and rest-only scores', createNativeLessonPluckPl
 check('retains the complete bar even when the last note ends early', plan?.endFrame === 97024);
 check('uses the complete 3/4 duration across two bars', createNativeLessonPluckPlan({ ...simple, beats: 3, bars: 2 }, 120, 48000, 0)?.endFrame === 144000);
 const fractionalBoundary = createNativeLessonPluckPlan(
-  makeScore([{ t: 3792, d: 48, n: [a4] }]),
+  makeScore([{ t: 47, d: 1, n: [a4] }]),
   137,
   44100,
   1000,
