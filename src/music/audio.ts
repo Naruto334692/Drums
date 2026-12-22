@@ -81,8 +81,10 @@ function pluck(o: PluckOpts): Buf {
   let prev = 0;
   let apX = 0;
   let apY = 0;
+  // Перебираем кольцо инкрементально: остаток от деления на каждом отсчёте
+  // не нужен, поскольку индекс всегда переходит ровно к следующему элементу.
+  let idx = 0;
   for (let i = 0; i < o.len; i++) {
-    const idx = i % N;
     const x = ring[idx];
     out[i] = x;
     const avg = rho * 0.5 * (x + prev);
@@ -91,6 +93,7 @@ function pluck(o: PluckOpts): Buf {
     apX = avg;
     apY = ap;
     ring[idx] = ap;
+    if (++idx === N) idx = 0;
   }
   return out;
 }
