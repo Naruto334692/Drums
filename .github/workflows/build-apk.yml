@@ -206,6 +206,8 @@ jobs:
 
       - name: Проверить жизненный цикл нативного урока
         run: npx esbuild scripts/native-lesson-loop-session-check.ts --bundle --platform=node --format=cjs --outfile=/tmp/native-lesson-loop-session-check.js && node /tmp/native-lesson-loop-session-check.js
+      - name: Проверить адаптер запуска нативного гитарного урока
+        run: npx esbuild scripts/native-lesson-playback-check.ts --bundle --platform=node --format=cjs --outfile=/tmp/native-lesson-playback-check.js && node /tmp/native-lesson-playback-check.js
       - name: Проверить безопасный допуск к нативным гитарным урокам
         run: npx esbuild scripts/native-lesson-eligibility-check.ts --bundle --platform=node --format=cjs --outfile=/tmp/native-lesson-eligibility-check.js && node /tmp/native-lesson-eligibility-check.js
       - name: Проверить общий аудиовыход инструментов и барабанов
@@ -267,6 +269,19 @@ jobs:
             settings.pluginManagement.repositories.maven {
               name = 'GradlePluginPortalFirst'
               url = uri('https://plugins.gradle.org/m2/')
+            }
+          }
+          gradle.beforeProject { project ->
+            // The pluginManagement mirror above does not cover ordinary
+            // project/buildscript dependencies used by Expo Gradle included builds.
+            // Add the same mirror before project build scripts add Maven Central.
+            project.repositories.maven {
+              name = 'GoogleMavenCentralMirror'
+              url = uri('https://maven-central.storage-download.googleapis.com/maven2/')
+            }
+            project.buildscript.repositories.maven {
+              name = 'GoogleBuildscriptMavenCentralMirror'
+              url = uri('https://maven-central.storage-download.googleapis.com/maven2/')
             }
           }
           GRADLE
