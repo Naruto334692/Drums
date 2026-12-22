@@ -1,0 +1,109 @@
+export interface NativeAudioDiagnosticsPort {
+  isRunning(): boolean;
+  sampleRateHz(): number;
+  bufferFrames(): number;
+  activeVoiceCount(): number;
+  currentFrame(): number;
+  estimatedLatencyMs(): number;
+  xRunCount(): number;
+}
+
+export interface NativeAudioDiagnosticsSnapshot {
+  estimatedLatencyMs: number | null;
+  xRunCount: number | null;
+}
+
+export interface NativeAudioStatusSnapshot {
+  available: boolean;
+  running: boolean;
+  sampleRateHz: number;
+  bufferFrames: number;
+  activeVoices: number;
+  currentFrame: number;
+}
+
+const unavailableStatus = (): NativeAudioStatusSnapshot => ({
+  available: false,
+  running: false,
+  sampleRateHz: 0,
+  bufferFrames: 0,
+  activeVoices: 0,
+  currentFrame: 0,
+});
+
+function readLatency(read: () => number): number | null {
+  try {
+    const value = read();
+    return Number.isFinite(value) && value >= 0 ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+function readCounter(read: () => number): number | null {
+  try {
+    const value = read();
+    return Number.isSafeInteger(value) && value >= 0 ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Diagnostic metrics are best-effort: a missing/unsupported native metric must
+ * never crash the lesson UI or change the WAV playback path.
+ */
+export function readNativeAudioDiagnostics(
+  native: NativeAudioDiagnosticsPort | null | undefined,
+): NativeAudioDiagnosticsSnapshot {
+  if (native == null) return { estimatedLatencyMs: null, xRunCount: null };
+  return {
+    estimatedLatencyMs: readLatency(() => native.estimatedLatencyMs()),
+    xRunCount: readCounter(() => native.xRunCount()),
+  };
+}
+
+/**
+ * Status is fail-closed because lesson startup must not trust malformed native
+ * stream state. Unlike optional diagnostic metrics, any broken status getter
+ * marks the bridge unavailable so the caller can keep using WAV.
+ */
+export function readNativeAudioStatus(
+  native: NativeAudioDiagnosticsPort | null | undefined,
+): NativeAudioStatusSnapshot {
+  if (native == null) return unavailableStatus();
+
+  try {
+    const running = native.isRunning();
+    const sampleRateHz = native.sampleRateHz();
+    const bufferFrames = native.bufferFrames();
+    const activeVoices = native.activeVoiceCount();
+    const currentFrame = native.currentFrame();
+
+    const validRate = Number.isSafeInteger(sampleRateHz) &&
+      sampleRateHz >= 0 && sampleRateHz <= 192000 &&
+      (!running || sampleRateHz >= 8000);
+    const validBuffer = Number.isSafeInteger(bufferFrames) &&
+      bufferFrames >= 0 && bufferFrames <= 4096 &&
+      (!running || bufferFrames >= 16);
+
+    if (typeof running !== 'boolean' ||
+        !validRate ||
+        !validBuffer ||
+        !Number.isSafeInteger(activeVoices) || activeVoices < 0 ||
+        !Number.isSafeInteger(currentFrame) || currentFrame < 0) {
+      return unavailableStatus();
+    }
+
+    return {
+      available: true,
+      running,
+      sampleRateHz,
+      bufferFrames,
+      activeVoices,
+      currentFrame,
+    };
+  } catch {
+    return unavailableStatus();
+  }
+}

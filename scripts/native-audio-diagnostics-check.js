@@ -9,6 +9,7 @@ const paths = {
   turboSource: path.join(root, 'native', 'turbo', 'NativeMusicMasterAudio.cpp'),
   spec: path.join(root, 'specs', 'NativeMusicMasterAudio.ts'),
   adapter: path.join(root, 'src', 'lib', 'nativeAudio.ts'),
+  diagnostics: path.join(root, 'src', 'lib', 'nativeAudioDiagnostics.ts'),
   screen: path.join(root, 'src', 'app', 'electronic.tsx'),
 };
 
@@ -27,6 +28,7 @@ const turboHeader = read(paths.turboHeader);
 const turboSource = read(paths.turboSource);
 const spec = read(paths.spec);
 const adapter = read(paths.adapter);
+const diagnostics = read(paths.diagnostics);
 const screen = read(paths.screen);
 
 const callbackStart = output.indexOf('OboeAudioOutput::onAudioReady');
@@ -60,12 +62,18 @@ check('TurboModule Codegen exposes both diagnostics',
   turboSource.includes('NativeMusicMasterAudio::xRunCount') &&
   spec.includes('estimatedLatencyMs: () => number') &&
   spec.includes('xRunCount: () => number'));
-check('TypeScript adapter maps unsupported values to null',
+check('TypeScript adapter delegates optional metrics to the fail-safe diagnostics helper',
   adapter.includes('getNativeAudioDiagnostics') &&
-  adapter.includes('estimatedLatencyMs: null') &&
-  adapter.includes('xRunCount: null') &&
-  adapter.includes('Number.isFinite(latency)') &&
-  adapter.includes('Number.isInteger(xruns)'));
+  adapter.includes('readNativeAudioDiagnostics(NativeMusicMasterAudio as NativeAudioDiagnosticsPort | null)') &&
+  diagnostics.includes('estimatedLatencyMs: null') &&
+  diagnostics.includes('xRunCount: null') &&
+  diagnostics.includes('Number.isFinite(value)') &&
+  diagnostics.includes('Number.isSafeInteger(value)'));
+check('invalid native stream status is rejected before it reaches lesson startup',
+  adapter.includes('readNativeAudioStatus(NativeMusicMasterAudio as NativeAudioDiagnosticsPort | null)') &&
+  diagnostics.includes('Number.isSafeInteger(sampleRateHz)') &&
+  diagnostics.includes('Number.isSafeInteger(currentFrame)') &&
+  diagnostics.includes('return unavailableStatus();'));
 check('electronic keyboard refreshes diagnostics periodically',
   screen.includes('getNativeAudioDiagnostics()') &&
   screen.includes('setDiagnostics(getNativeAudioDiagnostics())') &&
