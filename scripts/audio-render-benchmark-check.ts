@@ -19,7 +19,7 @@ function percentile(values: number[], p: number): number {
   return sorted[index] ?? 0;
 }
 
-const BENCHMARK_SAMPLES = 7;
+const BENCHMARK_SAMPLES = 21;
 const coldTimes: number[] = [];
 const warmTimes: number[] = [];
 const hitTimes: number[] = [];
