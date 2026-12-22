@@ -72,6 +72,8 @@ export function scheduleNativePluckPlan(plan: NativeLessonPluckPlan): boolean {
     canSchedulePlucks: (count) => native.canSchedulePlucks(count),
     schedulePluck: (command) => native.schedulePluck(
       command.startFrame, command.frequencyHz, command.gain, command.pan, command.seed, command.voiceId),
+    schedulePluckRelease: (command) => native.schedulePluckRelease(
+      command.startFrame, command.voiceId, command.releaseFrames),
     stop: () => native.stop(),
   });
 }
