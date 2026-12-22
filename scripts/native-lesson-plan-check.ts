@@ -50,6 +50,16 @@ check('rejects hammer-on', createNativeLessonPluckPlan(makeScore([{ t: 0, d: 12,
 check('rejects bend and slide/pull-off expression', createNativeLessonPluckPlan(makeScore([{ t: 0, d: 12, n: [a4], bend: 1 }]), 120, 48000, 0) === null);
 check('rejects palm mute, chord symbols and strum patterns', createNativeLessonPluckPlan(makeScore([{ t: 0, d: 12, n: [a4], pm: true }]), 120, 48000, 0) === null);
 check('rejects multi-note chords rather than silently dropping notes', createNativeLessonPluckPlan(makeScore([{ t: 0, d: 12, n: [a4, c4] }]), 120, 48000, 0) === null);
+check('rejects separate overlapping note events for the monophonic native model',
+  createNativeLessonPluckPlan(makeScore([
+    { t: 0, d: 12, n: [c4] },
+    { t: 6, d: 6, n: [a4] },
+  ]), 120, 48000, 0) === null);
+check('rejects simultaneous separate note events as polyphonic input',
+  createNativeLessonPluckPlan(makeScore([
+    { t: 0, d: 12, n: [c4] },
+    { t: 0, d: 6, n: [a4] },
+  ]), 120, 48000, 0) === null);
 check('rejects slash/rhythm-only guitar strum notation', createNativeLessonPluckPlan(makeScore([{ t: 0, d: 12, n: [a4], slash: true, strum: 'D' }]), 120, 48000, 0) === null);
 check('rejects expressive pitch/gain automation', createNativeLessonPluckPlan(makeScore([{ t: 0, d: 12, n: [{ ...a4, pitchEnd: 1 }] }]), 120, 48000, 0) === null);
 
