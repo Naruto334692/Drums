@@ -10,6 +10,7 @@ import { createAudioFileCache } from './audioFileCache';
 import { waitForPlaybackProgress, waitForPlaybackStart } from '../music/audioPlaybackGate';
 import { createAudioModeQueue } from '../music/audioModeQueue';
 import { configureAudibleOutput, describeAudioPlaybackFailure, shouldTreatPlaybackStopAsInterruption } from '../music/audioOutput';
+import { waitForAudioPlayerReady } from '../music/audioPlayerReadiness';
 
 type AudioInterruptionMode = 'doNotMix' | 'mixWithOthers';
 const requestAudioMode = createAudioModeQueue<AudioInterruptionMode>((mode) =>
@@ -25,7 +26,6 @@ export function ensureAudioMode(mode: AudioInterruptionMode = 'doNotMix'): Promi
   return requestAudioMode(mode);
 }
 
-import { waitForAudioPlayerReady } from '../music/audioPlayerReadiness';
 export { waitForAudioPlayerReady };
 export interface Stored {
   uri: string;
