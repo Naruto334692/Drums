@@ -25,7 +25,8 @@ export function ensureAudioMode(mode: AudioInterruptionMode = 'doNotMix'): Promi
   return requestAudioMode(mode);
 }
 
-export { waitForAudioPlayerReady } from '../music/audioPlayerReadiness';
+import { waitForAudioPlayerReady } from '../music/audioPlayerReadiness';
+export { waitForAudioPlayerReady };
 export interface Stored {
   uri: string;
   dispose: () => void;
