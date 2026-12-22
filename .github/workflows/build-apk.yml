@@ -206,6 +206,8 @@ jobs:
 
       - name: Проверить жизненный цикл нативного урока
         run: npx esbuild scripts/native-lesson-loop-session-check.ts --bundle --platform=node --format=cjs --outfile=/tmp/native-lesson-loop-session-check.js && node /tmp/native-lesson-loop-session-check.js
+      - name: Проверить безопасный допуск к нативным гитарным урокам
+        run: npx esbuild scripts/native-lesson-eligibility-check.ts --bundle --platform=node --format=cjs --outfile=/tmp/native-lesson-eligibility-check.js && node /tmp/native-lesson-eligibility-check.js
       - name: Проверить общий аудиовыход инструментов и барабанов
         run: npx esbuild scripts/audio-output-check.ts --bundle --platform=node --format=cjs --outfile=/tmp/audio-output-check.js && node /tmp/audio-output-check.js
       - name: Проверить подтверждение запуска аудиоплеера
