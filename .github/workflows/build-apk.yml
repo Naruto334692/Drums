@@ -22,10 +22,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
         with:
           ref: ${{ github.head_ref }}
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version: 22
       - name: Пересобрать lock-файл по проверенным overrides
@@ -102,14 +102,14 @@ jobs:
     env:
       CI: '1'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version: 22
           cache: npm
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6.3.0
         with:
           distribution: temurin
           java-version: 17
@@ -345,14 +345,14 @@ jobs:
           sha256sum music-master-ai-source.zip
 
       - name: Сохранить архив исходников как артефакт сборки
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: music-master-source
           path: music-master-ai-source.zip
           retention-days: 30
 
       - name: Сохранить APK как артефакт сборки
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: music-master-apk
           path: music-master.apk
