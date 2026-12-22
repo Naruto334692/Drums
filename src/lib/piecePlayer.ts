@@ -14,6 +14,7 @@ import { ensureAudioMode, persist, persistCached, waitForAudioPlayerReady, type 
 import { downmixPcmWavToMono, inspectPcmWav } from '../music/wav';
 import { canRetryInstrumentMonoPlayback, runWithInstrumentMonoFallback } from '../music/instrumentAudioFallback';
 import { waitForPlaybackProgress, waitForPlaybackStart } from '../music/audioPlaybackGate';
+import { schedulePieceAudioWarmup } from '../music/audioPrewarm';
 
 export interface PiecePlayer {
   playing: boolean;
@@ -39,6 +40,7 @@ export function usePiecePlayer(id: string, score: Score, bpm: number, metronome:
   const tokenRef = useRef(0);
   const readinessAbortRef = useRef<AbortController | null>(null);
   const statusSubscriptionRef = useRef<{ remove: () => void } | null>(null);
+  const warmupCancelRef = useRef<(() => void) | null>(null);
   const playingRef = useRef(false);
   const seekingRef = useRef(false);
   const previousPositionRef = useRef<number | null>(null);
@@ -46,6 +48,8 @@ export function usePiecePlayer(id: string, score: Score, bpm: number, metronome:
   latest.current = { score, bpm, metronome, timbre, volume, speed, loopStartIndex, loopEndIndex };
 
   const teardown = useCallback(() => {
+    warmupCancelRef.current?.();
+    warmupCancelRef.current = null;
     readinessAbortRef.current?.abort();
     readinessAbortRef.current = null;
     if (timerRef.current) {
@@ -277,9 +281,22 @@ export function usePiecePlayer(id: string, score: Score, bpm: number, metronome:
     else void start();
   }, [start, stop]);
 
-  // Stop lesson audio when navigating away, even if the screen remains mounted.
+  // Warm the current lesson after its screen has settled. Keep this inside
+  // the existing focus lifecycle so a single navigation cleanup owns both
+  // the prepared WAV and the player. latest.current avoids restarting the
+  // focus effect when tempo or metronome settings change.
   useFocusEffect(
     useCallback(() => {
+      const current = latest.current;
+      warmupCancelRef.current = schedulePieceAudioWarmup(
+        {
+          score: current.score,
+          bpm: current.bpm,
+          metronome: current.metronome,
+          timbre: current.timbre,
+        },
+        { isPlaybackBusy: () => playingRef.current },
+      );
       return () => stop();
     }, [stop]),
   );

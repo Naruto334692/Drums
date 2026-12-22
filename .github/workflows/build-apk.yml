@@ -239,6 +239,9 @@ jobs:
       - name: Измерить холодный и повторный рендер уроков всех инструментов
         run: npx esbuild scripts/audio-render-benchmark-check.ts --bundle --platform=node --format=cjs --outfile=/tmp/audio-render-benchmark-check.js && node /tmp/audio-render-benchmark-check.js
 
+      - name: Проверить отложенный прогрев WAV урока
+        run: npx esbuild scripts/audio-prewarm-check.ts --bundle --platform=node --format=cjs --outfile=/tmp/audio-prewarm-check.js && node /tmp/audio-prewarm-check.js
+
       - name: Проверить быстрые строки каталога
         run: npx esbuild scripts/catalog-performance-check.ts --bundle --platform=node --format=cjs --outfile=/tmp/catalog-performance-check.js && node /tmp/catalog-performance-check.js
 
