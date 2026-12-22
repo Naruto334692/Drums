@@ -14,6 +14,7 @@ import { ensureAudioMode, persist, persistCached, waitForAudioPlayerReady, type 
 import { downmixPcmWavToMono, inspectPcmWav } from '../music/wav';
 import { canRetryInstrumentMonoPlayback, runWithInstrumentMonoFallback } from '../music/instrumentAudioFallback';
 import { waitForPlaybackProgress, waitForPlaybackStart } from '../music/audioPlaybackGate';
+import { schedulePieceAudioWarmup } from '../music/audioPrewarm';
 
 export interface PiecePlayer {
   playing: boolean;
@@ -276,6 +277,16 @@ export function usePiecePlayer(id: string, score: Score, bpm: number, metronome:
     if (playingRef.current) stop();
     else void start();
   }, [start, stop]);
+
+  // Warm the current lesson after its screen has settled. The Play path then
+  // reuses the already rendered WAV; leaving the screen or starting playback
+  // cancels/skips this best-effort task.
+  useFocusEffect(
+    useCallback(() => schedulePieceAudioWarmup(
+      { score, bpm, metronome, timbre },
+      { isPlaybackBusy: () => playingRef.current },
+    ), [score, bpm, metronome, timbre]),
+  );
 
   // Stop lesson audio when navigating away, even if the screen remains mounted.
   useFocusEffect(
