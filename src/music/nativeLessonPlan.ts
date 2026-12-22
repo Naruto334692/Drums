@@ -128,6 +128,11 @@ export function createNativeLessonPluckPlan(
 
   if (candidates.length === 0 || candidates.length > NATIVE_PLUCK_MAX_NOTES) return null;
   candidates.sort((a, b) => a.tick - b.tick || a.order - b.order);
+  // This native tone model is monophonic: overlapping score events must stay on WAV.
+  for (let index = 1; index < candidates.length; index++) {
+    const previous = candidates[index - 1];
+    if (candidates[index].tick < previous.tick + previous.durationTicks) return null;
+  }
 
   const framesPerTick = sampleRateHz * 60 / (bpm * PPQ);
   if (!Number.isFinite(framesPerTick) || framesPerTick <= 0) return null;
