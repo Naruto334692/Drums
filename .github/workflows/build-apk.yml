@@ -271,6 +271,19 @@ jobs:
               url = uri('https://plugins.gradle.org/m2/')
             }
           }
+          gradle.beforeProject { project ->
+            // The pluginManagement mirror above does not cover ordinary
+            // project/buildscript dependencies used by Expo Gradle included builds.
+            // Add the same mirror before project build scripts add Maven Central.
+            project.repositories.maven {
+              name = 'GoogleMavenCentralMirror'
+              url = uri('https://maven-central.storage-download.googleapis.com/maven2/')
+            }
+            project.buildscript.repositories.maven {
+              name = 'GoogleBuildscriptMavenCentralMirror'
+              url = uri('https://maven-central.storage-download.googleapis.com/maven2/')
+            }
+          }
           GRADLE
           gradle_args=(
             assembleRelease
