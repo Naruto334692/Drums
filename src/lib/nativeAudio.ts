@@ -1,4 +1,5 @@
 import NativeMusicMasterAudio from '../../specs/NativeMusicMasterAudio';
+import { readNativeAudioDiagnostics, readNativeAudioStatus, type NativeAudioDiagnosticsPort } from './nativeAudioDiagnostics';
 import type { NativeLessonPluckPlan } from '../music/nativeLessonPlan';
 import { submitNativePluckPlan } from '../music/nativePluckSubmission';
 import {
@@ -14,31 +15,16 @@ export interface NativeAudioDiagnostics {
 }
 
 export function getNativeAudioDiagnostics(): NativeAudioDiagnostics {
-  const native = NativeMusicMasterAudio;
-  if (native == null) return { estimatedLatencyMs: null, xRunCount: null };
-  const latency = native.estimatedLatencyMs();
-  const xruns = native.xRunCount();
-  return {
-    estimatedLatencyMs: Number.isFinite(latency) && latency >= 0 ? latency : null,
-    xRunCount: Number.isInteger(xruns) && xruns >= 0 ? xruns : null,
-  };
+  return readNativeAudioDiagnostics(NativeMusicMasterAudio as NativeAudioDiagnosticsPort | null);
 }
+
 export interface NativeAudioStatus {
   available: boolean; running: boolean; sampleRateHz: number;
   bufferFrames: number; activeVoices: number; currentFrame: number;
 }
 
 export function getNativeAudioStatus(): NativeAudioStatus {
-  const native = NativeMusicMasterAudio;
-  if (native == null) return {
-    available: false, running: false, sampleRateHz: 0,
-    bufferFrames: 0, activeVoices: 0, currentFrame: 0,
-  };
-  return {
-    available: true, running: native.isRunning(),
-    sampleRateHz: native.sampleRateHz(), bufferFrames: native.bufferFrames(),
-    activeVoices: native.activeVoiceCount(), currentFrame: native.currentFrame(),
-  };
+  return readNativeAudioStatus(NativeMusicMasterAudio as NativeAudioDiagnosticsPort | null);
 }
 
 export function prepareNativeAudio(config: NativeAudioConfig): boolean {
