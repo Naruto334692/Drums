@@ -3,7 +3,7 @@ import type { NativePluckCommand, NativePluckRelease } from '../src/lib/nativeAu
 import {
   startNativeGuitarLessonPlayback,
   NATIVE_LESSON_REQUESTED_BUFFER_FRAMES,
-  NATIVE_LESSON_SAMPLE_RATE_HZ,
+  NATIVE_LESSON_REQUESTED_SAMPLE_RATE_HZ,
   type NativeLessonAudioPort,
   type NativeLessonAudioStatus,
 } from '../src/music/nativeLessonPlayback';
@@ -59,7 +59,7 @@ function makeAudio(options: {
   let status: NativeLessonAudioStatus = {
     available: options.available ?? true,
     running: options.alreadyRunning ?? false,
-    sampleRateHz: options.sampleRateHz ?? NATIVE_LESSON_SAMPLE_RATE_HZ,
+    sampleRateHz: options.sampleRateHz ?? NATIVE_LESSON_REQUESTED_SAMPLE_RATE_HZ,
     bufferFrames: options.bufferFrames ?? 192,
     currentFrame: options.currentFrame ?? 1000,
   };
@@ -72,7 +72,7 @@ function makeAudio(options: {
     prepare(config) {
       prepareCalls += 1;
       if (options.prepareThrows) throw new Error('prepare failed');
-      if (config.sampleRateHz !== NATIVE_LESSON_SAMPLE_RATE_HZ ||
+      if (config.sampleRateHz !== NATIVE_LESSON_REQUESTED_SAMPLE_RATE_HZ ||
           config.bufferFrames !== NATIVE_LESSON_REQUESTED_BUFFER_FRAMES) return false;
       if (options.prepareResult === false) return false;
       status = {
@@ -143,7 +143,7 @@ const base = {
   check('prepares the requested Android low-latency stream and starts the sample-frame session',
     result.ok &&
     result.session.getState() === 'running' &&
-    result.plan.sampleRateHz === NATIVE_LESSON_SAMPLE_RATE_HZ &&
+    result.plan.sampleRateHz === NATIVE_LESSON_REQUESTED_SAMPLE_RATE_HZ &&
     result.plan.startFrame === 1000 + Math.max(192 * 4, 1920, 256) * 2 &&
     fake.getCalls().prepare === 1 &&
     fake.scheduled.length === 1 &&
@@ -197,10 +197,43 @@ const base = {
 }
 
 {
+  const negotiatedTimer = makeTimer();
   const fake = makeAudio({ sampleRateHz: 44100 });
+  const result = startNativeGuitarLessonPlayback({
+    ...base,
+    timer: negotiatedTimer.timer,
+    audio: fake.audio,
+  });
+  check('accepts a supported 44.1 kHz device rate and plans against the actual rate',
+    result.ok && result.plan.sampleRateHz === 44100 &&
+    fake.getCalls().prepare === 1 && fake.scheduled.length === 1);
+  if (result.ok) result.stop();
+  check('stops the 44.1 kHz native session cleanly',
+    fake.getCalls().stop === 1 && negotiatedTimer.pendingCount() === 0);
+}
+
+{
+  const negotiatedTimer = makeTimer();
+  const fake = makeAudio({ sampleRateHz: 96000 });
+  const result = startNativeGuitarLessonPlayback({
+    ...base,
+    timer: negotiatedTimer.timer,
+    audio: fake.audio,
+  });
+  check('accepts a supported 96 kHz device rate and plans against the actual rate',
+    result.ok && result.plan.sampleRateHz === 96000 &&
+    fake.getCalls().prepare === 1 && fake.scheduled.length === 1);
+  if (result.ok) result.stop();
+  check('stops the 96 kHz native session cleanly',
+    fake.getCalls().stop === 1 && negotiatedTimer.pendingCount() === 0);
+}
+
+{
+  const fake = makeAudio({ sampleRateHz: 7999 });
   const result = startNativeGuitarLessonPlayback({ ...base, audio: fake.audio });
-  check('rejects an actual device sample-rate mismatch and stops the opened stream',
-    !result.ok && result.reason === 'sample-rate-mismatch' && fake.getCalls().stop === 1);
+  check('rejects a device rate below the supported Oboe range and stops the stream',
+    !result.ok && result.reason === 'sample-rate-unsupported' &&
+    fake.getCalls().stop === 1 && fake.scheduled.length === 0);
 }
 
 {

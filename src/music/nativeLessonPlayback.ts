@@ -18,7 +18,7 @@ import type { NativeLessonLoopPumpResult } from './nativeLessonLoop';
 import { isNativeGuitarLessonEligible } from './nativeLessonEligibility';
 import { createNativeLessonPluckPlan, type NativeLessonPluckPlan } from './nativeLessonPlan';
 
-export const NATIVE_LESSON_SAMPLE_RATE_HZ = 48000;
+export const NATIVE_LESSON_REQUESTED_SAMPLE_RATE_HZ = 48000;
 export const NATIVE_LESSON_REQUESTED_BUFFER_FRAMES = 256;
 export const NATIVE_LESSON_REFILL_INTERVAL_MS = 12;
 
@@ -63,7 +63,7 @@ export type NativeLessonPlaybackFailure =
   | 'audio-busy'
   | 'prepare-failed'
   | 'stream-not-ready'
-  | 'sample-rate-mismatch'
+  | 'sample-rate-unsupported'
   | 'frame-clock-invalid'
   | 'plan-invalid'
   | 'session-failed';
@@ -125,7 +125,7 @@ export function startNativeGuitarLessonPlayback(
   let prepared = false;
   try {
     prepared = options.audio.prepare({
-      sampleRateHz: NATIVE_LESSON_SAMPLE_RATE_HZ,
+      sampleRateHz: NATIVE_LESSON_REQUESTED_SAMPLE_RATE_HZ,
       bufferFrames: NATIVE_LESSON_REQUESTED_BUFFER_FRAMES,
     });
   } catch {
@@ -150,9 +150,13 @@ export function startNativeGuitarLessonPlayback(
     stopSafely(options.audio);
     return { ok: false, reason: 'stream-not-ready' };
   }
-  if (status.sampleRateHz !== NATIVE_LESSON_SAMPLE_RATE_HZ) {
+  // Oboe may negotiate 44.1 kHz or another supported device rate even when
+  // 48 kHz was requested. Plan notes from the actual rate rather than rejecting
+  // otherwise capable devices. The live session rechecks that rate on every refill.
+  if (!Number.isSafeInteger(status.sampleRateHz) ||
+      status.sampleRateHz < 8000 || status.sampleRateHz > 192000) {
     stopSafely(options.audio);
-    return { ok: false, reason: 'sample-rate-mismatch' };
+    return { ok: false, reason: 'sample-rate-unsupported' };
   }
   if (!validFrame(status.currentFrame)) {
     stopSafely(options.audio);
