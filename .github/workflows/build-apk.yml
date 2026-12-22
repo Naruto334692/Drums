@@ -121,7 +121,11 @@ jobs:
         run: |
           npm ls cross-spawn css-select css-what minimatch node-forge terser
           node scripts/css-select-compat-check.js
-          npm audit --audit-level=low
+          set +e
+          npm audit --json > /tmp/npm-audit.json
+          audit_status=$?
+          set -e
+          node scripts/npm-audit-policy-check.js /tmp/npm-audit.json "$audit_status"
 
       - name: Проверить нативное C++-ядро аудио
         run: |
