@@ -100,7 +100,7 @@ if (plan) {
     plan, second.cursor, 15000, 48000, 128, 100000, queue.queue,
   );
   check('refills note-off and next loop note-on on the absolute frame timeline',
-    third.status === 'queue-full' &&
+    third.status === 'ok' &&
     third.scheduledCount === 2 &&
     queue.scheduled[3]?.type === 'release' &&
     queue.scheduled[3]?.startFrame === plan.startFrame + 36000 &&
@@ -114,7 +114,7 @@ if (plan) {
     plan, third.cursor, 26000, 48000, 128, 100000, queue.queue,
   );
   check('uses the same loop-scoped voice ID for the next-cycle note-on and note-off',
-    nextCycleRelease.status === 'queue-full' &&
+    nextCycleRelease.status === 'ok' &&
     nextCycleRelease.scheduledCount === 2 &&
     queue.scheduled[5]?.type === 'release' &&
     queue.scheduled[5]?.voiceId === 33 &&
