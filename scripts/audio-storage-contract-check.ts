@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import { canRetryInstrumentMonoPlayback, runWithInstrumentMonoFallback } from '../src/music/instrumentAudioFallback';
 
 const player = fs.readFileSync('src/lib/player.ts', 'utf8');
+const readiness = fs.readFileSync('src/music/audioPlayerReadiness.ts', 'utf8');
 const piecePlayer = fs.readFileSync('src/lib/piecePlayer.ts', 'utf8');
 const rhythmScreen = fs.readFileSync('src/app/rhythm/[id].tsx', 'utf8');
 const pieceScreen = fs.readFileSync('src/app/piece/[inst]/[n].tsx', 'utf8');
@@ -70,11 +71,12 @@ check('Both lesson players wait until Expo Audio reports the WAV source loaded',
   player.includes('await waitForAudioPlayerReady(player, 10000, readinessController.signal)') &&
   piecePlayer.includes('await waitForAudioPlayerReady(stereoPlayer, 10000, readinessController.signal)') &&
   piecePlayer.includes('await waitForAudioPlayerReady(monoPlayer, 10000, readinessController.signal)'));
-check('Player readiness has timeout, load-error and cancellation paths',
-  player.includes('status.isLoaded') && player.includes('status.error') &&
-  player.includes('Истекло время ожидания загрузки аудио урока') &&
-  player.includes("signal?.addEventListener('abort', onAbort") &&
-  player.includes('signal?.removeEventListener(\'abort\', onAbort)'));
+check('Player readiness has timeout, load-error and cancellation paths in the dedicated helper',
+  player.includes("import { waitForAudioPlayerReady } from '../music/audioPlayerReadiness'") &&
+  readiness.includes('status.isLoaded') && readiness.includes('status.error') &&
+  readiness.includes('Истекло время ожидания загрузки аудио урока') &&
+  readiness.includes("signal?.addEventListener('abort', onAbort") &&
+  readiness.includes("signal?.removeEventListener('abort', onAbort)"));
 check('Both lesson players cancel pending readiness waits during teardown',
   player.includes('readinessAbortRef.current?.abort()') &&
   piecePlayer.includes('readinessAbortRef.current?.abort()') &&
