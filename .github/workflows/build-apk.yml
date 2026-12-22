@@ -192,6 +192,8 @@ jobs:
 
       - name: Проверить стереозвук обучающих упражнений
         run: npx esbuild scripts/audio-stereo-check.ts --bundle --platform=node --format=cjs --outfile=/tmp/audio-stereo-check.js && node /tmp/audio-stereo-check.js
+      - name: Проверить WAV-рендер реальных уроков всех инструментов
+        run: npx esbuild scripts/instrument-lesson-wav-matrix-check.ts --bundle --platform=node --format=cjs --outfile=/tmp/instrument-lesson-wav-matrix-check.js && node /tmp/instrument-lesson-wav-matrix-check.js
       - name: Проверить Android fallback аудиоинструментов
         run: npx esbuild scripts/instrument-audio-fallback-check.ts --bundle --platform=node --format=cjs --outfile=/tmp/instrument-audio-fallback-check.js && node /tmp/instrument-audio-fallback-check.js
 
