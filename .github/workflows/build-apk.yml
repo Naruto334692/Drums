@@ -197,6 +197,8 @@ jobs:
 
       - name: Проверить настройки проигрывателя уроков
         run: npx esbuild scripts/lesson-player-check.ts --bundle --platform=node --format=cjs --outfile=/tmp/lesson-player-check.js && node /tmp/lesson-player-check.js
+      - name: Проверить готовность аудиоплеера и синхронные события
+        run: npx esbuild scripts/audio-player-readiness-check.ts --bundle --platform=node --format=cjs --outfile=/tmp/audio-player-readiness-check.js && node /tmp/audio-player-readiness-check.js
       - name: Проверить планировщик нативных уроков
         run: npx esbuild scripts/native-lesson-plan-check.ts --bundle --platform=node --format=cjs --outfile=/tmp/native-lesson-plan-check.js && node /tmp/native-lesson-plan-check.js
       - name: Проверить безопасную отправку плана в нативную очередь

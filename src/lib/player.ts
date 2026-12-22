@@ -10,6 +10,7 @@ import { createAudioFileCache } from './audioFileCache';
 import { waitForPlaybackProgress, waitForPlaybackStart } from '../music/audioPlaybackGate';
 import { createAudioModeQueue } from '../music/audioModeQueue';
 import { configureAudibleOutput, describeAudioPlaybackFailure, shouldTreatPlaybackStopAsInterruption } from '../music/audioOutput';
+import { waitForAudioPlayerReady } from '../music/audioPlayerReadiness';
 
 type AudioInterruptionMode = 'doNotMix' | 'mixWithOthers';
 const requestAudioMode = createAudioModeQueue<AudioInterruptionMode>((mode) =>
@@ -25,38 +26,7 @@ export function ensureAudioMode(mode: AudioInterruptionMode = 'doNotMix'): Promi
   return requestAudioMode(mode);
 }
 
-/**
- * Wait until Expo Audio has finished loading the generated WAV before playback.
- * A timeout prevents a lesson from remaining stuck forever in a preparing state.
- */
-export function waitForAudioPlayerReady(player: AudioPlayer, timeoutMs = 10000, signal?: AbortSignal): Promise<void> {
-  if (player.isLoaded) return Promise.resolve();
-  if (signal?.aborted) return Promise.reject(new Error('Загрузка аудио отменена'));
-  return new Promise<void>((resolve, reject) => {
-    let settled = false;
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    let subscription: { remove: () => void } | null = null;
-    const onAbort = () => finish(new Error('Загрузка аудио отменена'));
-    const finish = (error?: Error) => {
-      if (settled) return;
-      settled = true;
-      if (timer) clearTimeout(timer);
-      subscription?.remove();
-      signal?.removeEventListener('abort', onAbort);
-      if (error) reject(error);
-      else resolve();
-    };
-    subscription = player.addListener('playbackStatusUpdate', (status) => {
-      if (status.error) finish(new Error(status.error));
-      else if (status.isLoaded) finish();
-    });
-    signal?.addEventListener('abort', onAbort, { once: true });
-    timer = setTimeout(() => finish(new Error('Истекло время ожидания загрузки аудио урока')), timeoutMs);
-    if (signal?.aborted) finish(new Error('Загрузка аудио отменена'));
-    else if (player.isLoaded) finish();
-  });
-}
-
+export { waitForAudioPlayerReady };
 export interface Stored {
   uri: string;
   dispose: () => void;
