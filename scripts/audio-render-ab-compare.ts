@@ -78,8 +78,9 @@ for (const instrument of INSTRUMENTS) {
     baseline.resetAudioCache();
     candidate.resetAudioCache();
 
-    let bCold: ReturnType<typeof measure<{ wav: Uint8Array }>>;
-    let cCold: ReturnType<typeof measure<{ wav: Uint8Array }>>;
+    type MeasuredRender = { value: { wav: Uint8Array }; ms: number };
+    let bCold: MeasuredRender;
+    let cCold: MeasuredRender;
     // Alternate execution order to reduce systematic first/second-run bias.
     if (sample % 2 === 0) {
       bCold = measure(() => baseline.renderPiece(piece.score, piece.bpm, false, timbre));
@@ -95,8 +96,8 @@ for (const instrument of INSTRUMENTS) {
     check(instrument.name + ': baseline output is deterministic', bytesEqual(baseReference, bCold.value.wav));
     check(instrument.name + ': candidate output is deterministic', bytesEqual(candidateReference, cCold.value.wav));
 
-    let bWarm: ReturnType<typeof measure<{ wav: Uint8Array }>>;
-    let cWarm: ReturnType<typeof measure<{ wav: Uint8Array }>>;
+    let bWarm: MeasuredRender;
+    let cWarm: MeasuredRender;
     if (sample % 2 === 0) {
       cWarm = measure(() => candidate.renderPiece(piece.score, piece.bpm, false, timbre));
       bWarm = measure(() => baseline.renderPiece(piece.score, piece.bpm, false, timbre));
