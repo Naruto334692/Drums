@@ -163,7 +163,94 @@ for (const instrument of INSTRUMENTS) {
   }));
 }
 
-check('all four instruments were compared', all.baselineCold.length === INSTRUMENTS.length * SAMPLES);
+// Organ uses the same partial-oscillator path as piano, so measure it separately
+// instead of treating the keyboard's piano preset as representative of every timbre.
+const keyboardPiece = getPiece('sy', Math.ceil(totalOf('sy') / 2));
+check('representative keyboard lesson exists for organ benchmark', !!keyboardPiece);
+if (keyboardPiece) {
+  const organ: Timbre = 'organ';
+  const baseCold: number[] = [];
+  const candidateCold: number[] = [];
+  const baseWarm: number[] = [];
+  const candidateWarm: number[] = [];
+  let baseReference: Uint8Array | null = null;
+  let candidateReference: Uint8Array | null = null;
+
+  for (let warmup = 0; warmup < 5; warmup++) {
+    baseline.resetAudioCache();
+    candidate.resetAudioCache();
+    if (warmup % 2 === 0) {
+      baseline.renderPiece(keyboardPiece.score, keyboardPiece.bpm, false, organ);
+      candidate.renderPiece(keyboardPiece.score, keyboardPiece.bpm, false, organ);
+      candidate.renderPiece(keyboardPiece.score, keyboardPiece.bpm, false, organ);
+      baseline.renderPiece(keyboardPiece.score, keyboardPiece.bpm, false, organ);
+    } else {
+      candidate.renderPiece(keyboardPiece.score, keyboardPiece.bpm, false, organ);
+      baseline.renderPiece(keyboardPiece.score, keyboardPiece.bpm, false, organ);
+      baseline.renderPiece(keyboardPiece.score, keyboardPiece.bpm, false, organ);
+      candidate.renderPiece(keyboardPiece.score, keyboardPiece.bpm, false, organ);
+    }
+  }
+
+  for (let sample = 0; sample < SAMPLES; sample++) {
+    baseline.resetAudioCache();
+    candidate.resetAudioCache();
+
+    type MeasuredOrgan = { value: { wav: Uint8Array }; ms: number };
+    let bCold: MeasuredOrgan;
+    let cCold: MeasuredOrgan;
+    if (sample % 2 === 0) {
+      bCold = measure(() => baseline.renderPiece(keyboardPiece.score, keyboardPiece.bpm, false, organ));
+      cCold = measure(() => candidate.renderPiece(keyboardPiece.score, keyboardPiece.bpm, false, organ));
+    } else {
+      cCold = measure(() => candidate.renderPiece(keyboardPiece.score, keyboardPiece.bpm, false, organ));
+      bCold = measure(() => baseline.renderPiece(keyboardPiece.score, keyboardPiece.bpm, false, organ));
+    }
+    check('organ: cold WAVs are byte-identical across implementations',
+      bytesEqual(bCold.value.wav, cCold.value.wav));
+    if (baseReference === null) baseReference = bCold.value.wav;
+    if (candidateReference === null) candidateReference = cCold.value.wav;
+    check('organ: baseline output is deterministic', bytesEqual(baseReference, bCold.value.wav));
+    check('organ: candidate output is deterministic', bytesEqual(candidateReference, cCold.value.wav));
+
+    let bWarm: MeasuredOrgan;
+    let cWarm: MeasuredOrgan;
+    if (sample % 2 === 0) {
+      cWarm = measure(() => candidate.renderPiece(keyboardPiece.score, keyboardPiece.bpm, false, organ));
+      bWarm = measure(() => baseline.renderPiece(keyboardPiece.score, keyboardPiece.bpm, false, organ));
+    } else {
+      bWarm = measure(() => baseline.renderPiece(keyboardPiece.score, keyboardPiece.bpm, false, organ));
+      cWarm = measure(() => candidate.renderPiece(keyboardPiece.score, keyboardPiece.bpm, false, organ));
+    }
+    check('organ: warm WAVs are byte-identical across implementations',
+      bytesEqual(bWarm.value.wav, cWarm.value.wav));
+
+    const wav = inspectPcmWav(bCold.value.wav);
+    check('organ: output remains stereo PCM16 at 32 kHz',
+      wav.channels === 2 && wav.sampleRate === 32_000 && wav.bitsPerSample === 16);
+
+    baseCold.push(bCold.ms);
+    candidateCold.push(cCold.ms);
+    baseWarm.push(bWarm.ms);
+    candidateWarm.push(cWarm.ms);
+  }
+
+  all.baselineCold.push(...baseCold);
+  all.candidateCold.push(...candidateCold);
+  all.baselineWarm.push(...baseWarm);
+  all.candidateWarm.push(...candidateWarm);
+
+  console.log('AB_INSTRUMENT', JSON.stringify({
+    instrument: 'sy:organ',
+    samples: SAMPLES,
+    wavBytes: baseReference?.byteLength ?? 0,
+    cold: metrics(baseCold, candidateCold),
+    warm: metrics(baseWarm, candidateWarm),
+    wavIdentical: true,
+  }));
+}
+
+check('all instruments and keyboard organ were compared', all.baselineCold.length === (INSTRUMENTS.length + 1) * SAMPLES);
 console.log('AB_SUMMARY', JSON.stringify({
   environment: 'one GitHub Actions runner, same Node process, alternating execution order',
   samplesPerInstrument: SAMPLES,
