@@ -48,7 +48,7 @@ jobs:
 
       - name: Сравнить baseline и PR в одном Node-процессе
         run: |
-          node /tmp/audio-render-ab-compare.cjs | tee audio-render-ab-results.txt
+          node --expose-gc /tmp/audio-render-ab-compare.cjs | tee audio-render-ab-results.txt
           grep '^AB_' audio-render-ab-results.txt >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@v7.0.2
