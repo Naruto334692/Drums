@@ -36,11 +36,11 @@ jobs:
           mkdir -p /tmp/audio-baseline
           git archive origin/main | tar -x -C /tmp/audio-baseline
 
-          ./node_modules/.bin/esbuild /tmp/audio-baseline/src/music/audio.ts \
+          npx esbuild /tmp/audio-baseline/src/music/audio.ts \
             --bundle --platform=node --format=cjs --outfile=/tmp/audio-baseline-audio.cjs
-          ./node_modules/.bin/esbuild src/music/audio.ts \
+          npx esbuild src/music/audio.ts \
             --bundle --platform=node --format=cjs --outfile=/tmp/audio-candidate-audio.cjs
-          ./node_modules/.bin/esbuild scripts/audio-render-ab-compare.ts \
+          npx esbuild scripts/audio-render-ab-compare.ts \
             --bundle --platform=node --format=cjs \
             --external:/tmp/audio-baseline-audio.cjs \
             --external:/tmp/audio-candidate-audio.cjs \
