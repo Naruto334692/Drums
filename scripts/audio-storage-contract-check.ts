@@ -8,7 +8,7 @@ const rhythmScreen = fs.readFileSync('src/app/rhythm/[id].tsx', 'utf8');
 const pieceScreen = fs.readFileSync('src/app/piece/[inst]/[n].tsx', 'utf8');
 
 function check(name: string, ok: boolean): void {
-  console.log(`${ok ? 'OK   ' : 'FAIL '}${name}`);
+  console.log(\`${ok ? 'OK   ' : 'FAIL '}${name}\`);
   if (!ok) process.exitCode = 1;
 }
 
@@ -17,11 +17,19 @@ check('WAV persistence validates the complete PCM container before storing it',
 check('WAV persistence is asynchronous', /export async function persist\(wav: Uint8Array\): Promise<Stored>/.test(player));
 check('Native WAV write is awaited before returning a playable URI', /await file\.write\(wav\)/.test(player));
 check('Written WAV size is checked before playback', /file\.size !== wav\.byteLength/.test(player));
-check('Both drum and melodic lessons await WAV persistence through direct write or the shared file cache',
-  (player.match(/await persist(?:Cached)?\(rendered\.wav\)/g) ?? []).length === 1 &&
-  (piecePlayer.match(/await persist(?:Cached)?\(rendered\.wav\)/g) ?? []).length === 1 &&
+check('Drum lesson acquires a bounded shared WAV-cache lease before creating its player',
+  player.includes('const lessonAudioFileCache = createAudioFileCache<Stored>({') &&
+  player.includes('maxEntries: 3') &&
+  player.includes('maxBytes: 12 * 1024 * 1024') &&
   player.includes('export function persistCached(wav: Uint8Array): Promise<Stored>') &&
-  player.includes('return lessonAudioFileCache.acquire(wav);'));
+  player.includes('return lessonAudioFileCache.acquire(wav);') &&
+  player.includes('const stored = await persistCached(rendered.wav);') &&
+  player.indexOf('const stored = await persistCached(rendered.wav);') < player.indexOf('createAudioPlayer({ uri: stored.uri }'));
+check('Melodic lesson acquires a shared WAV-cache lease before creating its stereo player',
+  piecePlayer.includes('const stored = await persistCached(rendered.wav);') &&
+  piecePlayer.indexOf('const stored = await persistCached(rendered.wav);') < piecePlayer.indexOf('const createInstrumentPlayer =') &&
+  piecePlayer.includes('createAudioPlayer({ uri: source.uri }, { updateInterval: 200 })') &&
+  piecePlayer.includes('const monoStored = await persist(downmixPcmWavToMono(rendered.wav));'));
 check('Instrument lessons request exclusive audio focus while playing', /interruptionMode:\s*mode/.test(player) && /ensureAudioMode\(mode: AudioInterruptionMode = 'doNotMix'\)/.test(player));
 check('Global audio mode changes are serialized through a shared queue',
   player.includes("import { createAudioModeQueue } from '../music/audioModeQueue'") &&
