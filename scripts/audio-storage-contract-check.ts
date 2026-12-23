@@ -17,9 +17,11 @@ check('WAV persistence validates the complete PCM container before storing it',
 check('WAV persistence is asynchronous', /export async function persist\(wav: Uint8Array\): Promise<Stored>/.test(player));
 check('Native WAV write is awaited before returning a playable URI', /await file\.write\(wav\)/.test(player));
 check('Written WAV size is checked before playback', /file\.size !== wav\.byteLength/.test(player));
-check('Both drum and melodic lessons await WAV persistence',
-  (player.match(/await persist\(rendered\.wav\)/g) ?? []).length === 1 &&
-  (piecePlayer.match(/await persist(?:Cached)?\(rendered\.wav\)/g) ?? []).length === 1);
+check('Both drum and melodic lessons await WAV persistence through direct write or the shared file cache',
+  (player.match(/await persist(?:Cached)?\(rendered\.wav\)/g) ?? []).length === 1 &&
+  (piecePlayer.match(/await persist(?:Cached)?\(rendered\.wav\)/g) ?? []).length === 1 &&
+  player.includes('export function persistCached(wav: Uint8Array): Promise<Stored>') &&
+  player.includes('return lessonAudioFileCache.acquire(wav);'));
 check('Instrument lessons request exclusive audio focus while playing', /interruptionMode:\s*mode/.test(player) && /ensureAudioMode\(mode: AudioInterruptionMode = 'doNotMix'\)/.test(player));
 check('Global audio mode changes are serialized through a shared queue',
   player.includes("import { createAudioModeQueue } from '../music/audioModeQueue'") &&
