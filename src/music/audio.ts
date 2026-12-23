@@ -296,7 +296,7 @@ function renderMusic(score: Score, bpm: number, timbre: Timbre, loopSamples: num
       let i = 0;
       while (i < len) {
         const count = Math.min(len - i, loopSamples - idx);
-        const holdCount = Math.max(0, Math.min(count, Math.ceil(fadeFrom - i)));
+        const holdCount = fadeFrom > i ? Math.min(count, Math.ceil(fadeFrom - i)) : 0;
         const holdEnd = i + holdCount;
         for (; i < holdEnd; i++, idx++) {
           const sample = b[i] * gain;
