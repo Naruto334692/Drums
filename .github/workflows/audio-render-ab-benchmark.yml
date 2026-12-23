@@ -1,0 +1,59 @@
+name: Audio renderer same-runner A/B benchmark
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'src/music/audio.ts'
+      - 'scripts/audio-render-ab-compare.ts'
+      - '.github/workflows/audio-render-ab-benchmark.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Установить зависимости
+        run: npm ci
+
+      - name: Подготовить baseline из main и кандидат из PR
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin main
+          mkdir -p /tmp/audio-baseline
+          git archive origin/main | tar -x -C /tmp/audio-baseline
+
+          ./node_modules/.bin/esbuild /tmp/audio-baseline/src/music/audio.ts \
+            --bundle --platform=node --format=cjs --outfile=/tmp/audio-baseline-audio.cjs
+          ./node_modules/.bin/esbuild src/music/audio.ts \
+            --bundle --platform=node --format=cjs --outfile=/tmp/audio-candidate-audio.cjs
+          ./node_modules/.bin/esbuild scripts/audio-render-ab-compare.ts \
+            --bundle --platform=node --format=cjs \
+            --external:/tmp/audio-baseline-audio.cjs \
+            --external:/tmp/audio-candidate-audio.cjs \
+            --outfile=/tmp/audio-render-ab-compare.cjs
+
+      - name: Сравнить baseline и PR в одном Node-процессе
+        run: |
+          node /tmp/audio-render-ab-compare.cjs | tee audio-render-ab-results.txt
+          grep '^AB_' audio-render-ab-results.txt >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: audio-render-ab-results
+          path: audio-render-ab-results.txt
+          if-no-files-found: error
+          retention-days: 30
