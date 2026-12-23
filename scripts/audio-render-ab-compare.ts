@@ -1,0 +1,142 @@
+import { getPiece, INSTRUMENTS, totalOf } from '../src/music/catalog';
+import { inspectPcmWav } from '../src/music/wav';
+import type { Score } from '../src/music/core';
+import type { Timbre } from '../src/music/audio';
+
+declare const require: (path: string) => unknown;
+
+type AudioApi = {
+  renderPiece(score: Score, bpm: number, metronome: boolean, timbre: Timbre): { wav: Uint8Array };
+  resetAudioCache(): void;
+};
+
+// These two bundles are compiled from main and the PR source by the workflow.
+// Both run in this one Node process, on the same runner and against identical scores.
+const baseline = require('/tmp/audio-baseline-audio.cjs') as AudioApi;
+const candidate = require('/tmp/audio-candidate-audio.cjs') as AudioApi;
+
+const SAMPLES = 31;
+const timbre: Timbre = 'piano';
+
+function check(label: string, value: boolean): void {
+  if (!value) throw new Error(label);
+}
+
+function measure<T>(fn: () => T): { value: T; ms: number } {
+  const started = performance.now();
+  const value = fn();
+  return { value, ms: performance.now() - started };
+}
+
+function percentile(values: number[], p: number): number {
+  const sorted = [...values].sort((a, b) => a - b);
+  const index = Math.min(sorted.length - 1, Math.max(0, Math.ceil(p * sorted.length) - 1));
+  return sorted[index] ?? 0;
+}
+
+function bytesEqual(left: Uint8Array, right: Uint8Array): boolean {
+  if (left.byteLength !== right.byteLength) return false;
+  for (let i = 0; i < left.byteLength; i++) {
+    if (left[i] !== right[i]) return false;
+  }
+  return true;
+}
+
+function metrics(base: number[], next: number[]) {
+  const baseMedian = percentile(base, 0.5);
+  const nextMedian = percentile(next, 0.5);
+  return {
+    baselineMedianMs: Number(baseMedian.toFixed(3)),
+    candidateMedianMs: Number(nextMedian.toFixed(3)),
+    medianChangePercent: Number(((nextMedian / baseMedian - 1) * 100).toFixed(2)),
+    baselineP95Ms: Number(percentile(base, 0.95).toFixed(3)),
+    candidateP95Ms: Number(percentile(next, 0.95).toFixed(3)),
+  };
+}
+
+const all = {
+  baselineCold: [] as number[],
+  candidateCold: [] as number[],
+  baselineWarm: [] as number[],
+  candidateWarm: [] as number[],
+};
+
+for (const instrument of INSTRUMENTS) {
+  const lessonNumber = Math.ceil(totalOf(instrument.id) / 2);
+  const piece = getPiece(instrument.id, lessonNumber);
+  check(instrument.name + ': representative middle lesson exists', !!piece);
+  if (!piece) continue;
+
+  const baseCold: number[] = [];
+  const candidateCold: number[] = [];
+  const baseWarm: number[] = [];
+  const candidateWarm: number[] = [];
+  let baseReference: Uint8Array | null = null;
+  let candidateReference: Uint8Array | null = null;
+
+  for (let sample = 0; sample < SAMPLES; sample++) {
+    baseline.resetAudioCache();
+    candidate.resetAudioCache();
+
+    let bCold: ReturnType<typeof measure<{ wav: Uint8Array }>>;
+    let cCold: ReturnType<typeof measure<{ wav: Uint8Array }>>;
+    // Alternate execution order to reduce systematic first/second-run bias.
+    if (sample % 2 === 0) {
+      bCold = measure(() => baseline.renderPiece(piece.score, piece.bpm, false, timbre));
+      cCold = measure(() => candidate.renderPiece(piece.score, piece.bpm, false, timbre));
+    } else {
+      cCold = measure(() => candidate.renderPiece(piece.score, piece.bpm, false, timbre));
+      bCold = measure(() => baseline.renderPiece(piece.score, piece.bpm, false, timbre));
+    }
+    check(instrument.name + ': cold WAVs are byte-identical across implementations',
+      bytesEqual(bCold.value.wav, cCold.value.wav));
+    if (baseReference === null) baseReference = bCold.value.wav;
+    if (candidateReference === null) candidateReference = cCold.value.wav;
+    check(instrument.name + ': baseline output is deterministic', bytesEqual(baseReference, bCold.value.wav));
+    check(instrument.name + ': candidate output is deterministic', bytesEqual(candidateReference, cCold.value.wav));
+
+    let bWarm: ReturnType<typeof measure<{ wav: Uint8Array }>>;
+    let cWarm: ReturnType<typeof measure<{ wav: Uint8Array }>>;
+    if (sample % 2 === 0) {
+      cWarm = measure(() => candidate.renderPiece(piece.score, piece.bpm, false, timbre));
+      bWarm = measure(() => baseline.renderPiece(piece.score, piece.bpm, false, timbre));
+    } else {
+      bWarm = measure(() => baseline.renderPiece(piece.score, piece.bpm, false, timbre));
+      cWarm = measure(() => candidate.renderPiece(piece.score, piece.bpm, false, timbre));
+    }
+    check(instrument.name + ': warm WAVs are byte-identical across implementations',
+      bytesEqual(bWarm.value.wav, cWarm.value.wav));
+
+    const wav = inspectPcmWav(bCold.value.wav);
+    check(instrument.name + ': output remains stereo PCM16 at 32 kHz',
+      wav.channels === 2 && wav.sampleRate === 32_000 && wav.bitsPerSample === 16);
+
+    baseCold.push(bCold.ms);
+    candidateCold.push(cCold.ms);
+    baseWarm.push(bWarm.ms);
+    candidateWarm.push(cWarm.ms);
+  }
+
+  all.baselineCold.push(...baseCold);
+  all.candidateCold.push(...candidateCold);
+  all.baselineWarm.push(...baseWarm);
+  all.candidateWarm.push(...candidateWarm);
+
+  console.log('AB_INSTRUMENT', JSON.stringify({
+    instrument: instrument.id,
+    samples: SAMPLES,
+    wavBytes: baseReference?.byteLength ?? 0,
+    cold: metrics(baseCold, candidateCold),
+    warm: metrics(baseWarm, candidateWarm),
+    wavIdentical: true,
+  }));
+}
+
+check('all four instruments were compared', all.baselineCold.length === INSTRUMENTS.length * SAMPLES);
+console.log('AB_SUMMARY', JSON.stringify({
+  environment: 'one GitHub Actions runner, same Node process, alternating execution order',
+  samplesPerInstrument: SAMPLES,
+  cold: metrics(all.baselineCold, all.candidateCold),
+  warm: metrics(all.baselineWarm, all.candidateWarm),
+  allColdAndWarmWavBytesIdentical: true,
+}));
