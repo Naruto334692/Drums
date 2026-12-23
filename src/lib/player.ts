@@ -158,7 +158,7 @@ export function usePatternPlayer(pattern: Pattern, bpm: number, metronome: boole
       playbackStage = 'генерация ритма';
       const rendered = renderLoopCached(cur.pattern, cur.bpm, cur.metronome);
       playbackStage = 'запись WAV в кэш';
-      const stored = await persist(rendered.wav);
+      const stored = await persistCached(rendered.wav);
       if (my !== tokenRef.current) {
         stored.dispose();
         return;
