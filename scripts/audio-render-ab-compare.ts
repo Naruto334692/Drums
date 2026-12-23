@@ -22,7 +22,16 @@ function check(label: string, value: boolean): void {
   if (!value) throw new Error(label);
 }
 
+function forceGc(): void {
+  const gc = (globalThis as typeof globalThis & { gc?: () => void }).gc;
+  if (!gc) throw new Error('Run this benchmark with node --expose-gc');
+  gc();
+}
+
 function measure<T>(fn: () => T): { value: T; ms: number } {
+  // Keep garbage collection outside the timed interval so one implementation
+  // is not penalized merely because the previous render filled the young heap.
+  forceGc();
   const started = performance.now();
   const value = fn();
   return { value, ms: performance.now() - started };
@@ -60,6 +69,9 @@ const all = {
   baselineWarm: [] as number[],
   candidateWarm: [] as number[],
 };
+
+check('benchmark process exposes explicit garbage collection',
+  typeof (globalThis as typeof globalThis & { gc?: () => void }).gc === 'function');
 
 for (const instrument of INSTRUMENTS) {
   const lessonNumber = Math.ceil(totalOf(instrument.id) / 2);
