@@ -290,8 +290,26 @@ function renderMusic(score: Score, bpm: number, timbre: Timbre, loopSamples: num
     const angle = (Math.max(-1, Math.min(1, pan)) + 1) * Math.PI / 4;
     const left = Math.cos(angle), right = Math.sin(angle);
     const span = Math.max(1, len - fadeFrom);
+    if (!gainCurve) {
+      // Разделяем удержание и затухание: горячий цикл больше не проверяет
+      // границу огибающей на каждом отсчёте. Арифметика образца сохранена.
+      let i = 0;
+      for (; i < len && i < fadeFrom; i++) {
+        const sample = b[i] * gain;
+        mixL[idx] += sample * left;
+        mixR[idx] += sample * right;
+        if (++idx === loopSamples) idx = 0;
+      }
+      for (; i < len; i++) {
+        const sample = b[i] * ((gain * (len - i)) / span);
+        mixL[idx] += sample * left;
+        mixR[idx] += sample * right;
+        if (++idx === loopSamples) idx = 0;
+      }
+      return;
+    }
     for (let i = 0; i < len; i++) {
-      const envelope = gainCurve ? gainCurve(Math.min(1, i / Math.max(1, fadeFrom))) : 1;
+      const envelope = gainCurve(Math.min(1, i / Math.max(1, fadeFrom)));
       const sample = b[i] * (i < fadeFrom ? gain : (gain * (len - i)) / span) * envelope;
       mixL[idx] += sample * left;
       mixR[idx] += sample * right;
