@@ -30,6 +30,14 @@ check('Melodic lesson acquires a shared WAV-cache lease before creating its ster
   piecePlayer.indexOf('const stored = await persistCached(rendered.wav);') < piecePlayer.indexOf('const createInstrumentPlayer =') &&
   piecePlayer.includes('createAudioPlayer({ uri: source.uri }, { updateInterval: 200 })') &&
   piecePlayer.includes('const monoStored = await persist(downmixPcmWavToMono(rendered.wav));'));
+check('Both lesson players release their WAV-cache lease during teardown',
+  player.includes('const st = storedRef.current;') &&
+  player.includes('storedRef.current = null;') &&
+  player.includes('st?.dispose();') &&
+  piecePlayer.includes('const st = storedRef.current;') &&
+  piecePlayer.includes('storedRef.current = null;') &&
+  piecePlayer.includes('st?.dispose();'));
+
 check('Instrument lessons request exclusive audio focus while playing', /interruptionMode:\s*mode/.test(player) && /ensureAudioMode\(mode: AudioInterruptionMode = 'doNotMix'\)/.test(player));
 check('Global audio mode changes are serialized through a shared queue',
   player.includes("import { createAudioModeQueue } from '../music/audioModeQueue'") &&
