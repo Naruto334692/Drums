@@ -295,7 +295,18 @@ export function usePiecePlayer(id: string, score: Score, bpm: number, metronome:
           metronome: current.metronome,
           timbre: current.timbre,
         },
-        { isPlaybackBusy: () => playingRef.current },
+        {
+          isPlaybackBusy: () => playingRef.current,
+          getRequest: () => {
+            const latestRequest = latest.current;
+            return {
+              score: latestRequest.score,
+              bpm: latestRequest.bpm,
+              metronome: latestRequest.metronome,
+              timbre: latestRequest.timbre,
+            };
+          },
+        },
       );
       return () => stop();
     }, [stop]),
