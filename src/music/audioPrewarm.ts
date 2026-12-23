@@ -25,6 +25,8 @@ export interface PieceAudioWarmupOptions {
   scheduler?: PieceAudioWarmupScheduler;
   delayMs?: number;
   isPlaybackBusy?: () => boolean;
+  /** Resolve the newest lesson settings when the deferred task actually runs. */
+  getRequest?: () => PieceAudioWarmupRequest;
   /** Injectable to test scheduling without running DSP during the test. */
   render?: (request: PieceAudioWarmupRequest) => unknown;
 }
@@ -62,14 +64,15 @@ export function schedulePieceAudioWarmup(
 
     try {
       if (options.isPlaybackBusy?.()) return;
+      const currentRequest = options.getRequest?.() ?? request;
       if (options.render) {
-        options.render(request);
+        options.render(currentRequest);
       } else {
         const rendered: Rendered = renderPieceCached(
-          request.score,
-          request.bpm,
-          request.metronome,
-          request.timbre,
+          currentRequest.score,
+          currentRequest.bpm,
+          currentRequest.metronome,
+          currentRequest.timbre,
         );
         void rendered;
       }

@@ -91,6 +91,29 @@ const request: PieceAudioWarmupRequest = {
 
 {
   const fake = makeScheduler();
+  const latestRequest: { current: PieceAudioWarmupRequest } = { current: request };
+  const rendered: PieceAudioWarmupRequest[] = [];
+  let reads = 0;
+  schedulePieceAudioWarmup(request, {
+    scheduler: fake.scheduler,
+    getRequest: () => { reads += 1; return latestRequest.current; },
+    render: (value) => rendered.push(value),
+  });
+  const updatedRequest: PieceAudioWarmupRequest = {
+    ...request,
+    bpm: 148,
+    metronome: true,
+    timbre: 'organ',
+  };
+  latestRequest.current = updatedRequest;
+  check('does not resolve lesson settings before the deferred task runs', reads === 0);
+  fake.run(1);
+  check('warms the latest tempo, metronome and timbre instead of the stale focus snapshot',
+    reads === 1 && rendered.length === 1 && rendered[0] === updatedRequest);
+}
+
+{
+  const fake = makeScheduler();
   let busy = true;
   let calls = 0;
   schedulePieceAudioWarmup(request, {
