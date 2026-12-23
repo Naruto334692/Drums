@@ -8,7 +8,7 @@ const rhythmScreen = fs.readFileSync('src/app/rhythm/[id].tsx', 'utf8');
 const pieceScreen = fs.readFileSync('src/app/piece/[inst]/[n].tsx', 'utf8');
 
 function check(name: string, ok: boolean): void {
-  console.log(\`${ok ? 'OK   ' : 'FAIL '}${name}\`);
+  console.log((ok ? 'OK   ' : 'FAIL ') + name);
   if (!ok) process.exitCode = 1;
 }
 
