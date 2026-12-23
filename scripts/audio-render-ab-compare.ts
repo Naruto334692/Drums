@@ -74,6 +74,24 @@ for (const instrument of INSTRUMENTS) {
   let baseReference: Uint8Array | null = null;
   let candidateReference: Uint8Array | null = null;
 
+  // Pre-JIT both implementations and exercise the note cache before timing.
+  // Caches are reset again at the start of every measured cold sample below.
+  for (let warmup = 0; warmup < 5; warmup++) {
+    baseline.resetAudioCache();
+    candidate.resetAudioCache();
+    if (warmup % 2 === 0) {
+      baseline.renderPiece(piece.score, piece.bpm, false, timbre);
+      candidate.renderPiece(piece.score, piece.bpm, false, timbre);
+      candidate.renderPiece(piece.score, piece.bpm, false, timbre);
+      baseline.renderPiece(piece.score, piece.bpm, false, timbre);
+    } else {
+      candidate.renderPiece(piece.score, piece.bpm, false, timbre);
+      baseline.renderPiece(piece.score, piece.bpm, false, timbre);
+      baseline.renderPiece(piece.score, piece.bpm, false, timbre);
+      candidate.renderPiece(piece.score, piece.bpm, false, timbre);
+    }
+  }
+
   for (let sample = 0; sample < SAMPLES; sample++) {
     baseline.resetAudioCache();
     candidate.resetAudioCache();
