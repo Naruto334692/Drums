@@ -290,9 +290,30 @@ function renderMusic(score: Score, bpm: number, timbre: Timbre, loopSamples: num
     const angle = (Math.max(-1, Math.min(1, pan)) + 1) * Math.PI / 4;
     const left = Math.cos(angle), right = Math.sin(angle);
     const span = Math.max(1, len - fadeFrom);
+    const contiguous = idx + len <= loopSamples;
     if (!gainCurve) {
-      // Обрабатываем непрерывные участки WAV отдельно: внутри горячих циклов
-      // нет проверки перехода индекса через конец кольцевого буфера.
+      // Самый частый случай: нота целиком лежит в WAV. Используем прямой
+      // индекс без проверок границы и без расчёта длины сегмента в цикле.
+      if (contiguous) {
+        const holdEnd = Math.max(0, Math.min(len, Math.ceil(fadeFrom)));
+        let i = 0;
+        for (; i < holdEnd; i++) {
+          const mixIndex = idx + i;
+          const sample = b[i] * gain;
+          mixL[mixIndex] += sample * left;
+          mixR[mixIndex] += sample * right;
+        }
+        for (; i < len; i++) {
+          const mixIndex = idx + i;
+          const sample = b[i] * ((gain * (len - i)) / span);
+          mixL[mixIndex] += sample * left;
+          mixR[mixIndex] += sample * right;
+        }
+        return;
+      }
+
+      // Для ноты, пересекающей конец WAV, обрабатываем два (или более)
+      // непрерывных участка без проверки перехода внутри цикла.
       let i = 0;
       while (i < len) {
         const count = Math.min(len - i, loopSamples - idx);
@@ -313,6 +334,18 @@ function renderMusic(score: Score, bpm: number, timbre: Timbre, loopSamples: num
       }
       return;
     }
+
+    if (contiguous) {
+      for (let i = 0; i < len; i++) {
+        const mixIndex = idx + i;
+        const envelope = gainCurve(Math.min(1, i / Math.max(1, fadeFrom)));
+        const sample = b[i] * (i < fadeFrom ? gain : (gain * (len - i)) / span) * envelope;
+        mixL[mixIndex] += sample * left;
+        mixR[mixIndex] += sample * right;
+      }
+      return;
+    }
+
     let i = 0;
     while (i < len) {
       const count = Math.min(len - i, loopSamples - idx);
