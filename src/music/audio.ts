@@ -130,6 +130,7 @@ const onePole = (x: Buf, fc: number): void => {
 /** Набор синусоид рекуррентной формулой: быстро и без вызова sin на каждый отсчёт */
 function partials(len: number, parts: { f: number; a: number; tau: number }[], attack: number): Buf {
   const out = new Float32Array(len);
+  const attackEnd = Math.max(0, Math.min(len, Math.ceil(attack)));
   for (const p of parts) {
     if (p.f >= SR / 2 - 200) continue;
     const w = (2 * Math.PI * p.f) / SR;
@@ -138,12 +139,21 @@ function partials(len: number, parts: { f: number; a: number; tau: number }[], a
     let y0 = 0;
     let amp = p.a;
     const dec = p.tau > 0 ? Math.exp(-1 / (p.tau * SR)) : 1;
-    for (let i = 0; i < len; i++) {
+    // Отдельная атака: линейный fade-in нужен только в начале ноты.
+    let i = 0;
+    for (; i < attackEnd; i++) {
       const y = c * y0 - y1;
       y1 = y0;
       y0 = y;
-      const att = i < attack ? i / attack : 1;
-      out[i] += y * amp * att;
+      out[i] += y * amp * (i / attack);
+      amp *= dec;
+    }
+    // Устойчивый участок без проверки границы атаки и без её деления.
+    for (; i < len; i++) {
+      const y = c * y0 - y1;
+      y1 = y0;
+      y0 = y;
+      out[i] += y * amp;
       amp *= dec;
     }
   }
