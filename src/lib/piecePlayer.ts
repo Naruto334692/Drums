@@ -15,6 +15,7 @@ import { downmixPcmWavToMono, inspectPcmWav } from '../music/wav';
 import { canRetryInstrumentMonoPlayback, runWithInstrumentMonoFallback } from '../music/instrumentAudioFallback';
 import { waitForPlaybackProgress, waitForPlaybackStart } from '../music/audioPlaybackGate';
 import { schedulePieceAudioWarmup } from '../music/audioPrewarm';
+import { LessonStartupPreparationError, prepareLessonStartup } from '../music/lessonStartup';
 
 export interface PiecePlayer {
   playing: boolean;
@@ -103,15 +104,30 @@ export function usePiecePlayer(id: string, score: Score, bpm: number, metronome:
     const cur = latest.current;
     let playbackStage = 'подготовка';
     try {
-      playbackStage = 'настройка аудиосессии';
-      await ensureAudioMode();
-      if (my !== tokenRef.current) return;
-      playbackStage = 'генерация мелодии';
-      const rendered: Rendered = renderPieceCached(cur.score, cur.bpm, cur.metronome, cur.timbre);
-      playbackStage = 'запись WAV в кэш';
-      const stored = await persistCached(rendered.wav);
+      const prepared = await prepareLessonStartup(
+        async () => {
+          if (my !== tokenRef.current) {
+            throw new Error('Запуск урока отменён перед подготовкой WAV.');
+          }
+          playbackStage = 'генерация мелодии';
+          const rendered: Rendered = renderPieceCached(cur.score, cur.bpm, cur.metronome, cur.timbre);
+          playbackStage = 'запись WAV в кэш';
+          const stored = await persistCached(rendered.wav);
+          if (my !== tokenRef.current) {
+            stored.dispose();
+            throw new Error('Запуск урока отменён после подготовки WAV.');
+          }
+          return { rendered, stored, dispose: () => stored.dispose() };
+        },
+        () => {
+          playbackStage = 'настройка аудиосессии';
+          return ensureAudioMode();
+        },
+        { audio: 'подготовка WAV урока', session: 'настройка аудиосессии' },
+      );
+      const { rendered, stored } = prepared;
       if (my !== tokenRef.current) {
-        stored.dispose();
+        prepared.dispose();
         return;
       }
       storedRef.current = stored;
@@ -287,7 +303,8 @@ export function usePiecePlayer(id: string, score: Score, bpm: number, metronome:
       }, 40);
     } catch (error) {
       if (my === tokenRef.current) {
-        setError(describeAudioPlaybackFailure(playbackStage, error));
+        const failureStage = error instanceof LessonStartupPreparationError ? error.stage : playbackStage;
+        setError(describeAudioPlaybackFailure(failureStage, error));
         stop();
       }
     }

@@ -11,6 +11,7 @@ import { waitForPlaybackProgress, waitForPlaybackStart } from '../music/audioPla
 import { createAudioModeQueue } from '../music/audioModeQueue';
 import { configureAudibleOutput, describeAudioPlaybackFailure, shouldTreatPlaybackStopAsInterruption } from '../music/audioOutput';
 import { waitForAudioPlayerReady } from '../music/audioPlayerReadiness';
+import { LessonStartupPreparationError, prepareLessonStartup } from '../music/lessonStartup';
 
 type AudioInterruptionMode = 'doNotMix' | 'mixWithOthers';
 const requestAudioMode = createAudioModeQueue<AudioInterruptionMode>((mode) =>
@@ -152,15 +153,30 @@ export function usePatternPlayer(pattern: Pattern, bpm: number, metronome: boole
     const cur = latest.current;
     let playbackStage = 'подготовка';
     try {
-      playbackStage = 'настройка аудиосессии';
-      await ensureAudioMode();
-      if (my !== tokenRef.current) return;
-      playbackStage = 'генерация ритма';
-      const rendered = renderLoopCached(cur.pattern, cur.bpm, cur.metronome);
-      playbackStage = 'запись WAV в кэш';
-      const stored = await persistCached(rendered.wav);
+      const prepared = await prepareLessonStartup(
+        async () => {
+          if (my !== tokenRef.current) {
+            throw new Error('Запуск ритма отменён перед подготовкой WAV.');
+          }
+          playbackStage = 'генерация ритма';
+          const rendered = renderLoopCached(cur.pattern, cur.bpm, cur.metronome);
+          playbackStage = 'запись WAV в кэш';
+          const stored = await persistCached(rendered.wav);
+          if (my !== tokenRef.current) {
+            stored.dispose();
+            throw new Error('Запуск ритма отменён после подготовки WAV.');
+          }
+          return { rendered, stored, dispose: () => stored.dispose() };
+        },
+        () => {
+          playbackStage = 'настройка аудиосессии';
+          return ensureAudioMode();
+        },
+        { audio: 'подготовка WAV ритма', session: 'настройка аудиосессии' },
+      );
+      const { rendered, stored } = prepared;
       if (my !== tokenRef.current) {
-        stored.dispose();
+        prepared.dispose();
         return;
       }
       storedRef.current = stored;
@@ -229,7 +245,8 @@ export function usePatternPlayer(pattern: Pattern, bpm: number, metronome: boole
       }, 40);
     } catch (error) {
       if (my === tokenRef.current) {
-        setError(describeAudioPlaybackFailure(playbackStage, error));
+        const failureStage = error instanceof LessonStartupPreparationError ? error.stage : playbackStage;
+        setError(describeAudioPlaybackFailure(failureStage, error));
         stop();
       }
     }

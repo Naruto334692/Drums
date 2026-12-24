@@ -5,6 +5,7 @@ const player = fs.readFileSync('src/lib/player.ts', 'utf8');
 const readiness = fs.readFileSync('src/music/audioPlayerReadiness.ts', 'utf8');
 const playbackGate = fs.readFileSync('src/music/audioPlaybackGate.ts', 'utf8');
 const piecePlayer = fs.readFileSync('src/lib/piecePlayer.ts', 'utf8');
+const lessonStartup = fs.readFileSync('src/music/lessonStartup.ts', 'utf8');
 const rhythmScreen = fs.readFileSync('src/app/rhythm/[id].tsx', 'utf8');
 const pieceScreen = fs.readFileSync('src/app/piece/[inst]/[n].tsx', 'utf8');
 
@@ -112,9 +113,26 @@ check('Both lesson players cancel pending readiness waits during teardown',
   piecePlayer.includes('readinessAbortRef.current?.abort()') &&
   player.includes('10000, readinessController.signal') &&
   piecePlayer.includes('10000, readinessController.signal'));
-check('Cancelled starts skip WAV rendering after audio-session setup',
-  /await ensureAudioMode\(\);\s*if \(my !== tokenRef\.current\) return;\s*playbackStage = 'генерация ритма';\s*const rendered = renderLoopCached/.test(player) &&
-  /await ensureAudioMode\(\);\s*if \(my !== tokenRef\.current\) return;\s*playbackStage = 'генерация мелодии';\s*const rendered: Rendered = renderPieceCached/.test(piecePlayer));
+check('Both lesson players overlap audio-session setup with WAV generation and cache persistence',
+  player.includes('const prepared = await prepareLessonStartup(') &&
+  piecePlayer.includes('const prepared = await prepareLessonStartup(') &&
+  player.includes('return ensureAudioMode();') &&
+  piecePlayer.includes('return ensureAudioMode();') &&
+  player.includes('renderLoopCached(cur.pattern, cur.bpm, cur.metronome)') &&
+  piecePlayer.includes('renderPieceCached(cur.score, cur.bpm, cur.metronome, cur.timbre)') &&
+  player.includes('await persistCached(rendered.wav)') &&
+  piecePlayer.includes('await persistCached(rendered.wav)'));
+check('Parallel startup waits for both prerequisites and disposes the WAV lease when session setup fails',
+  lessonStartup.includes('Promise.allSettled') &&
+  lessonStartup.includes('audioResult.value.dispose()') &&
+  lessonStartup.includes('sessionResult.status === \'rejected\'') &&
+  player.includes('prepared.dispose();') &&
+  piecePlayer.includes('prepared.dispose();'));
+check('Parallel startup preserves precise stage diagnostics for both preparation paths',
+  player.includes('error instanceof LessonStartupPreparationError ? error.stage : playbackStage') &&
+  piecePlayer.includes('error instanceof LessonStartupPreparationError ? error.stage : playbackStage') &&
+  lessonStartup.includes('подготовка WAV') &&
+  lessonStartup.includes('настройка аудиосессии'));
 check('Both lesson players stop when navigation focus is lost',
   player.includes("import { useFocusEffect } from 'expo-router';") &&
   piecePlayer.includes("import { useFocusEffect } from 'expo-router';") &&
@@ -151,11 +169,13 @@ check('Player errors are surfaced in both lesson screens',
 
 
 
-check('both lesson players label the stage where playback fails',
+check('both lesson players label the actual startup stage where playback fails',
   player.includes("let playbackStage = 'подготовка';") &&
   piecePlayer.includes("let playbackStage = 'подготовка';") &&
-  player.includes('describeAudioPlaybackFailure(playbackStage, error)') &&
-  piecePlayer.includes('describeAudioPlaybackFailure(playbackStage, error)'));
+  player.includes('const failureStage = error instanceof LessonStartupPreparationError ? error.stage : playbackStage;') &&
+  piecePlayer.includes('const failureStage = error instanceof LessonStartupPreparationError ? error.stage : playbackStage;') &&
+  player.includes('describeAudioPlaybackFailure(failureStage, error)') &&
+  piecePlayer.includes('describeAudioPlaybackFailure(failureStage, error)'));
 check('both lesson players keep native runtime errors separate from initial startup failures',
   player.includes("describeAudioPlaybackFailure('активное воспроизведение'") &&
   piecePlayer.includes("describeAudioPlaybackFailure('активное воспроизведение'") &&
