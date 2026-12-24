@@ -36,8 +36,8 @@ export default function HomeScreen() {
   const menuGlow = {
     borderColor: c.accent,
     shadowColor: c.accent,
-    shadowOpacity: 0.2,
-    shadowRadius: 12,
+    shadowOpacity: 0.16,
+    shadowRadius: 9,
     shadowOffset: { width: 0, height: 0 },
     elevation: 4,
   };
@@ -47,9 +47,9 @@ export default function HomeScreen() {
 
   return (
     <Screen lightningBackground>
-      <View style={{ gap: 10, paddingTop: 4 }}>
+      <View style={{ gap: 8, paddingTop: 2 }}>
         <T v="eyebrow">Школа музыки в телефоне</T>
-        <T v="h1" accessibilityRole="header" style={{ fontSize: 36, lineHeight: 40 }}>
+        <T v="h1" accessibilityRole="header" style={{ fontSize: 34, lineHeight: 38 }}>
           Music Master
         </T>
         <T>
@@ -91,8 +91,8 @@ export default function HomeScreen() {
 
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
         {TILES.map((t) => (
-          <Card key={t.route} onPress={() => router.push(t.route)} accessibilityLabel={`${t.title}: ${t.text}`} style={[menuGlow, { flexBasis: '47%', flexGrow: 1, gap: 6, minHeight: 112 }]}>
-            <Icon name={t.icon} color={c.ink} size={26} />
+          <Card key={t.route} onPress={() => router.push(t.route)} accessibilityLabel={`${t.title}: ${t.text}`} style={[menuGlow, { flexBasis: '47%', flexGrow: 1, gap: 5, minHeight: 100 }]}>
+            <Icon name={t.icon} color={c.ink} size={24} />
             <T v="h3">{t.title}</T>
             <T v="small" muted>
               {t.text}
