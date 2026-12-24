@@ -8,8 +8,12 @@ const KEY = 'barabany.v1';
 export const MIN_TEMPO = 40;
 export const MAX_TEMPO = 160;
 
+type Appearance = 'dark' | 'light';
+
 interface Saved {
   learned: number[];
+  appearance?: Appearance;
+  limeGlow?: boolean;
   tempo: number;
   metronome: boolean;
   /** ИИ-учитель включён */
@@ -21,6 +25,8 @@ interface Saved {
 
 interface Store {
   ready: boolean;
+  appearance: Appearance;
+  limeGlow: boolean;
   learned: Set<number>;
   tempo: number;
   metronome: boolean;
@@ -29,6 +35,8 @@ interface Store {
   model: string;
   /** Ключ нейросети, введённый пользователем; лежит в защищённом хранилище телефона */
   apiKey: string;
+  setAppearance: (mode: Appearance) => void;
+  setLimeGlow: (on: boolean) => void;
   setTeacher: (on: boolean) => void;
   setNeural: (on: boolean) => void;
   setModel: (m: string) => void;
@@ -46,6 +54,8 @@ export const clampTempo = (v: number) => Math.max(MIN_TEMPO, Math.min(MAX_TEMPO,
 
 export function StoreProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false);
+  const [appearance, setAppearanceState] = useState<Appearance>('dark');
+  const [limeGlow, setLimeGlowState] = useState(true);
   const [learned, setLearned] = useState<Set<number>>(new Set());
   const [tempo, setTempoState] = useState(70);
   const [metronome, setMetronomeState] = useState(true);
@@ -63,6 +73,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         const raw = await AsyncStorage.getItem(KEY);
         if (raw && alive) {
           const s = JSON.parse(raw) as Partial<Saved>;
+          if (s.appearance === 'dark' || s.appearance === 'light') setAppearanceState(s.appearance);
+          if (typeof s.limeGlow === 'boolean') setLimeGlowState(s.limeGlow);
           if (Array.isArray(s.learned)) setLearned(new Set(s.learned.filter((n) => Number.isInteger(n))));
           if (typeof s.tempo === 'number') setTempoState(clampTempo(s.tempo));
           if (typeof s.metronome === 'boolean') setMetronomeState(s.metronome);
@@ -87,9 +99,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!loaded.current) return;
-    const s: Saved = { learned: [...learned].sort((a, b) => a - b), tempo, metronome, teacher, neural, model };
+    const s: Saved = { learned: [...learned].sort((a, b) => a - b), tempo, metronome, teacher, neural, model, appearance, limeGlow };
     AsyncStorage.setItem(KEY, JSON.stringify(s)).catch(() => undefined);
-  }, [learned, tempo, metronome, teacher, neural, model]);
+  }, [learned, tempo, metronome, teacher, neural, model, appearance, limeGlow]);
 
   const setApiKey = useCallback(async (k: string) => {
     const v = cleanKey(k);
@@ -111,6 +123,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const value = useMemo<Store>(
     () => ({
       ready,
+      appearance,
+      limeGlow,
       learned,
       tempo,
       metronome,
@@ -118,6 +132,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       neural,
       model,
       apiKey,
+      setAppearance: setAppearanceState,
+      setLimeGlow: setLimeGlowState,
       setTeacher: setTeacherState,
       setNeural: setNeuralState,
       setModel: (m: string) => setModelState(m.trim().slice(0, 80) || DEFAULT_MODEL),
@@ -127,7 +143,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setMetronome: setMetronomeState,
       resetProgress: () => setLearned(new Set()),
     }),
-    [ready, learned, tempo, metronome, teacher, neural, model, apiKey, setApiKey, toggleLearned],
+    [ready, appearance, limeGlow, learned, tempo, metronome, teacher, neural, model, apiKey, setApiKey, toggleLearned],
   );
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
