@@ -140,6 +140,7 @@ jobs:
         run: |
           node scripts/studio-layout-check.js
           node scripts/studio-startup-performance-check.js
+          node scripts/theme-appearance-check.js
 
       - name: Собрать страницу трека с метрономом
         run: node scripts/build-track.js
