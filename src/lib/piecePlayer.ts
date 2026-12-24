@@ -117,6 +117,12 @@ export function usePiecePlayer(id: string, score: Score, bpm: number, metronome:
       storedRef.current = stored;
       const readinessController = new AbortController();
       readinessAbortRef.current = readinessController;
+      const initialRange = getLessonLoopRange(
+        rendered.onsets,
+        cur.loopStartIndex,
+        cur.loopEndIndex,
+        rendered.loopSec,
+      );
       let player: AudioPlayer;
       const createInstrumentPlayer = (source: Stored, fallback: boolean): AudioPlayer => {
         playbackStage = fallback ? 'создание резервного моно аудиоплеера' : 'создание стерео аудиоплеера';
@@ -141,6 +147,83 @@ export function usePiecePlayer(id: string, score: Score, bpm: number, metronome:
         previousStored?.dispose();
       };
 
+      // A fallback is useful only when the complete native startup succeeds:
+      // player creation and WAV loading alone do not guarantee that play() works.
+      const startInstrumentAttempt = async (source: Stored, fallback: boolean): Promise<AudioPlayer> => {
+        const attemptPlayer = createInstrumentPlayer(source, fallback);
+        playbackStage = fallback ? 'загрузка резервного моно WAV' : 'загрузка стерео WAV в аудиоплеер';
+        await waitForAudioPlayerReady(attemptPlayer, 10000, readinessController.signal);
+        if (my !== tokenRef.current) {
+          throw new Error('Запуск урока отменён во время загрузки аудио.');
+        }
+
+        let playbackWasActive = false;
+        let startupComplete = false;
+        let startupError: Error | null = null;
+        playbackStage = 'подписка на статус аудиоплеера';
+        const statusSubscription = attemptPlayer.addListener('playbackStatusUpdate', (status) => {
+          if (playerRef.current !== attemptPlayer) return;
+          if (status.error) {
+            const nativeError = new Error(status.error);
+            if (!startupComplete) {
+              startupError = nativeError;
+              return;
+            }
+            setError(describeAudioPlaybackFailure('активное воспроизведение', nativeError));
+            stop();
+            return;
+          }
+          if (status.playing) {
+            playbackWasActive = true;
+          } else if (shouldTreatPlaybackStopAsInterruption(status, playbackWasActive) && playingRef.current) {
+            // Buffering is temporary; a real pause after playback began means the OS interrupted audio.
+            setError('Воспроизведение прервано системой. Нажми «Пуск», чтобы продолжить.');
+            stop();
+          }
+        });
+
+        if (my === tokenRef.current && playerRef.current === attemptPlayer) {
+          statusSubscriptionRef.current = statusSubscription;
+        } else {
+          statusSubscription.remove();
+        }
+
+        if (startupError) throw startupError;
+        playbackStage = 'настройка скорости воспроизведения';
+        configureLessonPlaybackRate(attemptPlayer, cur.speed);
+        playbackStage = 'подготовка позиции упражнения';
+        if (initialRange) {
+          await attemptPlayer.seekTo(initialRange.startSec);
+        }
+        if (my !== tokenRef.current) {
+          throw new Error('Запуск урока отменён перед началом воспроизведения.');
+        }
+        if (startupError) throw startupError;
+
+        playbackStage = 'запуск аудио';
+        attemptPlayer.play();
+        playbackStage = 'подтверждение запуска';
+        await waitForPlaybackStart(
+          () => attemptPlayer.playing,
+          (listener) => attemptPlayer.addListener('playbackStatusUpdate', listener),
+          5000,
+          readinessController.signal,
+          () => startupError,
+        );
+        playbackStage = 'проверка движения аудиопозиции';
+        await waitForPlaybackProgress(
+          () => attemptPlayer.currentTime,
+          (listener) => attemptPlayer.addListener('playbackStatusUpdate', listener),
+          3000,
+          0.02,
+          readinessController.signal,
+          () => startupError,
+        );
+        if (startupError) throw startupError;
+        startupComplete = true;
+        return attemptPlayer;
+      };
+
       player = await runWithInstrumentMonoFallback({
         canRetry: () => canRetryInstrumentMonoPlayback({
           platform: Platform.OS,
@@ -148,12 +231,7 @@ export function usePiecePlayer(id: string, score: Score, bpm: number, metronome:
           requestIsCurrent: my === tokenRef.current,
           sourceChannels: inspectPcmWav(rendered.wav).channels,
         }),
-        tryStereo: async () => {
-          const stereoPlayer = createInstrumentPlayer(stored, false);
-          playbackStage = 'загрузка стерео WAV в аудиоплеер';
-          await waitForAudioPlayerReady(stereoPlayer, 10000, readinessController.signal);
-          return stereoPlayer;
-        },
+        tryStereo: () => startInstrumentAttempt(stored, false),
         releaseFailedAttempt: releasePlayerForRetry,
         tryMono: async () => {
           playbackStage = 'подготовка резервного моно WAV';
@@ -163,72 +241,11 @@ export function usePiecePlayer(id: string, score: Score, bpm: number, metronome:
             throw new Error('Запуск урока отменён до создания резервного аудиоплеера.');
           }
           storedRef.current = monoStored;
-          const monoPlayer = createInstrumentPlayer(monoStored, true);
-          playbackStage = 'загрузка резервного моно WAV';
-          await waitForAudioPlayerReady(monoPlayer, 10000, readinessController.signal);
-          return monoPlayer;
+          return startInstrumentAttempt(monoStored, true);
         },
       });
       if (my !== tokenRef.current) return;
 
-      let playbackWasActive = false;
-      playbackStage = 'подписка на статус аудиоплеера';
-      const statusSubscription = player.addListener('playbackStatusUpdate', (status) => {
-        if (playerRef.current !== player) return;
-        if (status.error) {
-          setError(describeAudioPlaybackFailure('активное воспроизведение', new Error(status.error)));
-          stop();
-          return;
-        }
-        if (status.playing) {
-          playbackWasActive = true;
-        } else if (shouldTreatPlaybackStopAsInterruption(status, playbackWasActive) && playingRef.current) {
-          // Buffering is temporary; a real pause after playback began means the OS interrupted audio.
-          setError('Воспроизведение прервано системой. Нажми «Пуск», чтобы продолжить.');
-          stop();
-        }
-      });
-
-      if (my === tokenRef.current && playerRef.current === player) {
-        statusSubscriptionRef.current = statusSubscription;
-      } else {
-        statusSubscription.remove();
-      }
-
-      playbackStage = 'настройка скорости воспроизведения';
-      configureLessonPlaybackRate(player, cur.speed);
-      playbackStage = 'подготовка позиции упражнения';
-      const initialRange = getLessonLoopRange(
-        rendered.onsets,
-        cur.loopStartIndex,
-        cur.loopEndIndex,
-        rendered.loopSec,
-      );
-      if (initialRange) {
-        await player.seekTo(initialRange.startSec);
-      }
-      if (my !== tokenRef.current) return;
-
-      playbackStage = 'запуск аудио';
-      player.play();
-      playbackStage = 'подтверждение запуска';
-      await waitForPlaybackStart(
-        () => player.playing,
-        (listener) => player.addListener('playbackStatusUpdate', listener),
-        5000,
-        readinessController.signal,
-      );
-      playbackStage = 'проверка движения аудиопозиции';
-      await waitForPlaybackProgress(
-        () => player.currentTime,
-        (listener) => player.addListener('playbackStatusUpdate', listener),
-        3000,
-        0.02,
-        readinessController.signal,
-      );
-      if (readinessAbortRef.current === readinessController) readinessAbortRef.current = null;
-      if (my !== tokenRef.current) return;
-      setPreparing(false);
       playbackStage = 'циклическое воспроизведение';
       previousPositionRef.current = initialRange?.startSec ?? 0;
       timerRef.current = setInterval(() => {
