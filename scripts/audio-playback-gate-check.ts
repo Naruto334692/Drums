@@ -97,6 +97,26 @@ async function main(): Promise<void> {
   check('advancing timeline confirms audio progress', progressResolved);
   check('progress listener is removed after success', progress.count === 0);
 
+  const nativeProgressFailure = makeEmitter();
+  let nativeProgressError: Error | null = null;
+  let nativeProgressMessage = '';
+  const nativeProgressWait = waitForPlaybackProgress(
+    () => 0,
+    nativeProgressFailure.subscribe,
+    1000,
+    0.02,
+    undefined,
+    () => nativeProgressError,
+  ).catch((error: unknown) => {
+    nativeProgressMessage = error instanceof Error ? error.message : String(error);
+  });
+  nativeProgressError = new Error('native decoder stopped advancing');
+  nativeProgressFailure.emit();
+  await nativeProgressWait;
+  check('native timeline errors reject immediately instead of waiting for a stall timeout',
+    nativeProgressMessage.includes('native decoder stopped advancing'));
+  check('native timeline error removes its playback listener', nativeProgressFailure.count === 0);
+
   const stalled = makeEmitter();
   let stalledError = '';
   try {
