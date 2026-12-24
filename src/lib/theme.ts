@@ -53,6 +53,13 @@ export function useTheme(): Palette {
   return cyber;
 }
 
+/** Modern native UI typography: Avenir Next on iOS and Android's clean sans family. */
+export const UI_FONT: string = Platform.select({
+  ios: 'Avenir Next',
+  android: 'sans-serif',
+  default: 'system-ui',
+});
+
 export const MONO: string = Platform.select({
   ios: 'Menlo',
   android: 'monospace',
