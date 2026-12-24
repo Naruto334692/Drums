@@ -75,20 +75,27 @@ check('Android instrument lessons use the shared, tested eligibility policy and 
 check('Both lesson players configure regular native playback status updates',
   player.includes('createAudioPlayer({ uri: stored.uri }, { updateInterval: 200 })') &&
   piecePlayer.includes('createAudioPlayer({ uri: source.uri }, { updateInterval: 200 })') &&
-  piecePlayer.includes("const statusSubscription = player.addListener('playbackStatusUpdate'") &&
-  piecePlayer.indexOf("const statusSubscription = player.addListener('playbackStatusUpdate'") >
-    piecePlayer.indexOf('await waitForAudioPlayerReady(player, 10000, readinessController.signal)'));
+  piecePlayer.includes("const statusSubscription = attemptPlayer.addListener('playbackStatusUpdate'") &&
+  piecePlayer.indexOf("const statusSubscription = attemptPlayer.addListener('playbackStatusUpdate'") >
+    piecePlayer.indexOf('await waitForAudioPlayerReady(attemptPlayer, 10000, readinessController.signal)'));
+check('Instrument mono fallback covers native playback start and timeline validation, not only WAV loading',
+  piecePlayer.includes('const startInstrumentAttempt = async (source: Stored, fallback: boolean)') &&
+  piecePlayer.includes('tryStereo: () => startInstrumentAttempt(stored, false)') &&
+  piecePlayer.includes('return startInstrumentAttempt(monoStored, true)') &&
+  piecePlayer.includes('() => startupError') &&
+  piecePlayer.includes('await waitForPlaybackStart(') &&
+  piecePlayer.includes('await waitForPlaybackProgress('));
 check('Both lesson players wait until the playback timeline advances',
   player.includes('await waitForPlaybackProgress(') && piecePlayer.includes('await waitForPlaybackProgress(') &&
-  player.includes('() => player.currentTime') && piecePlayer.includes('() => player.currentTime'));
+  player.includes('() => player.currentTime') && piecePlayer.includes('() => attemptPlayer.currentTime') && piecePlayer.includes('() => player.currentTime'));
 check('Both lesson players wait for native playback to become active after play()',
   player.includes('await waitForPlaybackStart(') && piecePlayer.includes('await waitForPlaybackStart(') &&
-  player.includes('() => player.playing') && piecePlayer.includes('() => player.playing') &&
+  player.includes('() => player.playing') && piecePlayer.includes('() => attemptPlayer.playing') &&
   player.includes('readinessController.signal') && piecePlayer.includes('readinessController.signal'));
 check('Both lesson players wait until Expo Audio reports the WAV source loaded',
   player.includes('await waitForAudioPlayerReady(player, 10000, readinessController.signal)') &&
-  piecePlayer.includes('await waitForAudioPlayerReady(stereoPlayer, 10000, readinessController.signal)') &&
-  piecePlayer.includes('await waitForAudioPlayerReady(monoPlayer, 10000, readinessController.signal)'));
+  piecePlayer.includes('await waitForAudioPlayerReady(attemptPlayer, 10000, readinessController.signal)') &&
+  piecePlayer.includes("fallback ? 'загрузка резервного моно WAV' : 'загрузка стерео WAV в аудиоплеер'"));
 check('Player readiness has timeout, load-error and cancellation paths in the dedicated helper',
   player.includes("import { waitForAudioPlayerReady } from '../music/audioPlayerReadiness'") &&
   readiness.includes('status.isLoaded') && readiness.includes('status.error') &&
@@ -123,9 +130,9 @@ check('both lesson players ignore temporary native buffering when detecting inte
   audioOutput.includes('status.mediaServicesDidReset !== true'));
 check('Manually created Expo Audio players remove their primary status subscription before release',
   player.includes("const statusSubscription = player.addListener('playbackStatusUpdate'") &&
-  piecePlayer.includes("const statusSubscription = player.addListener('playbackStatusUpdate'") &&
+  piecePlayer.includes("const statusSubscription = attemptPlayer.addListener('playbackStatusUpdate'") &&
   player.includes('if (my === tokenRef.current && playerRef.current === player)') &&
-  piecePlayer.includes('if (my === tokenRef.current && playerRef.current === player)') &&
+  piecePlayer.includes('if (my === tokenRef.current && playerRef.current === attemptPlayer)') &&
   player.includes('statusSubscription.remove();') &&
   piecePlayer.includes('statusSubscription.remove();') &&
   player.includes('statusSubscriptionRef.current?.remove();') &&
