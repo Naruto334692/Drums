@@ -18,7 +18,7 @@ const checks = [
     (template.match(/<script type="module">/g) || []).length === 2 &&
     (html.match(/<script type="module">/g) || []).length === 2 &&
     html.indexOf('/*__ENGINE__*/') === -1 &&
-    html.indexOf('window.StudioEngine') < html.indexOf('window.StudioApp')],
+    html.indexOf('globalThis.StudioEngine') >= 0 && html.indexOf('globalThis.StudioEngine') < html.indexOf('var E = window.StudioEngine')],
   ['Инициализация интерфейса ждёт два кадра, чтобы WebView успел показать экран',
     app.includes('window.requestAnimationFrame(function () {\n      window.requestAnimationFrame(init);') &&
     !/\n\s*init\(\);\s*\n/.test(app)],
