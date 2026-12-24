@@ -169,11 +169,13 @@ check('Player errors are surfaced in both lesson screens',
 
 
 
-check('both lesson players label the stage where playback fails',
+check('both lesson players label the actual startup stage where playback fails',
   player.includes("let playbackStage = 'подготовка';") &&
   piecePlayer.includes("let playbackStage = 'подготовка';") &&
-  player.includes('describeAudioPlaybackFailure(playbackStage, error)') &&
-  piecePlayer.includes('describeAudioPlaybackFailure(playbackStage, error)'));
+  player.includes('const failureStage = error instanceof LessonStartupPreparationError ? error.stage : playbackStage;') &&
+  piecePlayer.includes('const failureStage = error instanceof LessonStartupPreparationError ? error.stage : playbackStage;') &&
+  player.includes('describeAudioPlaybackFailure(failureStage, error)') &&
+  piecePlayer.includes('describeAudioPlaybackFailure(failureStage, error)'));
 check('both lesson players keep native runtime errors separate from initial startup failures',
   player.includes("describeAudioPlaybackFailure('активное воспроизведение'") &&
   piecePlayer.includes("describeAudioPlaybackFailure('активное воспроизведение'") &&
