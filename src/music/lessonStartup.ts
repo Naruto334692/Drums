@@ -37,15 +37,20 @@ export async function prepareLessonStartup<T extends DisposableLessonAudio>(
     session: 'настройка аудиосессии',
   },
 ): Promise<T> {
-  const audioPromise = Promise.resolve()
-    .then(prepareAudio)
-    .catch((error: unknown) => {
-      throw new LessonStartupPreparationError(stages.audio, error);
-    });
   const sessionPromise = Promise.resolve()
     .then(prepareSession)
     .catch((error: unknown) => {
       throw new LessonStartupPreparationError(stages.session, error);
+    });
+
+  // Give the session callback one microtask to dispatch its native operation
+  // before the synchronous WAV renderer starts occupying the JS thread.
+  await Promise.resolve();
+
+  const audioPromise = Promise.resolve()
+    .then(prepareAudio)
+    .catch((error: unknown) => {
+      throw new LessonStartupPreparationError(stages.audio, error);
     });
 
   const [audioResult, sessionResult] = await Promise.allSettled([
