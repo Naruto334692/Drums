@@ -11,11 +11,14 @@ export function waitForPlaybackStart(
   subscribe: (listener: () => void) => AudioPlaybackSubscription,
   timeoutMs = 5_000,
   signal?: AbortSignal,
+  getError?: () => Error | null,
 ): Promise<void> {
   if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
     return Promise.reject(new RangeError('Тайм-аут запуска плеера должен быть положительным.'));
   }
   if (signal?.aborted) return Promise.reject(new Error('Запуск аудио отменён.'));
+  const initialError = getError?.();
+  if (initialError) return Promise.reject(initialError);
   if (isPlaying()) return Promise.resolve();
 
   return new Promise<void>((resolve, reject) => {
@@ -35,7 +38,9 @@ export function waitForPlaybackStart(
     const onAbort = () => finish(new Error('Запуск аудио отменён.'));
     const check = () => {
       try {
-        if (isPlaying()) finish();
+        const nativeError = getError?.();
+        if (nativeError) finish(nativeError);
+        else if (isPlaying()) finish();
       } catch (error) {
         finish(error instanceof Error ? error : new Error(String(error)));
       }
@@ -68,12 +73,15 @@ export function waitForPlaybackProgress(
   timeoutMs = 3_000,
   minimumDeltaSeconds = 0.02,
   signal?: AbortSignal,
+  getError?: () => Error | null,
 ): Promise<void> {
   if (!Number.isFinite(timeoutMs) || timeoutMs <= 0 ||
       !Number.isFinite(minimumDeltaSeconds) || minimumDeltaSeconds <= 0) {
     return Promise.reject(new RangeError('Параметры проверки аудиопотока должны быть положительными.'));
   }
   if (signal?.aborted) return Promise.reject(new Error('Проверка аудиопотока отменена.'));
+  const initialError = getError?.();
+  if (initialError) return Promise.reject(initialError);
   let initialTime: number;
   try {
     initialTime = readTime();
@@ -101,6 +109,11 @@ export function waitForPlaybackProgress(
     const onAbort = () => finish(new Error('Проверка аудиопотока отменена.'));
     const check = () => {
       try {
+        const nativeError = getError?.();
+        if (nativeError) {
+          finish(nativeError);
+          return;
+        }
         const currentTime = readTime();
         if (!Number.isFinite(currentTime) || currentTime < 0) {
           finish(new Error('Плеер вернул некорректную позицию аудио.'));

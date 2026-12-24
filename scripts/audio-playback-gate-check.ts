@@ -42,6 +42,25 @@ async function main(): Promise<void> {
   check('playing status resolves the wait', resolved);
   check('listener is removed after successful start', start.count === 0);
 
+  const nativeStartFailure = makeEmitter();
+  let nativeStartError: Error | null = null;
+  let nativeStartMessage = '';
+  const nativeStartWait = waitForPlaybackStart(
+    () => false,
+    nativeStartFailure.subscribe,
+    1000,
+    undefined,
+    () => nativeStartError,
+  ).catch((error: unknown) => {
+    nativeStartMessage = error instanceof Error ? error.message : String(error);
+  });
+  nativeStartError = new Error('native player rejected stereo start');
+  nativeStartFailure.emit();
+  await nativeStartWait;
+  check('native startup errors reject immediately instead of waiting for the startup timeout',
+    nativeStartMessage.includes('native player rejected stereo start'));
+  check('native startup error removes its playback listener', nativeStartFailure.count === 0);
+
   const timeout = makeEmitter();
   let timedOut = false;
   try {
@@ -77,6 +96,26 @@ async function main(): Promise<void> {
   await progressWait;
   check('advancing timeline confirms audio progress', progressResolved);
   check('progress listener is removed after success', progress.count === 0);
+
+  const nativeProgressFailure = makeEmitter();
+  let nativeProgressError: Error | null = null;
+  let nativeProgressMessage = '';
+  const nativeProgressWait = waitForPlaybackProgress(
+    () => 0,
+    nativeProgressFailure.subscribe,
+    1000,
+    0.02,
+    undefined,
+    () => nativeProgressError,
+  ).catch((error: unknown) => {
+    nativeProgressMessage = error instanceof Error ? error.message : String(error);
+  });
+  nativeProgressError = new Error('native decoder stopped advancing');
+  nativeProgressFailure.emit();
+  await nativeProgressWait;
+  check('native timeline errors reject immediately instead of waiting for a stall timeout',
+    nativeProgressMessage.includes('native decoder stopped advancing'));
+  check('native timeline error removes its playback listener', nativeProgressFailure.count === 0);
 
   const stalled = makeEmitter();
   let stalledError = '';

@@ -68,6 +68,23 @@ async function main(): Promise<void> {
     events.join(',') === 'stereo,release-stereo,mono');
   check('successful mono fallback returns a ready player', fallbackResult === 'mono-ready');
 
+  const startupEvents: string[] = [];
+  const startupFallback = await runWithInstrumentMonoFallback({
+    canRetry: () => true,
+    tryStereo: async () => {
+      startupEvents.push('stereo-create-load-play');
+      throw new Error('stereo playback never started');
+    },
+    releaseFailedAttempt: () => { startupEvents.push('release-stereo-player-and-file'); },
+    tryMono: async () => {
+      startupEvents.push('mono-create-load-play');
+      return 'mono-playing';
+    },
+  });
+  check('mono fallback can recover failures from the complete stereo startup sequence',
+    startupFallback === 'mono-playing' &&
+    startupEvents.join(',') === 'stereo-create-load-play,release-stereo-player-and-file,mono-create-load-play');
+
   const failureEvents: string[] = [];
   let combinedFailure = false;
   try {
