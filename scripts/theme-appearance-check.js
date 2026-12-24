@@ -6,6 +6,8 @@ const lightning = fs.readFileSync('src/components/LightningBackdrop.tsx', 'utf8'
 const ui = fs.readFileSync('src/components/ui.tsx', 'utf8');
 const settings = fs.readFileSync('src/app/(tabs)/more.tsx', 'utf8');
 const layout = fs.readFileSync('src/app/_layout.tsx', 'utf8');
+const studioTemplate = fs.readFileSync('src/studio/template.html', 'utf8');
+const studioView = fs.readFileSync('src/studio/StudioView.tsx', 'utf8');
 
 const checks = [
   ['Выбор темы и подсветки сохраняется в локальных настройках', 
@@ -36,6 +38,13 @@ const checks = [
     settings.includes("setAppearance('light')")],
   ['Цвет системной строки состояния следует выбранной теме',
     layout.includes("style={c.darkMode ? 'light' : 'dark'}")],
+  ['WebView студии получает выбор темы и содержит стили светлого интерфейса',
+    studioView.includes("document.documentElement.dataset.theme=") &&
+    studioTemplate.includes(':root[data-theme="light"]') &&
+    studioTemplate.includes('color-scheme: light')],
+  ['Встроенная студия также получает усиленную нижнюю лаймовую подсветку',
+    studioTemplate.includes('rgba(168,255,0,.12)') &&
+    studioTemplate.includes('rgba(118,190,28,.16)')],
   ['Размер вспомогательного текста повышен для читаемости',
     ui.includes('body: { fontSize: 15, lineHeight: 21 }') &&
     ui.includes('small: { fontSize: 13, lineHeight: 18 }')],
