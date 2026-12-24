@@ -3,6 +3,7 @@ import { canRetryInstrumentMonoPlayback, runWithInstrumentMonoFallback } from '.
 
 const player = fs.readFileSync('src/lib/player.ts', 'utf8');
 const readiness = fs.readFileSync('src/music/audioPlayerReadiness.ts', 'utf8');
+const playbackGate = fs.readFileSync('src/music/audioPlaybackGate.ts', 'utf8');
 const piecePlayer = fs.readFileSync('src/lib/piecePlayer.ts', 'utf8');
 const rhythmScreen = fs.readFileSync('src/app/rhythm/[id].tsx', 'utf8');
 const pieceScreen = fs.readFileSync('src/app/piece/[inst]/[n].tsx', 'utf8');
@@ -79,8 +80,8 @@ check('Both lesson players configure regular native playback status updates',
   piecePlayer.indexOf("const statusSubscription = attemptPlayer.addListener('playbackStatusUpdate'") >
     piecePlayer.indexOf('await waitForAudioPlayerReady(attemptPlayer, 10000, readinessController.signal)'));
 check('Playback gates propagate a native error immediately when one is reported',
-  c.includes('getError?: () => Error | null') &&
-  c.includes('const nativeError = getError?.()') &&
+  playbackGate.includes('getError?: () => Error | null') &&
+  playbackGate.includes('const nativeError = getError?.()') &&
   piecePlayer.includes('() => startupError'));
 check('Instrument mono fallback covers native playback start and timeline validation, not only WAV loading',
   piecePlayer.includes('const startInstrumentAttempt = async (source: Stored, fallback: boolean)') &&
