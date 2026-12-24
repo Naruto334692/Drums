@@ -82,7 +82,7 @@ export function waitForPlaybackProgress(
   if (signal?.aborted) return Promise.reject(new Error('Проверка аудиопотока отменена.'));
   const initialError = getError?.();
   if (initialError) return Promise.reject(initialError);
-  let initialTime;
+  let initialTime: number;
   try {
     initialTime = readTime();
   } catch (error) {
