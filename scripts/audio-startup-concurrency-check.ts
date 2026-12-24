@@ -45,8 +45,8 @@ async function main(): Promise<void> {
   });
 
   await flush();
-  check('WAV preparation and audio-session setup both start without serial waiting',
-    started.includes('audio') && started.includes('session'));
+  check('native audio-session setup is dispatched before synchronous WAV rendering starts',
+    started[0] === 'session' && started[1] === 'audio');
   audioGate.resolve({ uri: 'file://lesson.wav', dispose() {} });
   await flush();
   check('player preparation waits for audio-session setup even when WAV is ready',
