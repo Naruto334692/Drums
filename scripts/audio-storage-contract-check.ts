@@ -78,6 +78,10 @@ check('Both lesson players configure regular native playback status updates',
   piecePlayer.includes("const statusSubscription = attemptPlayer.addListener('playbackStatusUpdate'") &&
   piecePlayer.indexOf("const statusSubscription = attemptPlayer.addListener('playbackStatusUpdate'") >
     piecePlayer.indexOf('await waitForAudioPlayerReady(attemptPlayer, 10000, readinessController.signal)'));
+check('Playback gates propagate a native error immediately when one is reported',
+  c.includes('getError?: () => Error | null') &&
+  c.includes('const nativeError = getError?.()') &&
+  piecePlayer.includes('() => startupError'));
 check('Instrument mono fallback covers native playback start and timeline validation, not only WAV loading',
   piecePlayer.includes('const startInstrumentAttempt = async (source: Stored, fallback: boolean)') &&
   piecePlayer.includes('tryStereo: () => startInstrumentAttempt(stored, false)') &&
@@ -87,7 +91,7 @@ check('Instrument mono fallback covers native playback start and timeline valida
   piecePlayer.includes('await waitForPlaybackProgress('));
 check('Both lesson players wait until the playback timeline advances',
   player.includes('await waitForPlaybackProgress(') && piecePlayer.includes('await waitForPlaybackProgress(') &&
-  player.includes('() => player.currentTime') && piecePlayer.includes('() => attemptPlayer.currentTime') && piecePlayer.includes('() => player.currentTime'));
+  player.includes('() => player.currentTime') && piecePlayer.includes('() => attemptPlayer.currentTime') && piecePlayer.includes('const pos = player.currentTime'));
 check('Both lesson players wait for native playback to become active after play()',
   player.includes('await waitForPlaybackStart(') && piecePlayer.includes('await waitForPlaybackStart(') &&
   player.includes('() => player.playing') && piecePlayer.includes('() => attemptPlayer.playing') &&
