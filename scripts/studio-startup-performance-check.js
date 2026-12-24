@@ -17,7 +17,7 @@ const checks = [
   ['Движок и интерфейс загружаются как отложенные module-скрипты',
     (template.match(/<script type="module">/g) || []).length === 2 &&
     (html.match(/<script type="module">/g) || []).length === 2 &&
-    html.indexOf('/*__ENGINE__*/') === -1 &&
+    html.indexOf('/*__ENGINE__*/') === -1 && html.indexOf('/*__APP__*/') === -1 &&
     html.indexOf('globalThis.StudioEngine') >= 0 && html.indexOf('globalThis.StudioEngine') < html.indexOf('var E = window.StudioEngine')],
   ['Инициализация интерфейса ждёт два кадра, чтобы WebView успел показать экран',
     app.includes('window.requestAnimationFrame(function () {\n      window.requestAnimationFrame(init);') &&
@@ -33,7 +33,7 @@ const checks = [
   ['На сенсорных экранах отключены дорогие бесконечные неоновые анимации',
     template.includes('@media (pointer: coarse), (max-width: 700px)') &&
     template.includes('.logo-title,.logo-hr { animation: none !important; }')],
-  ['Встроенная страница укладывается в бюджет 460 КБ',
+  ['Встроенная страница укладывается в бюджет 500 КБ',
     Buffer.byteLength(html, 'utf8') <= 500 * 1024],
 ];
 
