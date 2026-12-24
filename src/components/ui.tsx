@@ -3,7 +3,7 @@ import { Pressable, ScrollView, Text, View, type StyleProp, type TextProps, type
 import { LightningBackdrop } from './LightningBackdrop';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MAX_TEMPO, MIN_TEMPO } from '../lib/store';
-import { MONO, useTheme } from '../lib/theme';
+import { MONO, UI_FONT, useTheme } from '../lib/theme';
 
 /** Прокручиваемый экран с одним столбцом, который на планшете не растягивается на всю ширину. */
 export function Screen({ children, lightningBackground = false }: { children: ReactNode; lightningBackground?: boolean }) {
@@ -20,11 +20,11 @@ export function Screen({ children, lightningBackground = false }: { children: Re
       ) : null}
       <ScrollView
         style={{ flex: 1, backgroundColor: 'transparent' }}
-        contentContainerStyle={{ paddingHorizontal: 18, paddingTop: 18, paddingBottom: 36 + insets.bottom }}
+        contentContainerStyle={{ paddingHorizontal: 14, paddingTop: 12, paddingBottom: 24 + insets.bottom }}
         contentInsetAdjustmentBehavior="automatic"
         keyboardShouldPersistTaps="handled"
       >
-        <View style={{ width: '100%', maxWidth: 720, alignSelf: 'center', gap: 14 }}>{children}</View>
+        <View style={{ width: '100%', maxWidth: 720, alignSelf: 'center', gap: 10 }}>{children}</View>
       </ScrollView>
     </View>
   );
@@ -33,13 +33,13 @@ export function Screen({ children, lightningBackground = false }: { children: Re
 type Variant = 'eyebrow' | 'h1' | 'h2' | 'h3' | 'body' | 'small' | 'mono';
 
 const VARIANT: Record<Variant, TextStyle> = {
-  eyebrow: { fontSize: 12, letterSpacing: 2, textTransform: 'uppercase', fontFamily: MONO, fontWeight: '700' },
-  h1: { fontSize: 40, lineHeight: 42, fontWeight: '900', textTransform: 'uppercase', letterSpacing: 1.5 },
-  h2: { fontSize: 26, lineHeight: 30, fontWeight: '800', textTransform: 'uppercase', letterSpacing: 0.8 },
-  h3: { fontSize: 17, lineHeight: 22, fontWeight: '800', letterSpacing: 0.3 },
-  body: { fontSize: 15, lineHeight: 22 },
-  small: { fontSize: 13, lineHeight: 19 },
-  mono: { fontSize: 12.5, lineHeight: 18, fontFamily: MONO },
+  eyebrow: { fontSize: 10.5, letterSpacing: 1.5, textTransform: 'uppercase', fontFamily: UI_FONT, fontWeight: '700' },
+  h1: { fontSize: 34, lineHeight: 38, fontWeight: '800', letterSpacing: 0.2 },
+  h2: { fontSize: 24, lineHeight: 28, fontWeight: '800', letterSpacing: 0.25 },
+  h3: { fontSize: 16, lineHeight: 20, fontWeight: '700', letterSpacing: 0.15 },
+  body: { fontSize: 14.5, lineHeight: 20 },
+  small: { fontSize: 12.5, lineHeight: 17 },
+  mono: { fontSize: 12, lineHeight: 17, fontFamily: MONO },
 };
 
 interface TProps extends TextProps {
@@ -51,7 +51,7 @@ interface TProps extends TextProps {
 export function T({ v = 'body', muted, style, children, ...rest }: TProps) {
   const c = useTheme();
   return (
-    <Text {...rest} style={[{ color: v === 'h1' ? c.ink : muted ? c.muted : v === 'eyebrow' ? c.accent : c.fg }, VARIANT[v], style]}>
+    <Text {...rest} style={[{ color: v === 'h1' ? c.ink : muted ? c.muted : v === 'eyebrow' ? c.accent : c.fg, fontFamily: UI_FONT }, VARIANT[v], style]}>
       {children}
     </Text>
   );
@@ -73,13 +73,13 @@ export function Card({ children, onPress, style, accessibilityLabel, highlight }
     borderWidth: 1,
     borderLeftWidth: highlight ? 3 : 1,
     borderLeftColor: highlight ? c.ink : c.line,
-    borderRadius: 16,
-    padding: 16,
+    borderRadius: 14,
+    padding: 13,
     shadowColor: '#000000',
-    shadowOpacity: 0.16,
-    shadowRadius: 12,
-    shadowOffset: { width: 0, height: 5 },
-    elevation: 2,
+    shadowOpacity: 0.12,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 3 },
+    elevation: 1,
   };
   if (!onPress) return <View style={[base, style]}>{children}</View>;
   return (
@@ -120,10 +120,10 @@ export function Btn({ label, onPress, kind = 'plain', small, disabled, icon, acc
           flexDirection: 'row',
           alignItems: 'center',
           justifyContent: 'center',
-          gap: 8,
-          minHeight: small ? 40 : 50,
-          paddingHorizontal: small ? 14 : 20,
-          borderRadius: 13,
+          gap: 7,
+          minHeight: small ? 36 : 44,
+          paddingHorizontal: small ? 12 : 16,
+          borderRadius: 11,
           borderWidth: 1,
           borderColor: ink ? c.ink : pressed ? c.ink : c.line,
           backgroundColor: ink ? c.ink : 'transparent',
@@ -136,11 +136,10 @@ export function Btn({ label, onPress, kind = 'plain', small, disabled, icon, acc
       <Text
         style={{
           color: ink ? c.onInk : c.fg,
-          fontSize: small ? 13 : 15,
-          fontWeight: '800',
-          fontFamily: MONO,
-          letterSpacing: 0.8,
-          textTransform: 'uppercase',
+          fontSize: small ? 12.5 : 14,
+          fontWeight: '700',
+          fontFamily: UI_FONT,
+          letterSpacing: 0.15,
         }}
       >
         {label}
@@ -156,7 +155,7 @@ export function ProgressBar({ value, total }: { value: number; total: number }) 
     <View
       accessibilityRole="progressbar"
       accessibilityValue={{ min: 0, max: total, now: value }}
-      style={{ height: 6, borderRadius: 0, backgroundColor: c.band, overflow: 'hidden' }}
+      style={{ height: 5, borderRadius: 3, backgroundColor: c.band, overflow: 'hidden' }}
     >
       <View style={{ width: `${pct}%`, height: '100%', backgroundColor: c.ink }} />
     </View>
@@ -190,8 +189,8 @@ export function Chip({ label, on, onPress }: { label: string; on: boolean; onPre
       accessibilityRole="button"
       accessibilityState={{ selected: on }}
       style={{
-        minHeight: 38,
-        paddingHorizontal: 12,
+        minHeight: 34,
+        paddingHorizontal: 10,
         justifyContent: 'center',
         borderRadius: 20,
         borderWidth: 1,
@@ -199,7 +198,7 @@ export function Chip({ label, on, onPress }: { label: string; on: boolean; onPre
         backgroundColor: on ? c.ink : 'transparent',
       }}
     >
-      <Text style={{ color: on ? c.onInk : c.fg, fontSize: 13, fontWeight: '700', fontFamily: MONO, letterSpacing: 0.4, textTransform: 'uppercase' }}>{label}</Text>
+      <Text style={{ color: on ? c.onInk : c.fg, fontSize: 12.5, fontWeight: '700', fontFamily: UI_FONT, letterSpacing: 0.1 }}>{label}</Text>
     </Pressable>
   );
 }
@@ -226,8 +225,8 @@ export function Toggle({
       accessibilityLabel={accessibilityLabel}
       hitSlop={8}
       style={{
-        width: 56,
-        height: 30,
+        width: 52,
+        height: 28,
         borderRadius: 16,
         borderWidth: 1,
         borderColor: value ? c.ink : c.line,
@@ -236,7 +235,7 @@ export function Toggle({
         opacity: disabled ? 0.4 : 1,
       }}
     >
-      <View style={{ width: 22, height: 22, borderRadius: 11, marginHorizontal: 3, backgroundColor: value ? c.onInk : c.muted, alignSelf: value ? 'flex-end' : 'flex-start' }} />
+      <View style={{ width: 20, height: 20, borderRadius: 10, marginHorizontal: 3, backgroundColor: value ? c.onInk : c.muted, alignSelf: value ? 'flex-end' : 'flex-start' }} />
     </Pressable>
   );
 }
