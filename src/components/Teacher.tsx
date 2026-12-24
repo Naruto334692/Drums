@@ -6,7 +6,7 @@ import { askTeacherLlm, llmErrorText, type Turn } from '../ai/llm';
 import type { Go } from '../ai/kb';
 import { answerById, ask, nextSteps, tipFor, type Answer, type NextStep, type PlanBlock } from '../ai/teacher';
 import { useStore } from '../lib/store';
-import { MONO, useTheme } from '../lib/theme';
+import { MONO, UI_FONT, useTheme } from '../lib/theme';
 import { Icon } from './Icon';
 import { Btn, T } from './ui';
 
@@ -77,8 +77,8 @@ export function TeacherToggle() {
         flexDirection: 'row',
         alignItems: 'center',
         gap: 6,
-        minHeight: 36,
-        paddingHorizontal: 10,
+        minHeight: 34,
+        paddingHorizontal: 8,
         borderWidth: 1,
         borderColor: teacher ? c.ink : c.line,
         backgroundColor: teacher ? c.ink : 'transparent',
@@ -86,7 +86,7 @@ export function TeacherToggle() {
       })}
     >
       <Icon name="spark" color={teacher ? c.onInk : c.muted} size={16} />
-      <Text style={{ color: teacher ? c.onInk : c.muted, fontFamily: MONO, fontWeight: '800', fontSize: 12, letterSpacing: 0.8 }}>
+      <Text style={{ color: teacher ? c.onInk : c.muted, fontFamily: UI_FONT, fontWeight: '700', fontSize: 11.5, letterSpacing: 0.25 }}>
         {teacher ? 'УЧИТЕЛЬ: ВКЛ' : 'УЧИТЕЛЬ: ВЫКЛ'}
       </Text>
     </Pressable>
@@ -104,7 +104,7 @@ export function TipBar() {
       onPress={open}
       accessibilityRole="button"
       accessibilityLabel={`Совет учителя: ${tip.lines[0]}. Нажми, чтобы открыть окно учителя`}
-      style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, minHeight: 32, backgroundColor: c.band, borderTopWidth: 1, borderTopColor: c.line }}
+      style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10, minHeight: 30, backgroundColor: c.band, borderTopWidth: 1, borderTopColor: c.line }}
     >
       <Text style={{ color: c.accent, fontFamily: MONO, fontWeight: '800', fontSize: 11, letterSpacing: 1 }}>СОВЕТ</Text>
       <Text numberOfLines={1} style={{ flex: 1, color: c.fg, fontSize: 12.5 }}>
@@ -139,7 +139,7 @@ export function AppHeader({ options, route, back, navigation }: HeaderProps) {
   };
   return (
     <View style={{ backgroundColor: c.surface, paddingTop: insets.top, borderBottomWidth: 2, borderBottomColor: c.ink }}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', minHeight: 52, paddingHorizontal: 12, gap: 10 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', minHeight: 48, paddingHorizontal: 10, gap: 8 }}>
         {back ? (
           <Pressable onPress={navigation.goBack} accessibilityRole="button" accessibilityLabel="Назад" hitSlop={8} style={{ width: 36, height: 36, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: c.line }}>
             <Icon name="back" color={c.ink} size={22} />
@@ -147,7 +147,7 @@ export function AppHeader({ options, route, back, navigation }: HeaderProps) {
         ) : (
           <View accessibilityElementsHidden style={{ width: 10, height: 24, backgroundColor: c.ink }} />
         )}
-        <Text numberOfLines={1} accessibilityRole="header" style={{ flex: 1, color: c.ink, fontFamily: MONO, fontWeight: '800', fontSize: 15, letterSpacing: 1.6, textTransform: 'uppercase' }}>
+        <Text numberOfLines={1} accessibilityRole="header" style={{ flex: 1, color: c.ink, fontFamily: UI_FONT, fontWeight: '700', fontSize: 15, letterSpacing: 0.35 }}>
           {title}
         </Text>
         <Pressable
@@ -245,9 +245,9 @@ function TeacherSheet({ visible, onClose }: { visible: boolean; onClose: () => v
         <Pressable style={{ flex: 1 }} onPress={onClose} accessibilityLabel="Закрыть окно учителя" />
         <View
           accessibilityViewIsModal
-          style={{ maxHeight: '86%', backgroundColor: c.surface, borderTopWidth: 2, borderTopColor: c.ink, paddingBottom: Math.max(insets.bottom, 8), width: '100%', maxWidth: 720, alignSelf: 'center' }}
+          style={{ maxHeight: '88%', backgroundColor: c.surface, borderTopWidth: 2, borderTopColor: c.ink, paddingBottom: Math.max(insets.bottom, 8), width: '100%', maxWidth: 720, alignSelf: 'center' }}
         >
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14, paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: c.line }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 10, paddingVertical: 7, borderBottomWidth: 1, borderBottomColor: c.line }}>
             <Icon name="spark" color={c.ink} size={20} />
             <View style={{ flex: 1 }}>
               <T v="eyebrow">ИИ-учитель</T>
@@ -260,8 +260,8 @@ function TeacherSheet({ visible, onClose }: { visible: boolean; onClose: () => v
             </Pressable>
           </View>
 
-          <ScrollView ref={scroller} style={{ flexShrink: 1 }} contentContainerStyle={{ padding: 14, gap: 12 }} keyboardShouldPersistTaps="handled">
-            <View style={{ borderWidth: 1, borderColor: c.line, borderLeftWidth: 3, borderLeftColor: c.ink, padding: 12, gap: 6, backgroundColor: c.bg }}>
+          <ScrollView ref={scroller} style={{ flexShrink: 1 }} contentContainerStyle={{ padding: 12, gap: 10 }} keyboardShouldPersistTaps="handled">
+            <View style={{ borderWidth: 1, borderColor: c.line, borderLeftWidth: 3, borderLeftColor: c.ink, padding: 10, gap: 5, backgroundColor: c.bg }}>
               <T v="eyebrow">{`Совет: ${tip.title}`}</T>
               {tip.lines.map((l) => (
                 <T key={l} v="small">{`▸ ${l}`}</T>
@@ -278,14 +278,14 @@ function TeacherSheet({ visible, onClose }: { visible: boolean; onClose: () => v
             {thread.map((m) =>
               m.from === 'me' ? (
                 <View key={m.id} style={{ alignSelf: 'flex-end', maxWidth: '86%', borderWidth: 1, borderColor: c.ink, paddingHorizontal: 12, paddingVertical: 8 }}>
-                  <Text style={{ color: c.fg, fontFamily: MONO, fontSize: 13.5, lineHeight: 19 }}>{m.text}</Text>
+                  <Text style={{ color: c.fg, fontFamily: UI_FONT, fontSize: 13, lineHeight: 18 }}>{m.text}</Text>
                 </View>
               ) : (
-                <View key={m.id} style={{ borderWidth: 1, borderColor: c.line, borderLeftWidth: 3, borderLeftColor: c.ink, padding: 12, gap: 8, backgroundColor: c.bg }}>
+                <View key={m.id} style={{ borderWidth: 1, borderColor: c.line, borderLeftWidth: 3, borderLeftColor: c.ink, padding: 10, gap: 7, backgroundColor: c.bg }}>
                   {m.title ? <T v="h3">{m.title}</T> : null}
                   <T>{m.text}</T>
                   {m.plan?.map((b, i) => (
-                    <View key={`${b.title}${i}`} style={{ borderTopWidth: 1, borderTopColor: c.line, paddingTop: 8, gap: 3 }}>
+                    <View key={`${b.title}${i}`} style={{ borderTopWidth: 1, borderTopColor: c.line, paddingTop: 7, gap: 3 }}>
                       <T v="mono" style={{ color: c.accent, fontWeight: '700' }}>{`${b.minutes} МИН · ${b.title}`}</T>
                       <T v="small">{b.text}</T>
                       {b.go ? <Btn small label={b.go.label} onPress={() => go(b.go as Go)} style={{ alignSelf: 'flex-start' }} /> : null}
@@ -323,7 +323,7 @@ function TeacherSheet({ visible, onClose }: { visible: boolean; onClose: () => v
             {busy ? <T v="mono" style={{ color: c.accent }}>Учитель думает…</T> : null}
           </ScrollView>
 
-          <View style={{ flexDirection: 'row', gap: 8, paddingHorizontal: 14, paddingTop: 10, borderTopWidth: 1, borderTopColor: c.line }}>
+          <View style={{ flexDirection: 'row', gap: 8, paddingHorizontal: 12, paddingTop: 8, borderTopWidth: 1, borderTopColor: c.line }}>
             <TextInput
               value={text}
               onChangeText={setText}
@@ -333,19 +333,19 @@ function TeacherSheet({ visible, onClose }: { visible: boolean; onClose: () => v
               returnKeyType="send"
               accessibilityLabel="Вопрос учителю"
               maxLength={400}
-              style={{ flex: 1, minHeight: 48, borderWidth: 1, borderColor: c.line, backgroundColor: c.bg, color: c.fg, paddingHorizontal: 12, fontSize: 15 }}
+              style={{ flex: 1, minHeight: 44, borderWidth: 1, borderColor: c.line, backgroundColor: c.bg, color: c.fg, paddingHorizontal: 10, fontFamily: UI_FONT, fontSize: 14 }}
             />
             <Pressable
               onPress={() => void send(text)}
               disabled={busy || !text.trim()}
               accessibilityRole="button"
               accessibilityLabel="Спросить"
-              style={{ width: 52, alignItems: 'center', justifyContent: 'center', backgroundColor: c.ink, opacity: busy || !text.trim() ? 0.4 : 1 }}
+              style={{ width: 46, alignItems: 'center', justifyContent: 'center', backgroundColor: c.ink, opacity: busy || !text.trim() ? 0.4 : 1 }}
             >
               <Icon name="send" color={c.onInk} size={22} />
             </Pressable>
           </View>
-          <View style={{ flexDirection: 'row', gap: 8, paddingHorizontal: 14, paddingTop: 8 }}>
+          <View style={{ flexDirection: 'row', gap: 8, paddingHorizontal: 12, paddingTop: 6 }}>
             <Btn
               small
               label={teacher ? 'Выключить учителя' : 'Включить учителя'}
