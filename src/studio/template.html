@@ -38,7 +38,7 @@ body::before {
   position: fixed; inset: 0; pointer-events: none; z-index: 0;
   background:
     radial-gradient(ellipse 80% 30% at 50% -5%, rgba(252,238,10,.07) 0%, transparent 70%),
-    radial-gradient(ellipse 40% 20% at 0% 100%, rgba(168,255,0,.04) 0%, transparent 60%);
+    radial-gradient(ellipse 86% 30% at 50% 105%, rgba(168,255,0,.12) 0%, transparent 72%);
 }
 main { max-width: 960px; margin: 0 auto; display: flex; flex-direction: column; gap: 7px; position: relative; z-index: 1; }
 
@@ -441,6 +441,109 @@ header { position: relative; }
 
 @media (min-width: 760px) { .track { padding: 8px 10px; } .lane { height: 44px; } .card { padding: 11px; } }
 [hidden] { display: none !important; }
+
+/* ─── Светлая тема приложения ─────────────────────────────────────── */
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #F3F7F3; --surface: #FFFFFF; --band: #E8F0E9; --fg: #17231A;
+  --muted: #536458; --line: #CCD8CF;
+  --ink: #3D5D12; --onink: #FFFFFF;
+  --lime: #4B701B; --onlime: #FFFFFF;
+  --beat: #655700; --err: #B42340; --ok: #287A3D; --wave: #3D5D12;
+  --glow-y: none; --glow-l: none; --glow-y-box: none; --glow-l-box: none;
+}
+:root[data-theme="light"] body {
+  background: var(--bg);
+  color: var(--fg);
+  background-image:
+    linear-gradient(rgba(61,93,18,.035) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(61,93,18,.025) 1px, transparent 1px);
+}
+:root[data-theme="light"] body::before {
+  background:
+    radial-gradient(ellipse 82% 26% at 50% 105%, rgba(118,190,28,.16) 0%, transparent 72%),
+    radial-gradient(ellipse 80% 24% at 50% -5%, rgba(118,150,45,.06) 0%, transparent 70%);
+}
+:root[data-theme="light"] .logo-title,
+:root[data-theme="light"] .logo-brand,
+:root[data-theme="light"] h1,
+:root[data-theme="light"] h2,
+:root[data-theme="light"] .time,
+:root[data-theme="light"] .piano-inspector-title {
+  text-shadow: none;
+}
+:root[data-theme="light"] .logo-title,
+:root[data-theme="light"] h1 { color: var(--ink); }
+:root[data-theme="light"] .logo-hr { box-shadow: none; }
+:root[data-theme="light"] .card,
+:root[data-theme="light"] .panel,
+:root[data-theme="light"] .piano-inspector,
+:root[data-theme="light"] .piano-envelope,
+:root[data-theme="light"] .rack-channel,
+:root[data-theme="light"] .stereo-meter,
+:root[data-theme="light"] .spec-wrap,
+:root[data-theme="light"] .piano-scroll,
+:root[data-theme="light"] .automation-curve-wrap {
+  background: #FFFFFF;
+  color: var(--fg);
+  border-color: var(--line);
+  box-shadow: none;
+}
+:root[data-theme="light"] .daw-nav {
+  background: rgba(255,255,255,.96);
+  border-color: var(--line);
+  box-shadow: 0 3px 12px rgba(28,52,30,.08);
+  backdrop-filter: none;
+}
+:root[data-theme="light"] .daw-nav a {
+  color: var(--muted);
+  border-color: var(--line);
+}
+:root[data-theme="light"] button,
+:root[data-theme="light"] input[type="number"],
+:root[data-theme="light"] input[type="text"],
+:root[data-theme="light"] select {
+  color: var(--fg);
+  background: #FFFFFF;
+  border-color: var(--line);
+  box-shadow: none;
+  text-shadow: none;
+}
+:root[data-theme="light"] button.primary,
+:root[data-theme="light"] button[aria-pressed="true"] {
+  color: var(--onink);
+  background: var(--ink);
+  border-color: var(--ink);
+}
+:root[data-theme="light"] .track {
+  color: var(--fg);
+  background: #FFFFFF;
+  border-color: var(--line);
+  box-shadow: none;
+}
+:root[data-theme="light"] .lane,
+:root[data-theme="light"] .automation-curve-wrap,
+:root[data-theme="light"] .piano-inspector,
+:root[data-theme="light"] .piano-envelope {
+  background-color: #F5F8F5;
+}
+:root[data-theme="light"] .piano-ruler { background: #E7EFE8; }
+:root[data-theme="light"] .piano-ruler-step { color: #536458; }
+:root[data-theme="light"] .piano-key {
+  color: #26372A;
+  background: #FFFFFF;
+  border-color: #D8E2D9;
+}
+:root[data-theme="light"] .piano-key.black { color: #355B16; background: #E7EEE8; }
+:root[data-theme="light"] .piano-cell { background: #FFFFFF; border-color: #E2EAE3; }
+:root[data-theme="light"] .piano-cell.black-row { background: #EEF3EF; }
+:root[data-theme="light"] .level { background: #E7EFE8; border-color: var(--line); }
+:root[data-theme="light"] .piano-cell.note-start { color: #17300B; }
+:root[data-theme="light"] .automation-mode { color: #365322; background: #F4F8F1; }
+:root[data-theme="light"] .automation-readout { background: #FFFFFF; }
+:root[data-theme="light"] .rack-steps button { background: #FFFFFF; }
+:root[data-theme="light"] .rack-steps button[aria-pressed="true"] { background: var(--lime); color: #FFFFFF; }
+
 </style>
 </head>
 <body>

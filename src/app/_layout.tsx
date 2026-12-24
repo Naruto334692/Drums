@@ -9,7 +9,7 @@ function Shell() {
   const c = useTheme();
   return (
     <>
-      <StatusBar style="light" />
+      <StatusBar style={c.darkMode ? 'light' : 'dark'} />
       <Stack screenOptions={{ header: (p) => <AppHeader {...p} />, contentStyle: { backgroundColor: c.bg } }}>
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen name="quick" options={{ title: 'Быстрый доступ' }} />

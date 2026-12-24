@@ -222,6 +222,11 @@ export function StudioView() {
     if (!focused && ready.current) run('window.StudioApp&&window.StudioApp.pause();');
   }, [focused, run]);
 
+  useEffect(() => {
+    if (!ready.current) return;
+    run('document.documentElement.dataset.theme=' + JSON.stringify(c.darkMode ? 'dark' : 'light') + ';');
+  }, [c.darkMode, run]);
+
 
   const pickProjectFile = useCallback(async () => {
     let reader: FileHandle | null = null;
@@ -417,6 +422,7 @@ export function StudioView() {
         onShouldStartLoadWithRequest={allow}
         onLoadEnd={() => {
           ready.current = true;
+          run('document.documentElement.dataset.theme=' + JSON.stringify(c.darkMode ? 'dark' : 'light') + ';');
           // If the tab blurred before WebView finished loading, stop playback/recording now.
           if (!focusedRef.current) run('window.StudioApp&&window.StudioApp.pause();');
         }}

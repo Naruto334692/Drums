@@ -1,6 +1,7 @@
 import { type ReactNode } from 'react';
 import { Pressable, ScrollView, Text, View, type StyleProp, type TextProps, type TextStyle, type ViewStyle } from 'react-native';
 import { LightningBackdrop } from './LightningBackdrop';
+import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MAX_TEMPO, MIN_TEMPO } from '../lib/store';
 import { MONO, UI_FONT, useTheme } from '../lib/theme';
@@ -11,12 +12,33 @@ export function Screen({ children, lightningBackground = false }: { children: Re
   const insets = useSafeAreaInsets();
   return (
     <View style={{ flex: 1, backgroundColor: c.bg }}>
-      {lightningBackground ? <LightningBackdrop /> : null}
+      {lightningBackground ? <LightningBackdrop color={c.accent} /> : null}
       {lightningBackground ? (
         <View
           pointerEvents="none"
-          style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: 'rgba(0, 0, 0, 0.22)' }}
+          style={{
+            position: 'absolute',
+            top: 0,
+            right: 0,
+            bottom: 0,
+            left: 0,
+            backgroundColor: c.darkMode ? 'rgba(0, 0, 0, 0.16)' : 'rgba(255, 255, 255, 0.18)',
+          }}
         />
+      ) : null}
+      {c.limeGlow ? (
+        <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: 148 }}>
+          <Svg width="100%" height="100%" viewBox="0 0 100 100" preserveAspectRatio="none">
+            <Defs>
+              <LinearGradient id="screenLimeGlow" x1="0" y1="0" x2="0" y2="1">
+                <Stop offset="0" stopColor="#A8FF00" stopOpacity="0" />
+                <Stop offset="0.58" stopColor="#A8FF00" stopOpacity="0.05" />
+                <Stop offset="1" stopColor="#A8FF00" stopOpacity="0.2" />
+              </LinearGradient>
+            </Defs>
+            <Rect x="0" y="0" width="100" height="100" fill="url(#screenLimeGlow)" />
+          </Svg>
+        </View>
       ) : null}
       <ScrollView
         style={{ flex: 1, backgroundColor: 'transparent' }}
@@ -33,12 +55,12 @@ export function Screen({ children, lightningBackground = false }: { children: Re
 type Variant = 'eyebrow' | 'h1' | 'h2' | 'h3' | 'body' | 'small' | 'mono';
 
 const VARIANT: Record<Variant, TextStyle> = {
-  eyebrow: { fontSize: 10.5, letterSpacing: 1.5, textTransform: 'uppercase', fontFamily: UI_FONT, fontWeight: '700' },
+  eyebrow: { fontSize: 11, letterSpacing: 1.35, textTransform: 'uppercase', fontFamily: UI_FONT, fontWeight: '700' },
   h1: { fontSize: 34, lineHeight: 38, fontWeight: '800', letterSpacing: 0.2 },
   h2: { fontSize: 24, lineHeight: 28, fontWeight: '800', letterSpacing: 0.25 },
   h3: { fontSize: 16, lineHeight: 20, fontWeight: '700', letterSpacing: 0.15 },
-  body: { fontSize: 14.5, lineHeight: 20 },
-  small: { fontSize: 12.5, lineHeight: 17 },
+  body: { fontSize: 15, lineHeight: 21 },
+  small: { fontSize: 13, lineHeight: 18 },
   mono: { fontSize: 12, lineHeight: 17, fontFamily: MONO },
 };
 

@@ -10,7 +10,7 @@ import { useCacheCleanup } from '../../lib/cacheCleanup';
 export default function MoreScreen() {
   const c = useTheme();
   const router = useRouter();
-  const { tempo, setTempo, metronome, setMetronome, learned, resetProgress, teacher, setTeacher } = useStore();
+  const { tempo, setTempo, metronome, setMetronome, learned, resetProgress, teacher, setTeacher, appearance, setAppearance, limeGlow, setLimeGlow } = useStore();
   const [confirming, setConfirming] = useState(false);
   const { enabled: cacheReviewEnabled, setEnabled: setCacheReviewEnabled, openReview: openCacheReview } = useCacheCleanup();
 
@@ -38,6 +38,25 @@ export default function MoreScreen() {
         <View style={{ flexDirection: 'row', gap: 8 }}>
           <Btn label="Тюнер" onPress={() => router.push('/tuner')} style={{ flex: 1 }} />
           <Btn label="Свой трек" onPress={() => router.push('/track')} style={{ flex: 1 }} />
+        </View>
+      </Card>
+
+      <T v="eyebrow">Внешний вид</T>
+      <Card style={{ gap: 12 }}>
+        <View style={{ gap: 4 }}>
+          <T v="h3">Тема приложения</T>
+          <T v="small" muted>Выбери тёмный или светлый фон. Настройка сохраняется на этом устройстве и действует во всех разделах.</T>
+        </View>
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          <Btn label="Тёмная" kind={appearance === 'dark' ? 'ink' : 'plain'} onPress={() => setAppearance('dark')} style={{ flex: 1 }} />
+          <Btn label="Светлая" kind={appearance === 'light' ? 'ink' : 'plain'} onPress={() => setAppearance('light')} style={{ flex: 1 }} />
+        </View>
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+          <View style={{ flex: 1, gap: 4 }}>
+            <T v="h3">Включить лаймовый свет</T>
+            <T v="small" muted>Мягкая зелёная подсветка по нижнему краю фона. Её можно выключить отдельно от темы.</T>
+          </View>
+          <Toggle value={limeGlow} onValueChange={setLimeGlow} accessibilityLabel="Включить нижнюю лаймовую подсветку" />
         </View>
       </Card>
 
