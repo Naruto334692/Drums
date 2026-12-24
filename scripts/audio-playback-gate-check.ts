@@ -42,6 +42,25 @@ async function main(): Promise<void> {
   check('playing status resolves the wait', resolved);
   check('listener is removed after successful start', start.count === 0);
 
+  const nativeStartFailure = makeEmitter();
+  let nativeStartError: Error | null = null;
+  let nativeStartMessage = '';
+  const nativeStartWait = waitForPlaybackStart(
+    () => false,
+    nativeStartFailure.subscribe,
+    1000,
+    undefined,
+    () => nativeStartError,
+  ).catch((error: unknown) => {
+    nativeStartMessage = error instanceof Error ? error.message : String(error);
+  });
+  nativeStartError = new Error('native player rejected stereo start');
+  nativeStartFailure.emit();
+  await nativeStartWait;
+  check('native startup errors reject immediately instead of waiting for the startup timeout',
+    nativeStartMessage.includes('native player rejected stereo start'));
+  check('native startup error removes its playback listener', nativeStartFailure.count === 0);
+
   const timeout = makeEmitter();
   let timedOut = false;
   try {
