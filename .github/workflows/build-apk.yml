@@ -137,7 +137,9 @@ jobs:
         run: node scripts/build-studio.js
 
       - name: Проверить DAW-макет студии и встроенную страницу
-        run: node scripts/studio-layout-check.js
+        run: |
+          node scripts/studio-layout-check.js
+          node scripts/studio-startup-performance-check.js
 
       - name: Собрать страницу трека с метрономом
         run: node scripts/build-track.js
