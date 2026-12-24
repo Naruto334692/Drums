@@ -10,6 +10,17 @@
   var $ = function (id) { return document.getElementById(id); };
   var tick = function () { return new Promise(function (r) { setTimeout(r, 0); }); };
 
+  // The studio shell is already present in HTML. Keep startup-only device and
+  // IndexedDB reads out of the first interactive frame on slower phones.
+  function scheduleNonCriticalStartup(task, timeoutMs) {
+    var timeout = Number.isFinite(timeoutMs) ? Math.max(250, timeoutMs) : 1400;
+    if (typeof window.requestIdleCallback === 'function') {
+      window.requestIdleCallback(task, { timeout: timeout });
+    } else {
+      window.setTimeout(task, Math.min(timeout, 700));
+    }
+  }
+
   var KINDS = {
     voice: { label: 'Голос',       color: '#fcee0a' },   // желтый неон
     inst:  { label: 'Инструмент',  color: '#a8ff00' },   // лайм неон
@@ -4140,8 +4151,37 @@
   function init() {
     renderMasterControls();
     renderVoiceInput();
-    idbGet('voice-input').then(function (saved) { if (saved && typeof saved === 'object') { voiceInput = Object.assign(voiceInput, saved); renderVoiceInput(); } });
-    refreshMicDevices(false);
+    scheduleNonCriticalStartup(function () {
+      idbGet('voice-input').then(function (saved) {
+        if (saved && typeof saved === 'object') {
+          voiceInput = Object.assign(voiceInput, saved);
+          renderVoiceInput();
+        }
+      });
+      idbGet('fx-presets').then(function (presets) {
+        if (Array.isArray(presets)) {
+          S.fxPresets = presets.slice(0, 30).filter(function (p) {
+            return p && typeof p.id === 'string' && typeof p.name === 'string' && p.name.trim();
+          }).map(function (p) {
+            return { id: p.id, name: p.name.slice(0, 40), fx: E.copyTrackFx(p.fx) };
+          });
+          renderTracks();
+        }
+      });
+      idbGet('meta').then(function (meta) {
+        if (meta && meta.tracks && meta.tracks.length && !S.tracks.length) {
+          $('restore').hidden = false;
+          $('restoreText').textContent = 'Найден прошлый проект: ' + meta.tracks.length + ' дорожек, темп ' + (meta.bpm || 100) + ' BPM.';
+          $('restoreYes').onclick = function () { $('restore').hidden = true; restore(meta); };
+          $('restoreNo').onclick = function () { $('restore').hidden = true; idbClear(); };
+        }
+      });
+    }, 1600);
+    // Device enumeration can cross the WebView/native bridge. It is not needed
+    // to show the studio or edit tracks, so run it after the first paint.
+    scheduleNonCriticalStartup(function () {
+      if (!document.hidden) refreshMicDevices(false);
+    }, 2200);
     historyLast = historySnapshot();
     historyButtons();
     refreshMasterUi();
@@ -4372,22 +4412,7 @@
       status('BPM: ' + newBpm + ' (тэп ×' + tapTimes.length + ')');
     }
     $('tapTempo').addEventListener('click', tapTempo);
-    idbGet('fx-presets').then(function (presets) {
-      if (Array.isArray(presets)) {
-        S.fxPresets = presets.slice(0, 30).filter(function (p) {
-          return p && typeof p.id === 'string' && typeof p.name === 'string' && p.name.trim();
-        }).map(function (p) { return { id: p.id, name: p.name.slice(0, 40), fx: E.copyTrackFx(p.fx) }; });
-        renderTracks();
-      }
-    });
-    idbGet('meta').then(function (meta) {
-      if (meta && meta.tracks && meta.tracks.length && !S.tracks.length) {
-        $('restore').hidden = false;
-        $('restoreText').textContent = 'Найден прошлый проект: ' + meta.tracks.length + ' дорожек, темп ' + (meta.bpm || 100) + ' BPM.';
-        $('restoreYes').onclick = function () { $('restore').hidden = true; restore(meta); };
-        $('restoreNo').onclick = function () { $('restore').hidden = true; idbClear(); };
-      }
-    });
+
   }
 
   window.StudioApp = {
@@ -4399,5 +4424,14 @@
     state: function () { return S; },
   };
   window.__setTheme = function () { /* единая тёмная тема */ };
-  init();
+
+  // Module scripts run after HTML parsing. Two animation frames let WebView
+  // paint the already-built studio shell before attaching handlers and controls.
+  if (typeof window.requestAnimationFrame === 'function') {
+    window.requestAnimationFrame(function () {
+      window.requestAnimationFrame(init);
+    });
+  } else {
+    window.setTimeout(init, 0);
+  }
 })();
