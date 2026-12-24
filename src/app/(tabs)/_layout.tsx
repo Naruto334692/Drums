@@ -2,7 +2,7 @@ import { Tabs } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Icon } from '../../components/Icon';
 import { AppHeader } from '../../components/Teacher';
-import { MONO, useTheme } from '../../lib/theme';
+import { UI_FONT, useTheme } from '../../lib/theme';
 
 // Стандартная высота панели (49) мала для иконки 24 и подписи: подпись сжималась и обрезалась.
 const TAB_BAR_HEIGHT = 60;
@@ -22,7 +22,7 @@ export default function TabsLayout() {
         tabBarStyle: { backgroundColor: c.surface, borderTopColor: c.ink, borderTopWidth: 2, height: TAB_BAR_HEIGHT + insets.bottom },
         tabBarActiveTintColor: c.ink,
         tabBarInactiveTintColor: c.muted,
-        tabBarLabelStyle: { fontSize: 10.5, fontWeight: '800', fontFamily: MONO, letterSpacing: 0.4, textTransform: 'uppercase' },
+        tabBarLabelStyle: { fontSize: 10.5, fontWeight: '700', fontFamily: UI_FONT, letterSpacing: 0.15 },
         sceneStyle: { backgroundColor: c.bg },
       }}
     >
