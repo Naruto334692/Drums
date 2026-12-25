@@ -431,7 +431,6 @@ jobs:
           retention-days: 30
 
   android-emulator-audio-smoke:
-    if: github.event_name != 'pull_request'
     name: Android emulator — native Oboe audio smoke
     needs: apk
     runs-on: ubuntu-latest
