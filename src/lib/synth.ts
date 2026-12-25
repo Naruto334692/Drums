@@ -166,6 +166,34 @@ export interface Rendered {
 /** Минимальная длина петли в секундах. Чем длиннее файл, тем реже стык петли. */
 const MIN_SECONDS = 20;
 
+function assertLoopRenderInput(p: Pattern, bpm: number): void {
+  if (!Number.isFinite(bpm) || bpm < 20 || bpm > 300) {
+    throw new RangeError('Темп барабанного рендера должен быть от 20 до 300 BPM: ' + String(bpm));
+  }
+  if (!p || !Number.isInteger(p.n) || ![4, 8, 12, 16].includes(p.n) ||
+      !p.rows || typeof p.rows !== 'object' || Array.isArray(p.rows)) {
+    throw new TypeError('Некорректная сетка или строки барабанного упражнения.');
+  }
+  const validRows = new Set<RowKey>(['HH', 'RD', 'SD', 'TM', 'FT', 'BD', 'CR']);
+  let hasHit = false;
+  for (const [key, row] of Object.entries(p.rows)) {
+    if (!validRows.has(key as RowKey)) {
+      throw new TypeError('Неизвестный инструмент в строке барабанного упражнения: ' + key);
+    }
+    if (typeof row !== 'string' || row.length !== p.n || !/^[xog-]+$/.test(row)) {
+      throw new TypeError('Некорректная строка ' + key + ' барабанного упражнения.');
+    }
+    if (key !== 'HH' && row.includes('o')) {
+      throw new TypeError('Открытый удар допустим только в строке HH: ' + key);
+    }
+    if (key !== 'SD' && row.includes('g')) {
+      throw new TypeError('Призрачный удар допустим только в строке SD: ' + key);
+    }
+    if (/[xog]/.test(row)) hasHit = true;
+  }
+  if (!hasHit) throw new TypeError('Барабанное упражнение не содержит ни одного удара.');
+}
+
 export function renderLoop(p: Pattern, bpm: number, metronome: boolean): Rendered {
   const v = voices();
   const barSamples = Math.round(((60 / bpm) * 4) * SR);
