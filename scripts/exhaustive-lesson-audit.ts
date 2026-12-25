@@ -11,6 +11,7 @@ import { renderPiece, renderPieceCached, renderMusicPcm, resetAudioCache, SR } f
 import { inspectPcmWav } from '../src/music/wav';
 import { getLibraryPattern, libraryCount, levelOf, LIB_SIZE, LIB_FIRST, startTempo } from '../src/data/library';
 import { SECTIONS as DRUM_SECTIONS, SECTION_COUNT_TOTAL } from '../src/data/libsections';
+import { problemOf } from '../src/data/librarygen';
 import { renderLoop, renderLoopCached, SAMPLE_RATE } from '../src/lib/synth';
 
 const target = String(process.argv[2] || '');
@@ -97,6 +98,8 @@ if (target === 'drums') {
     check(!!p, label + ': missing');
     if (!p) continue;
     check(p.id === id && p.title.length > 0 && [4, 8, 12, 16].includes(p.n), label + ': invalid id/title/grid');
+    const playabilityIssue = problemOf({ n: p.n, rows: p.rows, ...(p.st ? { st: p.st } : {}) });
+    check(playabilityIssue === null, label + ': playability validator — ' + String(playabilityIssue || 'unknown issue'));
     check(levelOf(id) >= 1 && levelOf(id) <= 5, label + ': invalid level');
     const bpm = startTempo(p.n, levelOf(id));
     check(Number.isFinite(bpm) && bpm >= 40 && bpm <= 120, label + ': invalid tempo');
