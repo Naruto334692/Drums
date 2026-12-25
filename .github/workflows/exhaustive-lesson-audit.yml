@@ -27,12 +27,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: exhaustive-lesson-audit-\${{ github.event.pull_request.number || github.ref }}
+  group: exhaustive-lesson-audit-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: false
 
 jobs:
   audit:
-    name: Audit — \${{ matrix.catalog }}
+    name: Audit — ${{ matrix.catalog }}
     runs-on: ubuntu-latest
     timeout-minutes: 180
     strategy:
@@ -53,13 +53,13 @@ jobs:
         run: |
           set -euo pipefail
           npx esbuild scripts/exhaustive-lesson-audit.ts --bundle --platform=node --format=cjs --outfile=/tmp/exhaustive-lesson-audit.cjs
-          node /tmp/exhaustive-lesson-audit.cjs "\${{ matrix.catalog }}" | tee "exhaustive-audit-\${{ matrix.catalog }}.txt"
-          grep '^EXHAUSTIVE_AUDIT_RESULT ' "exhaustive-audit-\${{ matrix.catalog }}.txt" >> "$GITHUB_STEP_SUMMARY"
+          node /tmp/exhaustive-lesson-audit.cjs "${{ matrix.catalog }}" | tee "exhaustive-audit-${{ matrix.catalog }}.txt"
+          grep '^EXHAUSTIVE_AUDIT_RESULT ' "exhaustive-audit-${{ matrix.catalog }}.txt" >> "$GITHUB_STEP_SUMMARY"
       - name: Upload audit report
         if: always()
         uses: actions/upload-artifact@v7.0.2
         with:
-          name: exhaustive-audit-\${{ matrix.catalog }}
-          path: exhaustive-audit-\${{ matrix.catalog }}.txt
+          name: exhaustive-audit-${{ matrix.catalog }}
+          path: exhaustive-audit-${{ matrix.catalog }}.txt
           if-no-files-found: warn
           retention-days: 30
