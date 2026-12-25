@@ -1,0 +1,54 @@
+/**
+ * Local-only diagnostics for the software milestones of an audio start.
+ * These timestamps do not measure the acoustic signal coming from the speaker.
+ */
+export type AudioStartupMode = 'stereo' | 'mono' | 'drums';
+
+export interface AudioStartupMetrics {
+  mode: AudioStartupMode;
+  renderMs: number;
+  wavPersistMs: number;
+  audioSessionMs: number;
+  playerReadyMs: number;
+  playConfirmationMs: number;
+  progressConfirmationMs: number;
+  toPlayingMs: number;
+  toProgressMs: number;
+  failedStage?: string;
+}
+
+/** Prefer a monotonic high-resolution clock; Date.now is a compatibility fallback. */
+export function monotonicNow(): number {
+  const clock = (globalThis as unknown as { performance?: { now?: () => number } }).performance;
+  return typeof clock?.now === 'function' ? clock.now() : Date.now();
+}
+
+export function elapsedMilliseconds(start: number, end = monotonicNow()): number {
+  if (!Number.isFinite(start) || !Number.isFinite(end)) return 0;
+  return Math.max(0, Math.round((end - start) * 10) / 10);
+}
+
+function safeMilliseconds(value: number): number {
+  return Number.isFinite(value) ? Math.max(0, Math.round(value)) : 0;
+}
+
+/** Compact Russian summary for the lesson screen. All data stays on-device. */
+export function formatAudioStartupMetrics(metrics: AudioStartupMetrics): string {
+  const parts = [
+    `рендер ${safeMilliseconds(metrics.renderMs)} мс`,
+    `запись WAV ${safeMilliseconds(metrics.wavPersistMs)} мс`,
+    `аудиосессия ${safeMilliseconds(metrics.audioSessionMs)} мс`,
+    `готовность плеера ${safeMilliseconds(metrics.playerReadyMs)} мс`,
+    `событие playing ${safeMilliseconds(metrics.playConfirmationMs)} мс`,
+    `движение позиции ${safeMilliseconds(metrics.progressConfirmationMs)} мс`,
+  ];
+  const result = [
+    `От Play до playing: ${safeMilliseconds(metrics.toPlayingMs)} мс`,
+    `до движения позиции: ${safeMilliseconds(metrics.toProgressMs)} мс`,
+    parts.join(' · '),
+    `аудиоканал: ${metrics.mode}`,
+  ];
+  if (metrics.failedStage) result.push(`сбой: ${metrics.failedStage}`);
+  result.push('Это программные метки, не измерение акустической задержки динамика.');
+  return result.join(' · ');
+}
