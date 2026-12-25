@@ -282,8 +282,8 @@ export function usePiecePlayer(id: string, score: Score, bpm: number, metronome:
           readinessController.signal,
           () => startupError,
         );
-        progressConfirmed = true;
         if (startupError) throw startupError;
+        progressConfirmed = true;
         progressConfirmationMs = elapsedMilliseconds(progressStartedAt);
         toProgressMs = elapsedMilliseconds(startupStartedAt);
         startupComplete = true;
