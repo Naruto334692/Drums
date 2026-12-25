@@ -51,6 +51,10 @@ let renderSlowCount = 0;
 let maxListenerCount = 0;
 let runtimeErrors = 0;
 let interruptions = 0;
+let runtimeRecoveries = 0;
+let interruptionRecoveries = 0;
+let pendingRuntimeRecovery = false;
+let pendingInterruptionRecovery = false;
 let unexpectedErrors: string[] = [];
 let lastReportAt = startedAt;
 let maxRssBytes = 0;
@@ -102,7 +106,6 @@ const audioFileCache = createAudioFileCache({
 });
 let failNextStorageWrite = false;
 
-let sessionFault = false;
 const audioModeQueue = createAudioModeQueue<Mode>(async (_mode) => {
   await sleep(2);
 });
@@ -297,9 +300,11 @@ async function attemptStart(cycle: number, fault: Fault, wav: Uint8Array, mode: 
     if (activePlayback?.player !== player) return;
     if (status.error) {
       runtimeErrors += 1;
+      pendingRuntimeRecovery = true;
       releaseActivePlayback();
     } else if (status.playing === false && status.isBuffering !== true) {
       interruptions += 1;
+      pendingInterruptionRecovery = true;
       releaseActivePlayback();
     }
   });
@@ -309,6 +314,8 @@ async function attemptStart(cycle: number, fault: Fault, wav: Uint8Array, mode: 
   previous?.player.release();
   previous?.lease.dispose();
   successfulStarts += 1;
+  if (pendingRuntimeRecovery) { runtimeRecoveries += 1; pendingRuntimeRecovery = false; }
+  if (pendingInterruptionRecovery) { interruptionRecoveries += 1; pendingInterruptionRecovery = false; }
   maxListenerCount = Math.max(maxListenerCount, player.listenerCount);
   check(player.listenerCount === 1, 'Transient playback listeners leaked after a successful start.');
   return true;
@@ -358,6 +365,18 @@ async function main(): Promise<void> {
   let nextReportAt = performance.now() + reportEveryMs;
   let nextCycleAt = performance.now();
   while (performance.now() < endAt) {
+    // Recreate the runtime error and audio-focus interruption paths while a
+    // lesson is actually active, then require the next transition to recover.
+    if (activePlayback && cycles > 0 && cycles % 29 === 0) {
+      activePlayback.player.emit({ error: 'injected runtime decoder failure' });
+      check(activePlayback === null && pendingRuntimeRecovery,
+        'Runtime decoder error did not release the active player and its WAV lease.');
+    }
+    if (activePlayback && cycles > 0 && cycles % 31 === 0) {
+      activePlayback.player.interrupt();
+      check(activePlayback === null && pendingInterruptionRecovery,
+        'Audio-focus interruption did not release the active player and its WAV lease.');
+    }
     const cycleStarted = performance.now();
     const fault = faultForCycle(cycles);
     const source = renderNextWav(cycles);
@@ -404,6 +423,8 @@ async function main(): Promise<void> {
   check(successfulStarts >= Math.max(2, Math.floor(cycles / 3)), 'Too few successful playback starts.');
   check(expectedFaults >= 6, `Not all injected failure scenarios were exercised: ${expectedFaults}`);
   check(recoveredFaults >= 6, `Not all recoverable failures returned to playback: ${recoveredFaults}`);
+  check(runtimeErrors >= 1 && runtimeRecoveries >= 1, 'Runtime player errors were not recovered.');
+  check(interruptions >= 1 && interruptionRecoveries >= 1, 'Audio-focus interruptions were not recovered.');
   check(renderSamples === cycles, 'A render sample was lost.');
   check(renderMaxMs < 10_000, `A single renderer blocked the event loop for ${renderMaxMs.toFixed(1)} ms`);
   check(histogram.percentile(99) / 1e6 < 1500, 'Event-loop p99 delay exceeded 1.5 seconds.');
@@ -434,7 +455,9 @@ async function main(): Promise<void> {
     expectedFaults,
     recoveredFaults,
     runtimeErrors,
+    runtimeRecoveries,
     interruptions,
+    interruptionRecoveries,
     renderedLessons: renderSamples,
     renderMedianMs: Number(percentile(renderTimes, 0.5).toFixed(1)),
     renderP95Ms: Number(percentile(renderTimes, 0.95).toFixed(1)),
