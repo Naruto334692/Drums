@@ -195,6 +195,7 @@ function assertLoopRenderInput(p: Pattern, bpm: number): void {
 }
 
 export function renderLoop(p: Pattern, bpm: number, metronome: boolean): Rendered {
+  assertLoopRenderInput(p, bpm);
   const v = voices();
   const barSamples = Math.round(((60 / bpm) * 4) * SR);
   const bars = Math.max(1, Math.ceil(MIN_SECONDS / (barSamples / SR)));
@@ -236,6 +237,7 @@ let lastLoopRender: {
 } | null = null;
 
 export function renderLoopCached(p: Pattern, bpm: number, metronome: boolean): Rendered {
+  assertLoopRenderInput(p, bpm);
   const cached = lastLoopRender;
   if (cached && cached.pattern === p && cached.bpm === bpm && cached.metronome === metronome) {
     return cached.rendered;
