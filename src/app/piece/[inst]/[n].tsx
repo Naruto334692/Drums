@@ -10,6 +10,7 @@ import { clampTempo, useStore } from '../../../lib/store';
 import { useTheme } from '../../../lib/theme';
 import { TIMBRES, type Timbre } from '../../../music/audio';
 import { LESSON_SPEEDS, LESSON_VOLUMES } from '../../../music/playback';
+import { formatAudioStartupMetrics } from '../../../music/audioStartupMetrics';
 import { getPiece, instById, learnId, SECTIONS, totalOf, type Piece } from '../../../music/catalog';
 import type { InstId } from '../../../music/core';
 
@@ -100,6 +101,7 @@ function PieceView({ inst, piece }: { inst: InstId; piece: Piece }) {
           icon={<Icon name={player.playing ? 'stop' : 'play'} color={player.playing ? c.fg : c.onInk} size={18} />}
         />
         {player.error ? <T v="small" style={{ color: c.danger }}>{player.error}</T> : null}
+        {player.startupMetrics ? <T v="small" muted>{formatAudioStartupMetrics(player.startupMetrics)}</T> : null}
         <View style={{ gap: 8 }}>
           <T v="eyebrow">Повтор фрагмента A–B</T>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
