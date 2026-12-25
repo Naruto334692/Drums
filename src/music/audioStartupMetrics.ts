@@ -14,6 +14,8 @@ export interface AudioStartupMetrics {
   progressConfirmationMs: number;
   toPlayingMs: number;
   toProgressMs: number;
+  playingConfirmed: boolean;
+  progressConfirmed: boolean;
   failedStage?: string;
 }
 
@@ -42,9 +44,11 @@ export function formatAudioStartupMetrics(metrics: AudioStartupMetrics): string 
     `событие playing ${safeMilliseconds(metrics.playConfirmationMs)} мс`,
     `движение позиции ${safeMilliseconds(metrics.progressConfirmationMs)} мс`,
   ];
+  const playing = metrics.playingConfirmed ? `${safeMilliseconds(metrics.toPlayingMs)} мс` : 'не подтверждено';
+  const progress = metrics.progressConfirmed ? `${safeMilliseconds(metrics.toProgressMs)} мс` : 'не подтверждено';
   const result = [
-    `От Play до playing: ${safeMilliseconds(metrics.toPlayingMs)} мс`,
-    `до движения позиции: ${safeMilliseconds(metrics.toProgressMs)} мс`,
+    `От Play до playing: ${playing}`,
+    `до движения позиции: ${progress}`,
     parts.join(' · '),
     `аудиоканал: ${metrics.mode}`,
   ];
