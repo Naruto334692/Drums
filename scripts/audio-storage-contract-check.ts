@@ -80,11 +80,13 @@ check('Both lesson players configure regular native playback status updates',
   piecePlayer.includes('createAudioPlayer(null, { updateInterval: 200 })') &&
   piecePlayer.includes('attemptPlayer.replace({ uri: source.uri })') &&
   piecePlayer.includes("const statusSubscription = attemptPlayer.addListener('playbackStatusUpdate'"));
-check('Instrument player subscribes to native status before attaching and loading the WAV source',
+check('Instrument player subscribes before attaching WAV and checks synchronous source errors before readiness wait',
   piecePlayer.indexOf("const statusSubscription = attemptPlayer.addListener('playbackStatusUpdate'") >= 0 &&
   piecePlayer.indexOf("const statusSubscription = attemptPlayer.addListener('playbackStatusUpdate'") <
     piecePlayer.indexOf('attemptPlayer.replace({ uri: source.uri })') &&
   piecePlayer.indexOf('attemptPlayer.replace({ uri: source.uri })') <
+    piecePlayer.indexOf('if (startupError) throw startupError;', piecePlayer.indexOf('attemptPlayer.replace({ uri: source.uri })')) &&
+  piecePlayer.indexOf('if (startupError) throw startupError;', piecePlayer.indexOf('attemptPlayer.replace({ uri: source.uri })')) <
     piecePlayer.indexOf('await waitForAudioPlayerReady(attemptPlayer, 10000, readinessController.signal)'));
 check('Playback gates propagate a native error immediately when one is reported',
   playbackGate.includes('getError?: () => Error | null') &&
