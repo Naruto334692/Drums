@@ -1,0 +1,65 @@
+name: Exhaustive lesson and audio audit
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/exhaustive-lesson-audit.yml'
+      - 'scripts/exhaustive-lesson-audit.ts'
+      - 'src/music/**'
+      - 'src/data/library.json'
+      - 'src/data/library.ts'
+      - 'src/data/libsections.ts'
+      - 'src/lib/synth.ts'
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/exhaustive-lesson-audit.yml'
+      - 'scripts/exhaustive-lesson-audit.ts'
+      - 'src/music/**'
+      - 'src/data/library.json'
+      - 'src/data/library.ts'
+      - 'src/data/libsections.ts'
+      - 'src/lib/synth.ts'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: exhaustive-lesson-audit-\${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    name: Audit — \${{ matrix.catalog }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      max-parallel: 5
+      matrix:
+        catalog: [gt, eg, bs, sy, drums]
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Build and audit every lesson in this catalog
+        shell: bash
+        run: |
+          set -euo pipefail
+          npx esbuild scripts/exhaustive-lesson-audit.ts --bundle --platform=node --format=cjs --outfile=/tmp/exhaustive-lesson-audit.cjs
+          node /tmp/exhaustive-lesson-audit.cjs "\${{ matrix.catalog }}" | tee "exhaustive-audit-\${{ matrix.catalog }}.txt"
+          grep '^EXHAUSTIVE_AUDIT_RESULT ' "exhaustive-audit-\${{ matrix.catalog }}.txt" >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload audit report
+        if: always()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: exhaustive-audit-\${{ matrix.catalog }}
+          path: exhaustive-audit-\${{ matrix.catalog }}.txt
+          if-no-files-found: warn
+          retention-days: 30
