@@ -205,6 +205,9 @@ export function usePiecePlayer(id: string, score: Score, bpm: number, metronome:
         if (startupError) throw startupError;
         playbackStage = fallback ? 'подключение резервного моно WAV' : 'подключение стерео WAV';
         attemptPlayer.replace({ uri: source.uri });
+        // replace() may emit a native error synchronously. Check the primary
+        // listener before the readiness helper subscribes to future events.
+        if (startupError) throw startupError;
         playbackStage = fallback ? 'загрузка резервного моно WAV' : 'загрузка стерео WAV в аудиоплеер';
         await waitForAudioPlayerReady(attemptPlayer, 10000, readinessController.signal);
         if (my !== tokenRef.current) {
