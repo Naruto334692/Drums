@@ -153,6 +153,8 @@ export function usePatternPlayer(pattern: Pattern, bpm: number, metronome: boole
     let progressConfirmationMs = 0;
     let toPlayingMs = 0;
     let toProgressMs = 0;
+    let playingConfirmed = false;
+    let progressConfirmed = false;
     setStartupMetrics(null);
     const my = ++tokenRef.current;
     playingRef.current = true;
@@ -244,6 +246,7 @@ export function usePatternPlayer(pattern: Pattern, bpm: number, metronome: boole
         5000,
         readinessController.signal,
       );
+      playingConfirmed = true;
       playConfirmationMs = elapsedMilliseconds(playStartedAt);
       toPlayingMs = elapsedMilliseconds(startupStartedAt);
       playbackStage = 'проверка движения аудиопозиции';
@@ -255,8 +258,11 @@ export function usePatternPlayer(pattern: Pattern, bpm: number, metronome: boole
         0.02,
         readinessController.signal,
       );
+      progressConfirmed = true;
       progressConfirmationMs = elapsedMilliseconds(progressStartedAt);
       toProgressMs = elapsedMilliseconds(startupStartedAt);
+      if (readinessAbortRef.current === readinessController) readinessAbortRef.current = null;
+      if (my !== tokenRef.current || playerRef.current !== player) return;
       setStartupMetrics({
         mode: 'drums',
         renderMs,
@@ -267,9 +273,9 @@ export function usePatternPlayer(pattern: Pattern, bpm: number, metronome: boole
         progressConfirmationMs,
         toPlayingMs,
         toProgressMs,
+        playingConfirmed,
+        progressConfirmed,
       });
-      if (readinessAbortRef.current === readinessController) readinessAbortRef.current = null;
-      if (my !== tokenRef.current) return;
 
       playbackStage = 'циклическое воспроизведение';
       const n = cur.pattern.n;
@@ -292,8 +298,10 @@ export function usePatternPlayer(pattern: Pattern, bpm: number, metronome: boole
           playerReadyMs,
           playConfirmationMs,
           progressConfirmationMs,
-          toPlayingMs: toPlayingMs || elapsedMilliseconds(startupStartedAt),
-          toProgressMs: toProgressMs || elapsedMilliseconds(startupStartedAt),
+          toPlayingMs,
+          toProgressMs,
+          playingConfirmed,
+          progressConfirmed,
           failedStage: failureStage,
         });
         setError(describeAudioPlaybackFailure(failureStage, error));
