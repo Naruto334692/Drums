@@ -15,6 +15,11 @@ on:
       - 'src/music/audioPlaybackGate.ts'
       - 'src/music/audioPlayerReadiness.ts'
       - 'src/music/lessonStartup.ts'
+      - 'src/music/catalog.ts'
+      - 'src/music/gen_*.ts'
+      - 'src/data/course.ts'
+      - 'src/data/course.json'
+      - 'src/data/types.ts'
   workflow_dispatch:
     inputs:
       duration_hours:
