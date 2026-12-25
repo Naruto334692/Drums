@@ -30,7 +30,8 @@ check('Drum lesson acquires a bounded shared WAV-cache lease before creating its
 check('Melodic lesson acquires a shared WAV-cache lease before creating its stereo player',
   piecePlayer.includes('const stored = await persistCached(rendered.wav);') &&
   piecePlayer.indexOf('const stored = await persistCached(rendered.wav);') < piecePlayer.indexOf('const createInstrumentPlayer =') &&
-  piecePlayer.includes('createAudioPlayer({ uri: source.uri }, { updateInterval: 200 })') &&
+  piecePlayer.includes('createAudioPlayer(null, { updateInterval: 200 })') &&
+  piecePlayer.includes('attemptPlayer.replace({ uri: source.uri })') &&
   piecePlayer.includes('const monoStored = await persist(downmixPcmWavToMono(rendered.wav));'));
 check('Both lesson players release their WAV-cache lease during teardown',
   player.includes('const st = storedRef.current;') &&
@@ -76,11 +77,16 @@ check('Android instrument lessons use the shared, tested eligibility policy and 
   !canRetryInstrumentMonoPlayback({ platform: 'android', cancelled: false, requestIsCurrent: true, sourceChannels: 1 }));
 check('Both lesson players configure regular native playback status updates',
   player.includes('createAudioPlayer({ uri: stored.uri }, { updateInterval: 200 })') &&
-  piecePlayer.includes('createAudioPlayer({ uri: source.uri }, { updateInterval: 200 })') &&
+  piecePlayer.includes('createAudioPlayer(null, { updateInterval: 200 })') &&
+  piecePlayer.includes('attemptPlayer.replace({ uri: source.uri })') &&
   piecePlayer.includes("const statusSubscription = attemptPlayer.addListener('playbackStatusUpdate'"));
-check('Instrument player subscribes to native status before waiting for WAV readiness',
+check('Instrument player subscribes before attaching WAV and checks synchronous source errors before readiness wait',
   piecePlayer.indexOf("const statusSubscription = attemptPlayer.addListener('playbackStatusUpdate'") >= 0 &&
   piecePlayer.indexOf("const statusSubscription = attemptPlayer.addListener('playbackStatusUpdate'") <
+    piecePlayer.indexOf('attemptPlayer.replace({ uri: source.uri })') &&
+  piecePlayer.indexOf('attemptPlayer.replace({ uri: source.uri })') <
+    piecePlayer.indexOf('if (startupError) throw startupError;', piecePlayer.indexOf('attemptPlayer.replace({ uri: source.uri })')) &&
+  piecePlayer.indexOf('if (startupError) throw startupError;', piecePlayer.indexOf('attemptPlayer.replace({ uri: source.uri })')) <
     piecePlayer.indexOf('await waitForAudioPlayerReady(attemptPlayer, 10000, readinessController.signal)'));
 check('Playback gates propagate a native error immediately when one is reported',
   playbackGate.includes('getError?: () => Error | null') &&

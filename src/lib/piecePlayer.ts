@@ -140,9 +140,12 @@ export function usePiecePlayer(id: string, score: Score, bpm: number, metronome:
         rendered.loopSec,
       );
       let player: AudioPlayer;
-      const createInstrumentPlayer = (source: Stored, fallback: boolean): AudioPlayer => {
+      const createInstrumentPlayer = (fallback: boolean): AudioPlayer => {
         playbackStage = fallback ? 'создание резервного моно аудиоплеера' : 'создание стерео аудиоплеера';
-        const created = createAudioPlayer({ uri: source.uri }, { updateInterval: 200 });
+        // Create the native player without a source. Attach the status listener
+        // first, then replace() the source so a native source-resolution error
+        // cannot be mistaken for a failure to construct the player itself.
+        const created = createAudioPlayer(null, { updateInterval: 200 });
         playerRef.current = created;
         playbackStage = 'настройка аудиоплеера';
         created.loop = true;
@@ -167,7 +170,7 @@ export function usePiecePlayer(id: string, score: Score, bpm: number, metronome:
       // which a native decoder error could arrive after the ready event but
       // before the startup-error listener was attached.
       const startInstrumentAttempt = async (source: Stored, fallback: boolean): Promise<AudioPlayer> => {
-        const attemptPlayer = createInstrumentPlayer(source, fallback);
+        const attemptPlayer = createInstrumentPlayer(fallback);
         let playbackWasActive = false;
         let startupComplete = false;
         let startupError: Error | null = null;
@@ -199,6 +202,11 @@ export function usePiecePlayer(id: string, score: Score, bpm: number, metronome:
           statusSubscription.remove();
         }
 
+        if (startupError) throw startupError;
+        playbackStage = fallback ? 'подключение резервного моно WAV' : 'подключение стерео WAV';
+        attemptPlayer.replace({ uri: source.uri });
+        // replace() may emit a native error synchronously. Check the primary
+        // listener before the readiness helper subscribes to future events.
         if (startupError) throw startupError;
         playbackStage = fallback ? 'загрузка резервного моно WAV' : 'загрузка стерео WAV в аудиоплеер';
         await waitForAudioPlayerReady(attemptPlayer, 10000, readinessController.signal);
