@@ -1,25 +1,6 @@
 name: Audio stability soak (up to 2 hours)
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - '.github/workflows/audio-stability-soak.yml'
-      - 'scripts/audio-two-hour-soak.ts'
-      - 'src/lib/audioFileCache.ts'
-      - 'src/lib/piecePlayer.ts'
-      - 'src/lib/player.ts'
-      - 'src/lib/synth.ts'
-      - 'src/music/audio.ts'
-      - 'src/music/audioModeQueue.ts'
-      - 'src/music/audioPlaybackGate.ts'
-      - 'src/music/audioPlayerReadiness.ts'
-      - 'src/music/lessonStartup.ts'
-      - 'src/music/catalog.ts'
-      - 'src/music/gen_*.ts'
-      - 'src/data/course.ts'
-      - 'src/data/course.json'
-      - 'src/data/types.ts'
   workflow_dispatch:
     inputs:
       duration_hours:
