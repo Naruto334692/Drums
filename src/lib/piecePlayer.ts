@@ -16,6 +16,7 @@ import { canRetryInstrumentMonoPlayback, runWithInstrumentMonoFallback } from '.
 import { waitForPlaybackProgress, waitForPlaybackStart } from '../music/audioPlaybackGate';
 import { schedulePieceAudioWarmup } from '../music/audioPrewarm';
 import { LessonStartupPreparationError, prepareLessonStartup } from '../music/lessonStartup';
+import { elapsedMilliseconds, monotonicNow, type AudioStartupMetrics } from '../music/audioStartupMetrics';
 
 export interface PiecePlayer {
   playing: boolean;
@@ -24,6 +25,7 @@ export interface PiecePlayer {
   /** Номер звучащей ноты или null, когда не играет */
   active: number | null;
   error: string | null;
+  startupMetrics: AudioStartupMetrics | null;
   toggle: () => void;
   stop: () => void;
 }
@@ -33,6 +35,7 @@ export function usePiecePlayer(id: string, score: Score, bpm: number, metronome:
   const [preparing, setPreparing] = useState(false);
   const [active, setActive] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [startupMetrics, setStartupMetrics] = useState<AudioStartupMetrics | null>(null);
   const activeRef = useRef<number | null>(null);
 
   const playerRef = useRef<AudioPlayer | null>(null);
@@ -91,6 +94,17 @@ export function usePiecePlayer(id: string, score: Score, bpm: number, metronome:
   }, [teardown]);
 
   const start = useCallback(async () => {
+    const startupStartedAt = monotonicNow();
+    let renderMs = 0;
+    let wavPersistMs = 0;
+    let audioSessionMs = 0;
+    let playerReadyMs = 0;
+    let playConfirmationMs = 0;
+    let progressConfirmationMs = 0;
+    let toPlayingMs = 0;
+    let toProgressMs = 0;
+    let startupMode: AudioStartupMetrics['mode'] = 'stereo';
+    setStartupMetrics(null);
     const my = ++tokenRef.current;
     playingRef.current = true;
     teardown();
@@ -110,18 +124,24 @@ export function usePiecePlayer(id: string, score: Score, bpm: number, metronome:
             throw new Error('Запуск урока отменён перед подготовкой WAV.');
           }
           playbackStage = 'генерация мелодии';
+          const renderStartedAt = monotonicNow();
           const rendered: Rendered = renderPieceCached(cur.score, cur.bpm, cur.metronome, cur.timbre);
+          renderMs = elapsedMilliseconds(renderStartedAt);
           playbackStage = 'запись WAV в кэш';
+          const persistStartedAt = monotonicNow();
           const stored = await persistCached(rendered.wav);
+          wavPersistMs = elapsedMilliseconds(persistStartedAt);
           if (my !== tokenRef.current) {
             stored.dispose();
             throw new Error('Запуск урока отменён после подготовки WAV.');
           }
           return { rendered, stored, dispose: () => stored.dispose() };
         },
-        () => {
+        async () => {
           playbackStage = 'настройка аудиосессии';
-          return ensureAudioMode();
+          const sessionStartedAt = monotonicNow();
+          try { await ensureAudioMode(); }
+          finally { audioSessionMs = elapsedMilliseconds(sessionStartedAt); }
         },
         { audio: 'подготовка WAV урока', session: 'настройка аудиосессии' },
       );
@@ -170,6 +190,13 @@ export function usePiecePlayer(id: string, score: Score, bpm: number, metronome:
       // which a native decoder error could arrive after the ready event but
       // before the startup-error listener was attached.
       const startInstrumentAttempt = async (source: Stored, fallback: boolean): Promise<AudioPlayer> => {
+        startupMode = fallback ? 'mono' : 'stereo';
+        playerReadyMs = 0;
+        playConfirmationMs = 0;
+        progressConfirmationMs = 0;
+        toPlayingMs = 0;
+        toProgressMs = 0;
+        const playerReadyStartedAt = monotonicNow();
         const attemptPlayer = createInstrumentPlayer(fallback);
         let playbackWasActive = false;
         let startupComplete = false;
@@ -210,6 +237,7 @@ export function usePiecePlayer(id: string, score: Score, bpm: number, metronome:
         if (startupError) throw startupError;
         playbackStage = fallback ? 'загрузка резервного моно WAV' : 'загрузка стерео WAV в аудиоплеер';
         await waitForAudioPlayerReady(attemptPlayer, 10000, readinessController.signal);
+        playerReadyMs = elapsedMilliseconds(playerReadyStartedAt);
         if (my !== tokenRef.current) {
           throw new Error('Запуск урока отменён во время загрузки аудио.');
         }
@@ -227,6 +255,7 @@ export function usePiecePlayer(id: string, score: Score, bpm: number, metronome:
         if (startupError) throw startupError;
 
         playbackStage = 'запуск аудио';
+        const playStartedAt = monotonicNow();
         attemptPlayer.play();
         playbackStage = 'подтверждение запуска';
         await waitForPlaybackStart(
@@ -236,7 +265,10 @@ export function usePiecePlayer(id: string, score: Score, bpm: number, metronome:
           readinessController.signal,
           () => startupError,
         );
+        playConfirmationMs = elapsedMilliseconds(playStartedAt);
+        toPlayingMs = elapsedMilliseconds(startupStartedAt);
         playbackStage = 'проверка движения аудиопозиции';
+        const progressStartedAt = monotonicNow();
         await waitForPlaybackProgress(
           () => attemptPlayer.currentTime,
           (listener) => attemptPlayer.addListener('playbackStatusUpdate', listener),
@@ -246,7 +278,22 @@ export function usePiecePlayer(id: string, score: Score, bpm: number, metronome:
           () => startupError,
         );
         if (startupError) throw startupError;
+        progressConfirmationMs = elapsedMilliseconds(progressStartedAt);
+        toProgressMs = elapsedMilliseconds(startupStartedAt);
         startupComplete = true;
+        if (my === tokenRef.current && playerRef.current === attemptPlayer) {
+          setStartupMetrics({
+            mode: startupMode,
+            renderMs,
+            wavPersistMs,
+            audioSessionMs,
+            playerReadyMs,
+            playConfirmationMs,
+            progressConfirmationMs,
+            toPlayingMs,
+            toProgressMs,
+          });
+        }
         return attemptPlayer;
       };
 
@@ -314,6 +361,18 @@ export function usePiecePlayer(id: string, score: Score, bpm: number, metronome:
     } catch (error) {
       if (my === tokenRef.current) {
         const failureStage = error instanceof LessonStartupPreparationError ? error.stage : playbackStage;
+        setStartupMetrics({
+          mode: startupMode,
+          renderMs,
+          wavPersistMs,
+          audioSessionMs,
+          playerReadyMs,
+          playConfirmationMs,
+          progressConfirmationMs,
+          toPlayingMs: toPlayingMs || elapsedMilliseconds(startupStartedAt),
+          toProgressMs: toProgressMs || elapsedMilliseconds(startupStartedAt),
+          failedStage: failureStage,
+        });
         setError(describeAudioPlaybackFailure(failureStage, error));
         stop();
       }
@@ -396,5 +455,5 @@ export function usePiecePlayer(id: string, score: Score, bpm: number, metronome:
     };
   }, [stop, teardown]);
 
-  return { playing, preparing, active, error, toggle, stop };
+  return { playing, preparing, active, error, startupMetrics, toggle, stop };
 }
