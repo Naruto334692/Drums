@@ -163,16 +163,11 @@ export function usePiecePlayer(id: string, score: Score, bpm: number, metronome:
         previousStored?.dispose();
       };
 
-      // A fallback is useful only when the complete native startup succeeds:
-      // player creation and WAV loading alone do not guarantee that play() works.
+      // Subscribe before awaiting WAV readiness. This closes the small gap in
+      // which a native decoder error could arrive after the ready event but
+      // before the startup-error listener was attached.
       const startInstrumentAttempt = async (source: Stored, fallback: boolean): Promise<AudioPlayer> => {
         const attemptPlayer = createInstrumentPlayer(source, fallback);
-        playbackStage = fallback ? 'загрузка резервного моно WAV' : 'загрузка стерео WAV в аудиоплеер';
-        await waitForAudioPlayerReady(attemptPlayer, 10000, readinessController.signal);
-        if (my !== tokenRef.current) {
-          throw new Error('Запуск урока отменён во время загрузки аудио.');
-        }
-
         let playbackWasActive = false;
         let startupComplete = false;
         let startupError: Error | null = null;
@@ -205,6 +200,13 @@ export function usePiecePlayer(id: string, score: Score, bpm: number, metronome:
         }
 
         if (startupError) throw startupError;
+        playbackStage = fallback ? 'загрузка резервного моно WAV' : 'загрузка стерео WAV в аудиоплеер';
+        await waitForAudioPlayerReady(attemptPlayer, 10000, readinessController.signal);
+        if (my !== tokenRef.current) {
+          throw new Error('Запуск урока отменён во время загрузки аудио.');
+        }
+        if (startupError) throw startupError;
+
         playbackStage = 'настройка скорости воспроизведения';
         configureLessonPlaybackRate(attemptPlayer, cur.speed);
         playbackStage = 'подготовка позиции упражнения';

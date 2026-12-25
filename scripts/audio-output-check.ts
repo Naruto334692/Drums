@@ -1,4 +1,9 @@
-import { configureAudibleOutput, shouldTreatPlaybackStopAsInterruption } from '../src/music/audioOutput';
+import {
+  AUDIO_PLAYBACK_ERROR_DETAIL_LIMIT,
+  configureAudibleOutput,
+  describeAudioPlaybackFailure,
+  shouldTreatPlaybackStopAsInterruption,
+} from '../src/music/audioOutput';
 
 function check(name: string, value: boolean): void {
   console.log(`\u001b[0m${value ? 'OK   ' : 'FAIL '}${name}`);
@@ -49,13 +54,21 @@ check('iOS media-services reset is allowed to recover instead of stopping the pl
 
 console.log('All shared audio output checks passed.');
 
-import { describeAudioPlaybackFailure } from '../src/music/audioOutput';
-
 const nativeError = describeAudioPlaybackFailure('загрузка WAV', new Error('Файл недоступен'));
 check('playback errors identify the failing startup stage', nativeError.includes('загрузка WAV') && nativeError.includes('Файл недоступен'));
 const stringError = describeAudioPlaybackFailure('аудиосессия', 'Фокус аудио занят');
 check('playback errors support native string failures', stringError.includes('аудиосессия') && stringError.includes('Фокус аудио занят'));
 const emptyError = describeAudioPlaybackFailure('', '');
 check('empty stage and error details receive safe Russian fallbacks', emptyError.includes('неизвестный этап') && emptyError.includes('нет дополнительной информации'));
-const longError = describeAudioPlaybackFailure('запуск', new Error('x'.repeat(250)));
-check('playback error detail is bounded for the lesson screen', longError.length < 280);
+const longError = describeAudioPlaybackFailure('запуск', new Error('x'.repeat(800)));
+check('playback error detail keeps the expanded diagnostic window', longError.includes('x'.repeat(AUDIO_PLAYBACK_ERROR_DETAIL_LIMIT)));
+check('playback error detail remains bounded for the lesson screen', longError.length < AUDIO_PLAYBACK_ERROR_DETAIL_LIMIT + 120);
+
+const stereoCause = 'стерео: decoder rejected two-channel source; '.repeat(3);
+const monoCause = 'моно: native player initialization failed; '.repeat(3);
+const retryError = new Error(
+  'Стерео WAV не запустился (' + stereoCause + '); резервный моно WAV тоже не запустился (' + monoCause + ').',
+);
+const retryDiagnostic = describeAudioPlaybackFailure('создание резервного моно аудиоплеера', retryError);
+check('failed stereo and mono retry causes both remain visible', retryDiagnostic.includes(stereoCause.trim()) && retryDiagnostic.includes(monoCause.trim()));
+check('native failure stage remains visible with retry details', retryDiagnostic.includes('создание резервного моно аудиоплеера'));

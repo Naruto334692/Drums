@@ -26,10 +26,17 @@ export function shouldTreatPlaybackStopAsInterruption(
   return playbackWasActive && !status.playing && status.isBuffering !== true && !status.error && status.mediaServicesDidReset !== true;
 }
 
-/** Adds the failing startup stage to native/player errors shown to the learner. */
+/**
+ * Preserve enough native error text to show both the stereo and mono retry
+ * causes. Android codec/player messages often contain useful detail beyond
+ * the previous 180-character limit. Keep a hard bound for a compact UI.
+ */
+export const AUDIO_PLAYBACK_ERROR_DETAIL_LIMIT = 640;
+
 export function describeAudioPlaybackFailure(stage: string, error: unknown): string {
   const detail = error instanceof Error ? error.message : String(error);
-  const safeStage = stage.trim().slice(0, 80) || 'неизвестный этап';
-  const safeDetail = detail.trim().slice(0, 180) || 'нет дополнительной информации';
+  const safeStage = stage.replace(/\s+/g, ' ').trim().slice(0, 80) || 'неизвестный этап';
+  const safeDetail = detail.replace(/\s+/g, ' ').trim().slice(0, AUDIO_PLAYBACK_ERROR_DETAIL_LIMIT) ||
+    'нет дополнительной информации';
   return `Не удалось воспроизвести урок на этапе «${safeStage}»: ${safeDetail}`;
 }
