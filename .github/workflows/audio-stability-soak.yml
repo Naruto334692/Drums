@@ -1,0 +1,60 @@
+name: Audio stability soak (up to 2 hours)
+
+on:
+  workflow_dispatch:
+    inputs:
+      duration_hours:
+        description: Duration of the stability soak
+        required: false
+        type: choice
+        options:
+          - '1'
+          - '2'
+        default: '2'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: music-master-audio-soak-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  audio-soak:
+    name: Continuous audio lifecycle soak
+    runs-on: ubuntu-latest
+    timeout-minutes: 130
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Build the soak harness
+        run: npx esbuild scripts/audio-two-hour-soak.ts --bundle --platform=node --format=cjs --outfile=/tmp/audio-two-hour-soak.cjs
+      - name: Run continuous audio stability soak
+        shell: bash
+        env:
+          DURATION_HOURS: ${{ inputs.duration_hours || '2' }}
+          AUDIO_SOAK_REPORT: audio-two-hour-soak-report.jsonl
+        run: |
+          set -euo pipefail
+          if [[ "$DURATION_HOURS" != "1" && "$DURATION_HOURS" != "2" ]]; then
+            echo "DURATION_HOURS must be 1 or 2." >&2
+            exit 2
+          fi
+          export AUDIO_SOAK_SECONDS=$((DURATION_HOURS * 3600))
+          node --expose-gc /tmp/audio-two-hour-soak.cjs | tee audio-two-hour-soak.log
+          grep '^AUDIO_SOAK_RESULT ' audio-two-hour-soak.log >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload two-hour soak report
+        if: always()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: audio-two-hour-soak-report
+          path: |
+            audio-two-hour-soak-report.jsonl
+            audio-two-hour-soak.log
+          if-no-files-found: warn
+          retention-days: 30

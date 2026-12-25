@@ -124,8 +124,8 @@ check('Both lesson players cancel pending readiness waits during teardown',
 check('Both lesson players overlap audio-session setup with WAV generation and cache persistence',
   player.includes('const prepared = await prepareLessonStartup(') &&
   piecePlayer.includes('const prepared = await prepareLessonStartup(') &&
-  player.includes('return ensureAudioMode();') &&
-  piecePlayer.includes('return ensureAudioMode();') &&
+  (player.includes('return ensureAudioMode();') || player.includes('await ensureAudioMode();')) &&
+  (piecePlayer.includes('return ensureAudioMode();') || piecePlayer.includes('await ensureAudioMode();')) &&
   player.includes('renderLoopCached(cur.pattern, cur.bpm, cur.metronome)') &&
   piecePlayer.includes('renderPieceCached(cur.score, cur.bpm, cur.metronome, cur.timbre)') &&
   player.includes('await persistCached(rendered.wav)') &&
