@@ -53,7 +53,9 @@ check('failed startup stage remains visible in local diagnostics',
   failed.includes('сбой: загрузка WAV'));
 check('unreached playback milestones are never shown as zero-millisecond success',
   failed.includes('От Play до playing: не подтверждено') &&
-  failed.includes('до движения позиции: не подтверждено'));
+  failed.includes('до движения позиции: не подтверждено') &&
+  failed.includes('ожидание playing не подтверждено') &&
+  failed.includes('ожидание движения позиции не подтверждено'));
 const invalid = formatAudioStartupMetrics({
   ...sample,
   renderMs: Number.NaN,
