@@ -10,6 +10,7 @@ import { findPattern } from '../../data/lookup';
 import { usePatternPlayer } from '../../lib/player';
 import { useStore } from '../../lib/store';
 import { useTheme } from '../../lib/theme';
+import { formatAudioStartupMetrics } from '../../music/audioStartupMetrics';
 
 export default function RhythmScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -121,6 +122,7 @@ function RhythmView({ pattern: p }: { pattern: NonNullable<ReturnType<typeof fin
           icon={<Icon name={player.playing ? 'stop' : 'play'} color={player.playing ? c.fg : c.onInk} size={18} />}
         />
         {player.error ? <T v="small" style={{ color: c.danger }}>{player.error}</T> : null}
+        {player.startupMetrics ? <T v="small" muted>{formatAudioStartupMetrics(player.startupMetrics)}</T> : null}
         <Stepper value={tempo} onChange={setTempo} />
         {lib && (
           <Btn
