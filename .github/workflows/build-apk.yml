@@ -485,22 +485,38 @@ jobs:
 
       - name: Boot Android API 35 emulator
         shell: bash
+        timeout-minutes: 12
         run: |
           set -euo pipefail
           export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
           emulator -avd music-master-api35 -no-window -no-snapshot -no-boot-anim -no-metrics -gpu swiftshader_indirect -accel auto > emulator.log 2>&1 &
           echo "$!" > emulator.pid
-          adb start-server
-          adb wait-for-device
-          for attempt in $(seq 1 180); do
-            booted="$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')"
+          if ! timeout --foreground --signal=TERM --kill-after=15s 20s adb start-server; then
+            echo "::error::ADB server did not start within 20 seconds."
+            tail -n 160 emulator.log || true
+            exit 1
+          fi
+          if ! timeout --foreground --signal=TERM --kill-after=15s 240s adb wait-for-device; then
+            echo "::error::Android emulator did not become visible to ADB within 4 minutes."
+            tail -n 200 emulator.log || true
+            adb devices -l || true
+            exit 1
+          fi
+          booted=0
+          for attempt in $(seq 1 90); do
+            booted="$(timeout --foreground --signal=TERM --kill-after=5s 10s adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)"
             if [[ "$booted" == "1" ]]; then break; fi
             sleep 2
           done
-          test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = "1"
-          adb shell settings put global window_animation_scale 0
-          adb shell settings put global transition_animation_scale 0
-          adb shell settings put global animator_duration_scale 0
+          if [[ "$booted" != "1" ]]; then
+            echo "::error::Android emulator did not finish booting within 3 minutes after ADB connection."
+            tail -n 200 emulator.log || true
+            adb devices -l || true
+            exit 1
+          fi
+          timeout --foreground --signal=TERM --kill-after=5s 15s adb shell settings put global window_animation_scale 0
+          timeout --foreground --signal=TERM --kill-after=5s 15s adb shell settings put global transition_animation_scale 0
+          timeout --foreground --signal=TERM --kill-after=5s 15s adb shell settings put global animator_duration_scale 0
 
       - name: Test native Oboe stream and all 12 keyboard notes
         shell: bash
