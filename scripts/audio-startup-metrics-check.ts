@@ -34,8 +34,8 @@ check('summary exposes tap-to-playing and progress milestones',
   formatted.includes('От Play до playing: 431 мс') &&
   formatted.includes('до движения позиции: 631 мс'));
 check('summary exposes render, file, session and player-readiness timings',
-  formatted.includes('рендер 15 мс') &&
-  formatted.includes('запись WAV 2 мс') &&
+  formatted.includes('PCM / кэш рендера 15 мс') &&
+  formatted.includes('WAV кэш / запись 2 мс') &&
   formatted.includes('аудиосессия 31 мс') &&
   formatted.includes('готовность плеера 180 мс'));
 check('summary marks software timings as distinct from acoustic latency',
@@ -60,6 +60,6 @@ const invalid = formatAudioStartupMetrics({
   toPlayingMs: -5,
 });
 check('non-finite and negative timing values never leak to the UI',
-  invalid.includes('рендер 0 мс') && invalid.includes('От Play до playing: 0 мс'));
+  invalid.includes('PCM / кэш рендера 0 мс') && invalid.includes('От Play до playing: 0 мс'));
 
 console.log('All local audio startup metrics checks passed.');
