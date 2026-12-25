@@ -59,6 +59,8 @@ let unexpectedErrors: string[] = [];
 let lastReportAt = startedAt;
 let maxRssBytes = 0;
 let maxHeapBytes = 0;
+let maxEventLoopP99Ms = 0;
+let maxEventLoopDelayMs = 0;
 const renderTimes: number[] = [];
 const memorySamples: Array<{
   elapsedSeconds: number;
@@ -329,6 +331,8 @@ function snapshotMemory(): void {
   const elapsedSeconds = (performance.now() - startedAt) / 1000;
   const eventLoopP99Ms = histogram.percentile(99) / 1e6;
   const eventLoopMaxMs = histogram.max / 1e6;
+  maxEventLoopP99Ms = Math.max(maxEventLoopP99Ms, eventLoopP99Ms);
+  maxEventLoopDelayMs = Math.max(maxEventLoopDelayMs, eventLoopMaxMs);
   const row = {
     elapsedSeconds: Math.round(elapsedSeconds),
     rssMiB: Number((memory.rss / MiB).toFixed(1)),
@@ -417,6 +421,7 @@ async function main(): Promise<void> {
     if (waitMs > 0) await sleep(waitMs);
   }
 
+  snapshotMemory();
   const elapsedSeconds = (performance.now() - startedAt) / 1000;
   const minCycles = Math.max(8, Math.floor(durationMs / (cycleDelayMs + 1000)));
   check(cycles >= minCycles, `Soak produced too few transitions: ${cycles} < ${minCycles}`);
@@ -427,8 +432,8 @@ async function main(): Promise<void> {
   check(interruptions >= 1 && interruptionRecoveries >= 1, 'Audio-focus interruptions were not recovered.');
   check(renderSamples === cycles, 'A render sample was lost.');
   check(renderMaxMs < 10_000, `A single renderer blocked the event loop for ${renderMaxMs.toFixed(1)} ms`);
-  check(histogram.percentile(99) / 1e6 < 1500, 'Event-loop p99 delay exceeded 1.5 seconds.');
-  check(histogram.max / 1e6 < 5000, 'Maximum event-loop delay exceeded 5 seconds.');
+  check(maxEventLoopP99Ms < 1500, `Event-loop p99 delay exceeded 1.5 seconds: ${maxEventLoopP99Ms.toFixed(1)} ms`);
+  check(maxEventLoopDelayMs < 5000, `Maximum event-loop delay exceeded 5 seconds: ${maxEventLoopDelayMs.toFixed(1)} ms`);
   check(unexpectedErrors.length === 0, unexpectedErrors.join('; ') || 'Unexpected unhandled asynchronous error.');
 
   releaseActivePlayback();
@@ -468,6 +473,8 @@ async function main(): Promise<void> {
     disposedAudioFiles: disposedFiles,
     maxRssMiB: Number((maxRssBytes / MiB).toFixed(1)),
     maxHeapMiB: Number((maxHeapBytes / MiB).toFixed(1)),
+    maxEventLoopP99Ms: Number(maxEventLoopP99Ms.toFixed(1)),
+    maxEventLoopDelayMs: Number(maxEventLoopDelayMs.toFixed(1)),
     finalRssMiB: Number(finalRssMiB.toFixed(1)),
     finalHeapMiB: Number((finalMemory.heapUsed / MiB).toFixed(1)),
     finalCache: finalCache,
