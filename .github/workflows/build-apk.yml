@@ -394,3 +394,38 @@ jobs:
           gh release create "apk-${{ github.run_number }}" music-master.apk music-master-ai-source.zip
           --title "Music Master, сборка ${{ github.run_number }}"
           --notes "APK и ZIP исходного кода для этой версии. APK подписан отладочным ключом; для Google Play нужна сборка со своим ключом."
+
+  audio-two-hour-soak:
+    if: github.event_name == 'pull_request'
+    name: Двухчасовой soak аудиосистемы
+    runs-on: ubuntu-latest
+    timeout-minutes: 130
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+      - name: Установить зависимости
+        run: npm ci
+      - name: Собрать тест длительной стабильности
+        run: npx esbuild scripts/audio-two-hour-soak.ts --bundle --platform=node --format=cjs --outfile=/tmp/audio-two-hour-soak.cjs
+      - name: Выполнить 2 часа непрерывной проверки
+        shell: bash
+        env:
+          AUDIO_SOAK_SECONDS: '7200'
+          AUDIO_SOAK_REPORT: audio-two-hour-soak-report.jsonl
+        run: |
+          set -euo pipefail
+          node --expose-gc /tmp/audio-two-hour-soak.cjs | tee audio-two-hour-soak.log
+          grep '^AUDIO_SOAK_RESULT ' audio-two-hour-soak.log >> "$GITHUB_STEP_SUMMARY"
+      - name: Сохранить отчёт двухчасового прогона
+        if: always()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: audio-two-hour-soak-report
+          path: |
+            audio-two-hour-soak-report.jsonl
+            audio-two-hour-soak.log
+          if-no-files-found: warn
+          retention-days: 30
