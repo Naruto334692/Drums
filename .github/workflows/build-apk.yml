@@ -330,7 +330,7 @@ jobs:
             --console=plain
             --stacktrace
             --max-workers=2
-            -PreactNativeArchitectures=arm64-v8a,armeabi-v7a
+            -PreactNativeArchitectures=arm64-v8a,armeabi-v7a,x86_64
             -Dorg.gradle.jvmargs=-Xmx4g\ -XX:MaxMetaspaceSize=1g
           )
           run_attempt() {
@@ -427,5 +427,89 @@ jobs:
           path: |
             audio-two-hour-soak-report.jsonl
             audio-two-hour-soak.log
+          if-no-files-found: warn
+          retention-days: 30
+
+  android-emulator-audio-smoke:
+    if: github.event_name != 'pull_request'
+    name: Android emulator — native Oboe audio smoke
+    needs: apk
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - uses: actions/setup-java@v6.3.0
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Download the APK built by the apk job
+        uses: actions/download-artifact@v7.0.2
+        with:
+          name: music-master-apk
+          path: .
+
+      - name: Prepare a virtual PulseAudio output
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pulseaudio
+          pulseaudio --start --exit-idle-time=-1
+          pactl load-module module-null-sink sink_name=music_master_audio
+          pactl set-default-sink music_master_audio
+          pactl list short sinks
+
+      - name: Install Android emulator image
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          AVDMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager"
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+          "$SDKMANAGER" --install "platform-tools" "emulator" "platforms;android-35" "system-images;android-35;google_apis;x86_64"
+          echo no | "$AVDMANAGER" create avd --name music-master-api35 --package "system-images;android-35;google_apis;x86_64" --device pixel_2 --force
+
+      - name: Boot Android API 35 emulator
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+          emulator -avd music-master-api35 -no-window -no-snapshot -no-boot-anim -no-metrics -gpu swiftshader_indirect -accel on > emulator.log 2>&1 &
+          echo "$!" > emulator.pid
+          adb start-server
+          adb wait-for-device
+          for attempt in $(seq 1 180); do
+            booted="$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')"
+            if [[ "$booted" == "1" ]]; then break; fi
+            sleep 2
+          done
+          test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = "1"
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb shell settings put global animator_duration_scale 0
+
+      - name: Test native Oboe stream and all 12 keyboard notes
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          python3 scripts/android-emulator-audio-smoke.py
+
+      - name: Collect Android audio diagnostics
+        if: always()
+        shell: bash
+        run: |
+          mkdir -p android-emulator-diagnostics
+          adb logcat -d -t 5000 > android-emulator-diagnostics/logcat.txt 2>&1 || true
+          adb shell dumpsys media.audio_flinger > android-emulator-diagnostics/audio-flinger.txt 2>&1 || true
+          cp emulator.log android-emulator-diagnostics/emulator.log 2>/dev/null || true
+          cp android-emulator-audio-smoke.json android-emulator-diagnostics/ 2>/dev/null || true
+
+      - name: Upload emulator audio smoke report
+        if: always()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: android-emulator-audio-smoke-report
+          path: android-emulator-diagnostics/
           if-no-files-found: warn
           retention-days: 30
