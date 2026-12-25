@@ -465,13 +465,20 @@ jobs:
           set -euo pipefail
           SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           AVDMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager"
-          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          export ANDROID_USER_HOME="$HOME/.android"
+          export ANDROID_EMULATOR_HOME="$ANDROID_USER_HOME"
+          export ANDROID_AVD_HOME="$ANDROID_EMULATOR_HOME/avd"
+          export ANDROID_SDK_HOME="$HOME"
           mkdir -p "$ANDROID_AVD_HOME"
-          echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
-          echo "ANDROID_SDK_HOME=$HOME" >> "$GITHUB_ENV"
+          {
+            echo "ANDROID_USER_HOME=$ANDROID_USER_HOME"
+            echo "ANDROID_EMULATOR_HOME=$ANDROID_EMULATOR_HOME"
+            echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME"
+            echo "ANDROID_SDK_HOME=$ANDROID_SDK_HOME"
+          } >> "$GITHUB_ENV"
           yes | "$SDKMANAGER" --licenses >/dev/null || true
           "$SDKMANAGER" --install "platform-tools" "emulator" "platforms;android-35" "system-images;android-35;google_apis;x86_64"
-          "$AVDMANAGER" create avd --name music-master-api35 --package "system-images;android-35;google_apis;x86_64" --device pixel_2 --force <<< "no" 2>&1 | tee avdmanager-create.log
+          "$AVDMANAGER" create avd --name music-master-api35 --path "$ANDROID_AVD_HOME/music-master-api35.avd" --package "system-images;android-35;google_apis;x86_64" --device pixel_2 --force <<< "no" 2>&1 | tee avdmanager-create.log
           "$AVDMANAGER" list avd | tee avdmanager-list.log
           echo "AVD directory contents:"
           find "$ANDROID_AVD_HOME" -maxdepth 2 -type f -print
@@ -499,6 +506,9 @@ jobs:
         timeout-minutes: 12
         run: |
           set -euo pipefail
+          export ANDROID_USER_HOME="$HOME/.android"
+          export ANDROID_EMULATOR_HOME="$ANDROID_USER_HOME"
+          export ANDROID_AVD_HOME="$ANDROID_EMULATOR_HOME/avd"
           export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
           emulator -avd music-master-api35 -no-window -no-snapshot -no-boot-anim -no-metrics -gpu swiftshader_indirect -accel auto > emulator.log 2>&1 &
           echo "$!" > emulator.pid
