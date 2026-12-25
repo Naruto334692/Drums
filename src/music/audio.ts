@@ -237,6 +237,35 @@ function assertRenderInput(score: Score, bpm: number, timbre: Timbre): void {
   if (!hasAudibleNote) throw new TypeError('Партитура не содержит ни одной звучащей ноты.');
 }
 
+/** Bounded low-level PCM entry point shared with Studio Piano Roll. It intentionally permits empty/silent MIDI grids. */
+function assertMusicPcmInput(score: Score, bpm: number, timbre: Timbre): void {
+  assertRenderBpm(bpm);
+  if (!score || !['gt', 'eg', 'bs', 'sy'].includes(score.inst) ||
+      (score.beats !== 3 && score.beats !== 4) ||
+      !Number.isInteger(score.bars) || score.bars < 1 || score.bars > MAX_RENDER_BARS ||
+      !Array.isArray(score.evs) || score.evs.length > 8192 ||
+      !['piano', 'organ', 'pad'].includes(timbre)) {
+    throw new TypeError('Некорректные данные PCM-рендера.');
+  }
+  const totalTicks = score.beats * PPQ * score.bars;
+  const loopSeconds = (score.beats * score.bars * 60) / bpm;
+  if (!Number.isFinite(loopSeconds) || loopSeconds > MAX_RENDER_SECONDS) {
+    throw new RangeError('Слишком длинный PCM-клип: ' + String(loopSeconds) + ' секунд.');
+  }
+  for (const event of score.evs) {
+    if (!event || !Number.isInteger(event.t) || !Number.isInteger(event.d) ||
+        event.t < 0 || event.d <= 0 || event.t + event.d > totalTicks + score.beats * PPQ ||
+        !Array.isArray(event.n) || event.n.length > 16) {
+      throw new TypeError('Некорректное событие PCM-партитуры.');
+    }
+    for (const note of event.n) {
+      if (!note || !Number.isInteger(note.m) || note.m < 0 || note.m > 127) {
+        throw new TypeError('Некорректная высота MIDI в PCM-партитуре.');
+      }
+    }
+  }
+}
+
 function timing(score: Score, bpm: number): { spt: number; start: (e: Ev) => number; dur: (e: Ev) => number } {
   const spt = 60 / bpm / PPQ;
   const swing = !!score.swing;
@@ -531,7 +560,7 @@ export function renderPieceCached(
  * Хвосты нот, которые заходят за конец такта, переходят в начало: проход можно повторять без щелчка.
  */
 export function renderMusicPcm(score: Score, bpm: number, timbre: Timbre = 'piano'): Float32Array {
-  assertRenderInput(score, bpm, timbre);
+  assertMusicPcmInput(score, bpm, timbre);
   const loopSamples = Math.round((60 / bpm) * SR * score.beats * score.bars);
   const music = renderMusic(score, bpm, timbre, loopSamples);
   let peak = 1e-6;
