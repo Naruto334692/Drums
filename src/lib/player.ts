@@ -12,6 +12,7 @@ import { createAudioModeQueue } from '../music/audioModeQueue';
 import { configureAudibleOutput, describeAudioPlaybackFailure, shouldTreatPlaybackStopAsInterruption } from '../music/audioOutput';
 import { waitForAudioPlayerReady } from '../music/audioPlayerReadiness';
 import { LessonStartupPreparationError, prepareLessonStartup } from '../music/lessonStartup';
+import { elapsedMilliseconds, monotonicNow, type AudioStartupMetrics } from '../music/audioStartupMetrics';
 
 type AudioInterruptionMode = 'doNotMix' | 'mixWithOthers';
 const requestAudioMode = createAudioModeQueue<AudioInterruptionMode>((mode) =>
@@ -83,6 +84,7 @@ export interface PatternPlayer {
   /** Номер текущей ноты такта или null, когда ритм не играет */
   step: number | null;
   error: string | null;
+  startupMetrics: AudioStartupMetrics | null;
   toggle: () => void;
   stop: () => void;
 }
@@ -91,6 +93,7 @@ export function usePatternPlayer(pattern: Pattern, bpm: number, metronome: boole
   const [playing, setPlaying] = useState(false);
   const [step, setStep] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [startupMetrics, setStartupMetrics] = useState<AudioStartupMetrics | null>(null);
   const stepRef = useRef<number | null>(null);
 
   const playerRef = useRef<AudioPlayer | null>(null);
@@ -141,6 +144,16 @@ export function usePatternPlayer(pattern: Pattern, bpm: number, metronome: boole
   }, [teardown]);
 
   const start = useCallback(async () => {
+    const startupStartedAt = monotonicNow();
+    let renderMs = 0;
+    let wavPersistMs = 0;
+    let audioSessionMs = 0;
+    let playerReadyMs = 0;
+    let playConfirmationMs = 0;
+    let progressConfirmationMs = 0;
+    let toPlayingMs = 0;
+    let toProgressMs = 0;
+    setStartupMetrics(null);
     const my = ++tokenRef.current;
     playingRef.current = true;
     teardown();
@@ -159,18 +172,24 @@ export function usePatternPlayer(pattern: Pattern, bpm: number, metronome: boole
             throw new Error('Запуск ритма отменён перед подготовкой WAV.');
           }
           playbackStage = 'генерация ритма';
+          const renderStartedAt = monotonicNow();
           const rendered = renderLoopCached(cur.pattern, cur.bpm, cur.metronome);
+          renderMs = elapsedMilliseconds(renderStartedAt);
           playbackStage = 'запись WAV в кэш';
+          const persistStartedAt = monotonicNow();
           const stored = await persistCached(rendered.wav);
+          wavPersistMs = elapsedMilliseconds(persistStartedAt);
           if (my !== tokenRef.current) {
             stored.dispose();
             throw new Error('Запуск ритма отменён после подготовки WAV.');
           }
           return { rendered, stored, dispose: () => stored.dispose() };
         },
-        () => {
+        async () => {
           playbackStage = 'настройка аудиосессии';
-          return ensureAudioMode();
+          const sessionStartedAt = monotonicNow();
+          try { await ensureAudioMode(); }
+          finally { audioSessionMs = elapsedMilliseconds(sessionStartedAt); }
         },
         { audio: 'подготовка WAV ритма', session: 'настройка аудиосессии' },
       );
@@ -181,6 +200,7 @@ export function usePatternPlayer(pattern: Pattern, bpm: number, metronome: boole
       }
       storedRef.current = stored;
       playbackStage = 'создание аудиоплеера';
+      const playerReadyStartedAt = monotonicNow();
       const player = createAudioPlayer({ uri: stored.uri }, { updateInterval: 200 });
       player.loop = true;
       configureAudibleOutput(player, 1);
@@ -212,8 +232,10 @@ export function usePatternPlayer(pattern: Pattern, bpm: number, metronome: boole
       readinessAbortRef.current = readinessController;
       playbackStage = 'загрузка WAV в аудиоплеер';
       await waitForAudioPlayerReady(player, 10000, readinessController.signal);
+      playerReadyMs = elapsedMilliseconds(playerReadyStartedAt);
       if (my !== tokenRef.current) return;
       playbackStage = 'запуск аудио';
+      const playStartedAt = monotonicNow();
       player.play();
       playbackStage = 'подтверждение запуска';
       await waitForPlaybackStart(
@@ -222,7 +244,10 @@ export function usePatternPlayer(pattern: Pattern, bpm: number, metronome: boole
         5000,
         readinessController.signal,
       );
+      playConfirmationMs = elapsedMilliseconds(playStartedAt);
+      toPlayingMs = elapsedMilliseconds(startupStartedAt);
       playbackStage = 'проверка движения аудиопозиции';
+      const progressStartedAt = monotonicNow();
       await waitForPlaybackProgress(
         () => player.currentTime,
         (listener) => player.addListener('playbackStatusUpdate', listener),
@@ -230,6 +255,19 @@ export function usePatternPlayer(pattern: Pattern, bpm: number, metronome: boole
         0.02,
         readinessController.signal,
       );
+      progressConfirmationMs = elapsedMilliseconds(progressStartedAt);
+      toProgressMs = elapsedMilliseconds(startupStartedAt);
+      setStartupMetrics({
+        mode: 'drums',
+        renderMs,
+        wavPersistMs,
+        audioSessionMs,
+        playerReadyMs,
+        playConfirmationMs,
+        progressConfirmationMs,
+        toPlayingMs,
+        toProgressMs,
+      });
       if (readinessAbortRef.current === readinessController) readinessAbortRef.current = null;
       if (my !== tokenRef.current) return;
 
@@ -246,6 +284,18 @@ export function usePatternPlayer(pattern: Pattern, bpm: number, metronome: boole
     } catch (error) {
       if (my === tokenRef.current) {
         const failureStage = error instanceof LessonStartupPreparationError ? error.stage : playbackStage;
+        setStartupMetrics({
+          mode: 'drums',
+          renderMs,
+          wavPersistMs,
+          audioSessionMs,
+          playerReadyMs,
+          playConfirmationMs,
+          progressConfirmationMs,
+          toPlayingMs: toPlayingMs || elapsedMilliseconds(startupStartedAt),
+          toProgressMs: toProgressMs || elapsedMilliseconds(startupStartedAt),
+          failedStage: failureStage,
+        });
         setError(describeAudioPlaybackFailure(failureStage, error));
         stop();
       }
@@ -291,5 +341,5 @@ export function usePatternPlayer(pattern: Pattern, bpm: number, metronome: boole
     };
   }, [stop, teardown]);
 
-  return { playing, step, error, toggle, stop };
+  return { playing, step, error, startupMetrics, toggle, stop };
 }
