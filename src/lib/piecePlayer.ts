@@ -103,6 +103,8 @@ export function usePiecePlayer(id: string, score: Score, bpm: number, metronome:
     let progressConfirmationMs = 0;
     let toPlayingMs = 0;
     let toProgressMs = 0;
+    let playingConfirmed = false;
+    let progressConfirmed = false;
     let startupMode: AudioStartupMetrics['mode'] = 'stereo';
     setStartupMetrics(null);
     const my = ++tokenRef.current;
@@ -196,6 +198,8 @@ export function usePiecePlayer(id: string, score: Score, bpm: number, metronome:
         progressConfirmationMs = 0;
         toPlayingMs = 0;
         toProgressMs = 0;
+        playingConfirmed = false;
+        progressConfirmed = false;
         const playerReadyStartedAt = monotonicNow();
         const attemptPlayer = createInstrumentPlayer(fallback);
         let playbackWasActive = false;
@@ -265,6 +269,7 @@ export function usePiecePlayer(id: string, score: Score, bpm: number, metronome:
           readinessController.signal,
           () => startupError,
         );
+        playingConfirmed = true;
         playConfirmationMs = elapsedMilliseconds(playStartedAt);
         toPlayingMs = elapsedMilliseconds(startupStartedAt);
         playbackStage = 'проверка движения аудиопозиции';
@@ -277,6 +282,7 @@ export function usePiecePlayer(id: string, score: Score, bpm: number, metronome:
           readinessController.signal,
           () => startupError,
         );
+        progressConfirmed = true;
         if (startupError) throw startupError;
         progressConfirmationMs = elapsedMilliseconds(progressStartedAt);
         toProgressMs = elapsedMilliseconds(startupStartedAt);
@@ -292,6 +298,8 @@ export function usePiecePlayer(id: string, score: Score, bpm: number, metronome:
             progressConfirmationMs,
             toPlayingMs,
             toProgressMs,
+            playingConfirmed,
+            progressConfirmed,
           });
         }
         return attemptPlayer;
@@ -369,8 +377,10 @@ export function usePiecePlayer(id: string, score: Score, bpm: number, metronome:
           playerReadyMs,
           playConfirmationMs,
           progressConfirmationMs,
-          toPlayingMs: toPlayingMs || elapsedMilliseconds(startupStartedAt),
-          toProgressMs: toProgressMs || elapsedMilliseconds(startupStartedAt),
+          toPlayingMs,
+          toProgressMs,
+          playingConfirmed,
+          progressConfirmed,
           failedStage: failureStage,
         });
         setError(describeAudioPlaybackFailure(failureStage, error));
