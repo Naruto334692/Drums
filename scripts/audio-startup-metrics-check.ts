@@ -26,6 +26,8 @@ const sample: AudioStartupMetrics = {
   progressConfirmationMs: 200.2,
   toPlayingMs: 430.7,
   toProgressMs: 630.9,
+  playingConfirmed: true,
+  progressConfirmed: true,
 };
 const formatted = formatAudioStartupMetrics(sample);
 check('summary exposes tap-to-playing and progress milestones',
@@ -41,9 +43,17 @@ check('summary marks software timings as distinct from acoustic latency',
 check('summary includes transport type',
   formatted.includes('аудиоканал: stereo'));
 
-const failed = formatAudioStartupMetrics({ ...sample, failedStage: 'загрузка WAV' });
+const failed = formatAudioStartupMetrics({
+  ...sample,
+  failedStage: 'загрузка WAV',
+  playingConfirmed: false,
+  progressConfirmed: false,
+});
 check('failed startup stage remains visible in local diagnostics',
   failed.includes('сбой: загрузка WAV'));
+check('unreached playback milestones are never shown as zero-millisecond success',
+  failed.includes('От Play до playing: не подтверждено') &&
+  failed.includes('до движения позиции: не подтверждено'));
 const invalid = formatAudioStartupMetrics({
   ...sample,
   renderMs: Number.NaN,
