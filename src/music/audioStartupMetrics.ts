@@ -37,8 +37,8 @@ function safeMilliseconds(value: number): number {
 /** Compact Russian summary for the lesson screen. All data stays on-device. */
 export function formatAudioStartupMetrics(metrics: AudioStartupMetrics): string {
   const parts = [
-    `рендер ${safeMilliseconds(metrics.renderMs)} мс`,
-    `запись WAV ${safeMilliseconds(metrics.wavPersistMs)} мс`,
+    `PCM / кэш рендера ${safeMilliseconds(metrics.renderMs)} мс`,
+    `WAV кэш / запись ${safeMilliseconds(metrics.wavPersistMs)} мс`,
     `аудиосессия ${safeMilliseconds(metrics.audioSessionMs)} мс`,
     `готовность плеера ${safeMilliseconds(metrics.playerReadyMs)} мс`,
     `событие playing ${safeMilliseconds(metrics.playConfirmationMs)} мс`,
