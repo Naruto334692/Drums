@@ -206,6 +206,11 @@ jobs:
         run: npx esbuild scripts/audio-player-readiness-check.ts --bundle --platform=node --format=cjs --outfile=/tmp/audio-player-readiness-check.js && node /tmp/audio-player-readiness-check.js
       - name: Проверить локальную диагностику задержки старта аудио
         run: npx esbuild scripts/audio-startup-metrics-check.ts --bundle --platform=node --format=cjs --outfile=/tmp/audio-startup-metrics-check.js && node /tmp/audio-startup-metrics-check.js
+
+      - name: Проверить минутный soak аудиосистемы и восстановление после сбоев
+        run: |
+          npx esbuild scripts/audio-two-hour-soak.ts --bundle --platform=node --format=cjs --outfile=/tmp/audio-two-hour-soak.cjs
+          AUDIO_SOAK_SECONDS=60 node --expose-gc /tmp/audio-two-hour-soak.cjs | tee /tmp/audio-two-hour-soak-smoke.log
       - name: Проверить планировщик нативных уроков
         run: npx esbuild scripts/native-lesson-plan-check.ts --bundle --platform=node --format=cjs --outfile=/tmp/native-lesson-plan-check.js && node /tmp/native-lesson-plan-check.js
       - name: Проверить безопасную отправку плана в нативную очередь
