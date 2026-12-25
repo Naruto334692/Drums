@@ -36,13 +36,15 @@ function safeMilliseconds(value: number): number {
 
 /** Compact Russian summary for the lesson screen. All data stays on-device. */
 export function formatAudioStartupMetrics(metrics: AudioStartupMetrics): string {
+  const playingWait = metrics.playingConfirmed ? `${safeMilliseconds(metrics.playConfirmationMs)} мс` : 'не подтверждено';
+  const progressWait = metrics.progressConfirmed ? `${safeMilliseconds(metrics.progressConfirmationMs)} мс` : 'не подтверждено';
   const parts = [
     `PCM / кэш рендера ${safeMilliseconds(metrics.renderMs)} мс`,
     `WAV кэш / запись ${safeMilliseconds(metrics.wavPersistMs)} мс`,
     `аудиосессия ${safeMilliseconds(metrics.audioSessionMs)} мс`,
     `готовность плеера ${safeMilliseconds(metrics.playerReadyMs)} мс`,
-    `событие playing ${safeMilliseconds(metrics.playConfirmationMs)} мс`,
-    `движение позиции ${safeMilliseconds(metrics.progressConfirmationMs)} мс`,
+    `ожидание playing ${playingWait}`,
+    `ожидание движения позиции ${progressWait}`,
   ];
   const playing = metrics.playingConfirmed ? `${safeMilliseconds(metrics.toPlayingMs)} мс` : 'не подтверждено';
   const progress = metrics.progressConfirmed ? `${safeMilliseconds(metrics.toProgressMs)} мс` : 'не подтверждено';
