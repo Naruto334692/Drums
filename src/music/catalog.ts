@@ -56,7 +56,13 @@ for (const i of INSTRUMENTS) {
 }
 
 export function totalOf(inst: InstId): number {
-  return SECTIONS[inst].reduce((a, s) => a + s.count, 0);
+  const sections = SECTIONS[inst];
+  if (!sections) throw new RangeError('Неизвестный инструмент: ' + String(inst));
+  return sections.reduce((a, s) => a + s.count, 0);
+}
+
+function isInstId(value: unknown): value is InstId {
+  return INSTRUMENTS.some((instrument) => instrument.id === value);
 }
 
 export interface PieceMeta {
@@ -72,6 +78,10 @@ export interface PieceMeta {
 
 /** Номер → раздел и уровень */
 export function metaOf(inst: InstId, n: number): PieceMeta {
+  if (!isInstId(inst)) throw new RangeError('Неизвестный инструмент: ' + String(inst));
+  if (!Number.isInteger(n) || n < 1 || n > totalOf(inst)) {
+    throw new RangeError('Номер упражнения должен быть целым от 1 до ' + PIECES_PER_INST + ': ' + String(n));
+  }
   const k = n - 1;
   const st = START[inst];
   let sec = st.length - 1;
@@ -116,7 +126,7 @@ export interface PiecePreview {
 }
 
 export function previewOf(inst: InstId, n: number): PiecePreview | undefined {
-  if (!Number.isInteger(n) || n < 1 || n > totalOf(inst)) return undefined;
+  if (!isInstId(inst) || !Number.isInteger(n) || n < 1 || n > totalOf(inst)) return undefined;
   const meta = metaOf(inst, n);
   const section = SECTIONS[inst][meta.section];
   if (!section) return undefined;
@@ -125,6 +135,13 @@ export function previewOf(inst: InstId, n: number): PiecePreview | undefined {
 
 /** Номера (с 1) в разделе sec и уровне lv (0 = любой) */
 export function rangeOf(inst: InstId, sec: number, lv: number): [number, number] {
+  if (!isInstId(inst)) throw new RangeError('Неизвестный инструмент: ' + String(inst));
+  if (!Number.isInteger(sec) || sec < 0 || sec >= SECTIONS[inst].length) {
+    throw new RangeError('Недопустимый раздел: ' + String(sec));
+  }
+  if (!Number.isInteger(lv) || lv < 0 || lv > 5) {
+    throw new RangeError('Уровень должен быть от 0 до 5: ' + String(lv));
+  }
   const cnt = SECTIONS[inst][sec].count;
   const a = START[inst][sec];
   if (!lv) return [a + 1, a + cnt];
@@ -157,7 +174,7 @@ export function generate(inst: InstId, n: number, attempt = 0): Piece {
 }
 
 export function getPiece(inst: InstId, n: number): Piece | undefined {
-  if (n < 1 || n > totalOf(inst)) return undefined;
+  if (!isInstId(inst) || !Number.isInteger(n) || n < 1 || n > totalOf(inst)) return undefined;
   const key = `${inst}${n}`;
   const hit = cache.get(key);
   if (hit) return hit;
