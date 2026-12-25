@@ -5,18 +5,20 @@
  */
 import { INSTRUMENTS, PIECES_PER_INST, SECTIONS, getPiece, metaOf, rangeOf, previewOf, totalOf } from '../src/music/catalog';
 import { checkBars, sig } from '../src/music/build';
-import { midiOf } from '../src/music/core';
+import { midiOf, PPQ, type Score } from '../src/music/core';
 import { TUNING_BASS, TUNING_GUITAR } from '../src/music/fretboard';
-import { renderPiece, renderPieceCached, renderMusicPcm, resetAudioCache, SR } from '../src/music/audio';
+import { renderPiece, renderPieceCached, renderMusicPcm, resetAudioCache, SR, type Timbre } from '../src/music/audio';
 import { inspectPcmWav } from '../src/music/wav';
 import { getLibraryPattern, libraryCount, levelOf, LIB_SIZE, LIB_FIRST, startTempo } from '../src/data/library';
 import { SECTIONS as DRUM_SECTIONS, SECTION_COUNT_TOTAL } from '../src/data/libsections';
+import type { Pattern, RowKey } from '../src/data/types';
 import { problemOf } from '../src/data/librarygen';
 import { renderLoop, renderLoopCached, SAMPLE_RATE } from '../src/lib/synth';
 
 const target = String(process.argv[2] || '');
 if (!['gt', 'eg', 'bs', 'sy', 'drums'].includes(target)) throw new Error('Неверная область аудита: ' + target);
 let failures = 0;
+let adverseCases = 0;
 const firstFailures: string[] = [];
 function check(ok: boolean, message: string): void {
   if (ok) return;
@@ -24,9 +26,57 @@ function check(ok: boolean, message: string): void {
   if (firstFailures.length < 30) firstFailures.push(message);
 }
 function throws(message: string, fn: () => unknown): void {
+  adverseCases++;
   let didThrow = false;
   try { fn(); } catch { didThrow = true; }
   check(didThrow, message + ': ожидалась безопасная ошибка');
+}
+
+/** Negative-input mutations are applied to each real catalog item, not just one sample. */
+function adverseMelodicLessonChecks(score: Score, bpm: number, timbre: Timbre, label: string): void {
+  const firstPlayable = score.evs.find((event) => event.n.length > 0);
+  if (!firstPlayable) { check(false, label + ': no playable event for adverse checks'); return; }
+  const totalTicks = score.beats * PPQ * score.bars;
+  throws(label + ': NaN BPM', () => renderPiece(score, Number.NaN, false, timbre));
+  throws(label + ': cached out-of-range BPM', () => renderPieceCached(score, 301, false, timbre));
+  throws(label + ': empty score', () => renderPiece({ ...score, evs: [] }, bpm, false, timbre));
+  throws(label + ': oversized score', () => renderPiece({ ...score, bars: 33 }, bpm, false, timbre));
+  const badTiming = score.evs.map((event) => event === firstPlayable ? { ...event, t: totalTicks, d: 1 } : event);
+  throws(label + ': event outside score timeline', () => renderPiece({ ...score, evs: badTiming }, bpm, false, timbre));
+  const badNotes = score.evs.map((event) => event === firstPlayable
+    ? { ...event, n: event.n.map((note, index) => index === 0 ? { ...note, m: 128 } : note) }
+    : event);
+  throws(label + ': MIDI note above 127', () => renderPiece({ ...score, evs: badNotes }, bpm, false, timbre));
+  throws(label + ': unsupported timbre', () => renderPiece(score, bpm, false, 'invalid' as Timbre));
+  throws(label + ': invalid PCM BPM', () => renderMusicPcm(score, 301, timbre));
+  const badPcmEvents = score.evs.map((event) => event === firstPlayable
+    ? { ...event, t: totalTicks + score.beats * PPQ + 1, d: 1 }
+    : event);
+  throws(label + ': PCM event outside allowed tail', () => renderMusicPcm({ ...score, evs: badPcmEvents }, bpm, timbre));
+}
+
+/** Every drum catalog pattern is also mutated and passed through both normal and cached render entry points. */
+function adverseDrumPatternChecks(pattern: Pattern, bpm: number, label: string): void {
+  const firstRow = Object.entries(pattern.rows)[0];
+  const rowKey = (firstRow?.[0] || 'HH') as RowKey;
+  const rowValue = firstRow?.[1] || '-'.repeat(pattern.n);
+  throws(label + ': NaN BPM', () => renderLoop(pattern, Number.NaN, false));
+  throws(label + ': cached out-of-range BPM', () => renderLoopCached(pattern, 301, false));
+  throws(label + ': invalid grid size', () => renderLoop({ ...pattern, n: 7 } as unknown as Pattern, bpm, false));
+  throws(label + ': malformed row length', () => renderLoop({
+    ...pattern, rows: { ...pattern.rows, [rowKey]: rowValue.slice(1) },
+  }, bpm, false));
+  throws(label + ': invalid row symbol', () => renderLoop({
+    ...pattern, rows: { ...pattern.rows, [rowKey]: '?' + rowValue.slice(1) },
+  }, bpm, false));
+  const silentRows = Object.fromEntries(Object.keys(pattern.rows).map((key) => [key, '-'.repeat(pattern.n)])) as Pattern['rows'];
+  throws(label + ': all-silent pattern', () => renderLoop({ ...pattern, rows: silentRows }, bpm, false));
+  throws(label + ': open hit on non-HH row', () => renderLoop({
+    ...pattern, rows: { ...pattern.rows, SD: 'o'.repeat(pattern.n) },
+  }, bpm, false));
+  throws(label + ': ghost hit on non-SD row', () => renderLoop({
+    ...pattern, rows: { ...pattern.rows, HH: 'g'.repeat(pattern.n) },
+  }, bpm, false));
 }
 function stats(a: number[]) {
   const s = [...a].sort((x, y) => x - y);
@@ -136,11 +186,12 @@ if (target === 'drums') {
       check(wav.barSec > 0 && Number.isInteger(wav.bars) && wav.bars > 0, label + ': invalid loop settings');
       sizes.push(wav.wav.byteLength); rendered++;
     } catch (e) { check(false, label + ': render error — ' + String(e)); }
+    adverseDrumPatternChecks(p, bpm, label);
     if (n % 1000 === 0) console.log('PROGRESS drums ' + n + '/' + LIB_SIZE);
   }
   adverseChecks();
   console.log('EXHAUSTIVE_AUDIT_RESULT ' + JSON.stringify({
-    target, total: LIB_SIZE, generated: generation.length, renderedWavs: rendered, failures, duplicates,
+    target, total: LIB_SIZE, generated: generation.length, renderedWavs: rendered, failures, duplicates, adverseCases,
     generation: stats(generation), renderCold: stats(render), cacheHit: stats(cacheHit),
     averageWavBytes: Math.round(sizes.reduce((a, b) => a + b, 0) / Math.max(1, sizes.length)),
     elapsedMs: +(performance.now() - start).toFixed(1), environment: 'GitHub Actions runner; not physical device',
@@ -201,7 +252,7 @@ if (target === 'drums') {
       }
     }
     const signature = sig(score), previous = seen.get(signature);
-    if (previous !== undefined) duplicates++; else seen.set(signature, n);
+    if (previous !== undefined) { duplicates++; check(false, label + ': duplicate score of #' + previous); } else seen.set(signature, n);
     resetAudioCache();
     const timbre = inst === 'sy' ? (['piano', 'organ', 'pad'] as const)[n % 3] : 'piano';
     const metronome = n % 2 === 0, r0 = performance.now();
@@ -218,12 +269,13 @@ if (target === 'drums') {
       signal(wav.wav, 2, 12, SR, label);
       sizes.push(wav.wav.byteLength); rendered++;
     } catch (e) { check(false, label + ': WAV render — ' + String(e)); }
+    adverseMelodicLessonChecks(score, p.bpm, timbre, label);
     if (n % 1000 === 0) console.log('PROGRESS ' + inst + ' ' + n + '/' + PIECES_PER_INST);
   }
   adverseChecks();
   console.log('EXHAUSTIVE_AUDIT_RESULT ' + JSON.stringify({
     target, instrument: instrument.name, total: PIECES_PER_INST, generated: generation.length, renderedWavs: rendered,
-    failures, duplicates, generation: stats(generation), renderCold: stats(render), cacheHit: stats(cacheHit),
+    failures, duplicates, adverseCases, generation: stats(generation), renderCold: stats(render), cacheHit: stats(cacheHit),
     averageWavBytes: Math.round(sizes.reduce((a, b) => a + b, 0) / Math.max(1, sizes.length)),
     minBpm: +minBpm.toFixed(2), maxBpm: +maxBpm.toFixed(2), maxEvents, maxNotes,
     elapsedMs: +(performance.now() - start).toFixed(1), environment: 'GitHub Actions runner; not physical device',
