@@ -563,6 +563,7 @@ jobs:
           cp emulator.log android-emulator-diagnostics/emulator.log 2>/dev/null || true
           cp android-emulator-audio-smoke.json android-emulator-diagnostics/ 2>/dev/null || true
           cp android-emulator-key-press.png android-emulator-diagnostics/ 2>/dev/null || true
+          cp android-emulator-key-release.png android-emulator-diagnostics/ 2>/dev/null || true
 
       - name: Upload emulator audio smoke report
         if: always()
