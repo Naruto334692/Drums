@@ -295,10 +295,14 @@ def main() -> int:
             released = False
             release_text = ""
             release_samples: list[dict] = []
-            release_deadline = time.monotonic() + 5.0
-            while time.monotonic() < release_deadline:
-                time.sleep(0.35)
+            # A single accessibility dump can take longer than five seconds on
+            # this large screen. Use bounded attempts, each with its own 30 s
+            # adb timeout, rather than a wall-clock deadline shorter than a dump.
+            for release_sample_index in range(3):
+                time.sleep(0.75)
+                release_started = time.monotonic()
                 release_text, release_nodes = dump_ui()
+                release_dump_ms = round((time.monotonic() - release_started) * 1000)
                 release_key = visible_note_node(note, release_nodes)
                 count_match = re.search(r"активных голосов\s+(\d+)", release_text, re.IGNORECASE)
                 voice_count = int(count_match.group(1)) if count_match else None
@@ -306,11 +310,13 @@ def main() -> int:
                     release_key and release_key.get("selected") == "true")
                 release_samples.append({
                     "note": note,
+                    "sample": release_sample_index + 1,
                     "active_voices": voice_count,
                     "selected": selected_after_up,
+                    "dump_elapsed_ms": release_dump_ms,
                     "press_returncode": press.returncode,
                 })
-                if voice_count == 0:
+                if voice_count == 0 and not selected_after_up:
                     released = True
                     break
 
@@ -335,7 +341,7 @@ def main() -> int:
                     details["release_screenshot_error"] = str(screen_error)
             if not released:
                 return fail(
-                    f"После отпускания клавиши {note} голос не завершился за 5 секунд.",
+                    f"После отпускания клавиши {note} не подтверждены selected=false и active_voices=0 за три UI-снимка.",
                     {
                         **details,
                         "screen_text": release_text[-3000:],
