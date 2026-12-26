@@ -558,6 +558,7 @@ jobs:
           adb shell dumpsys media.audio_flinger > android-emulator-diagnostics/audio-flinger.txt 2>&1 || true
           cp emulator.log android-emulator-diagnostics/emulator.log 2>/dev/null || true
           cp android-emulator-audio-smoke.json android-emulator-diagnostics/ 2>/dev/null || true
+          cp android-emulator-key-press.png android-emulator-diagnostics/ 2>/dev/null || true
 
       - name: Upload emulator audio smoke report
         if: always()
