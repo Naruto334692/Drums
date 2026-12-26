@@ -29,19 +29,26 @@ def run(args: list[str], *, timeout: int = 30, check: bool = True) -> str:
 
 
 def dump_ui() -> tuple[str, list[dict[str, str]]]:
-    run(["shell", "uiautomator", "dump", "--compressed", "/sdcard/mm-window.xml"], timeout=20)
+    run(["shell", "uiautomator", "dump", "/sdcard/mm-window.xml"], timeout=30)
     raw = run(["exec-out", "cat", "/sdcard/mm-window.xml"], timeout=10)
     root = ET.fromstring(raw)
-    nodes: list[dict[str, str]] = []
-    for node in root.iter("node"):
-        nodes.append({
+    nodes: list[dict] = []
+
+    def visit(node: ET.Element, ancestors: list[dict[str, str]]) -> None:
+        current = {
             "text": node.attrib.get("text", ""),
             "description": node.attrib.get("content-desc", ""),
             "bounds": node.attrib.get("bounds", ""),
             "selected": node.attrib.get("selected", "false"),
             "clickable": node.attrib.get("clickable", "false"),
             "class": node.attrib.get("class", ""),
-        })
+        }
+        nodes.append({**current, "ancestors": ancestors})
+        for child in node.findall("node"):
+            visit(child, [*ancestors, current])
+
+    for top_node in root.findall("node"):
+        visit(top_node, [])
     text_blob = " | ".join(
         value for node in nodes for value in (node["text"], node["description"]) if value
     )
@@ -101,13 +108,55 @@ def main() -> int:
         expected_notes = ["C4", "C♯4", "D4", "D♯4", "E4", "F4", "F♯4", "G4", "G♯4", "A4", "A♯4", "B4"]
         details["scrolls"] = 0
 
-        def visible_note_node(target: str, visible_nodes: list[dict[str, str]]) -> dict[str, str] | None:
+        def bounds_area(value: str) -> int:
+            match = re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", value)
+            if not match:
+                return 2**63 - 1
+            x1, y1, x2, y2 = map(int, match.groups())
+            if x2 <= x1 or y2 <= y1:
+                return 2**63 - 1
+            return (x2 - x1) * (y2 - y1)
+
+        def visible_note_node(target: str, visible_nodes: list[dict]) -> dict | None:
+            candidates: list[dict] = []
             for item in visible_nodes:
-                for label in (item["description"], item["text"]):
+                matched_label = ""
+                for label in (item.get("description", ""), item.get("text", "")):
                     match = re.search(r"(?:Нота\s+[^,]+,\s*)?([A-G](?:♯)?4)", label)
-                    if match and match.group(1) == target and item["bounds"]:
-                        return item
-            return None
+                    if match and match.group(1) == target:
+                        matched_label = label
+                        break
+                if not matched_label:
+                    continue
+
+                clickable_ancestors = [
+                    ancestor for ancestor in item.get("ancestors", [])
+                    if ancestor.get("clickable") == "true" and ancestor.get("bounds")
+                ]
+                tap_node = clickable_ancestors[-1] if clickable_ancestors else item
+                tap_bounds = tap_node.get("bounds", "")
+                if not tap_bounds:
+                    continue
+                candidates.append({
+                    **item,
+                    "matched_label": matched_label,
+                    "matched_bounds": item.get("bounds", ""),
+                    "tap_bounds": tap_bounds,
+                    "tap_source": "clickable_ancestor" if clickable_ancestors else "matched_node",
+                    "tap_class": tap_node.get("class", ""),
+                    "tap_selected": tap_node.get("selected", "false"),
+                    "tap_clickable": tap_node.get("clickable", "false"),
+                    "tap_area": str(bounds_area(tap_bounds)),
+                })
+            if not candidates:
+                return None
+            # Prefer the smallest clickable key container; avoid tapping a
+            # full-width row or the surrounding audio status/card container.
+            candidates.sort(key=lambda node: (
+                0 if node["tap_source"] == "clickable_ancestor" else 1,
+                bounds_area(node["tap_bounds"]),
+            ))
+            return candidates[0]
 
         size_text = run(["shell", "wm", "size"]).strip()
         size_match = re.search(r"(\d+)x(\d+)", size_text)
@@ -147,7 +196,7 @@ def main() -> int:
                     {**details, "screen_text": screen_text[-6000:], "visible_key_labels": visible},
                 )
 
-            bounds = re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", key_node["bounds"])
+            bounds = re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", key_node["tap_bounds"])
             if not bounds:
                 return fail(f"Некорректные координаты клавиши {note}.", details)
             x1, y1, x2, y2 = map(int, bounds.groups())
@@ -162,7 +211,14 @@ def main() -> int:
             )
             details.setdefault("key_press_targets", []).append({
                 "note": note,
-                "bounds": key_node.get("bounds"),
+                "matched_bounds": key_node.get("matched_bounds"),
+                "tap_bounds": key_node.get("tap_bounds"),
+                "tap_source": key_node.get("tap_source"),
+                "tap_class": key_node.get("tap_class"),
+                "tap_clickable": key_node.get("tap_clickable"),
+                "tap_selected": key_node.get("tap_selected"),
+                "tap_area": key_node.get("tap_area"),
+                "matched_label": key_node.get("matched_label"),
                 "class": key_node.get("class"),
                 "description": key_node.get("description"),
                 "x": x,
@@ -190,7 +246,13 @@ def main() -> int:
                     "selected": selected,
                     "active_voices": voice_count,
                     "swipe_process_running": press.poll() is None,
-                    "key_bounds": key_node.get("bounds"),
+                    "matched_bounds": key_node.get("matched_bounds"),
+                    "tap_bounds": key_node.get("tap_bounds"),
+                    "tap_source": key_node.get("tap_source"),
+                    "tap_class": key_node.get("tap_class"),
+                    "tap_clickable": key_node.get("tap_clickable"),
+                    "tap_area": key_node.get("tap_area"),
+                    "matched_label": key_node.get("matched_label"),
                     "key_class": key_node.get("class"),
                     "key_description": key_node.get("description"),
                     "touch_x": x,
