@@ -553,7 +553,11 @@ jobs:
         if: always()
         shell: bash
         run: |
+          set -u
+          export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
           mkdir -p android-emulator-diagnostics
+          command -v adb > android-emulator-diagnostics/adb-path.txt 2>&1 || true
+          adb version > android-emulator-diagnostics/adb-version.txt 2>&1 || true
           adb logcat -d -t 5000 > android-emulator-diagnostics/logcat.txt 2>&1 || true
           adb shell dumpsys media.audio_flinger > android-emulator-diagnostics/audio-flinger.txt 2>&1 || true
           cp emulator.log android-emulator-diagnostics/emulator.log 2>/dev/null || true
