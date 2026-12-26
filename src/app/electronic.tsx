@@ -1,4 +1,5 @@
 import {useEffect, useRef, useState} from 'react';
+import {useLocalSearchParams} from 'expo-router';
 import {AppState, Platform, Pressable, View} from 'react-native';
 import {Btn, Chip, Screen, T} from '../components/ui';
 import {midiFreq} from '../music/core';
@@ -25,6 +26,8 @@ const WAVEFORMS = [
 
 export default function ElectronicScreen() {
   const c = useTheme();
+  const {smokeTest} = useLocalSearchParams<{smokeTest?: string}>();
+  const smokeTestMode = smokeTest === '1';
   const [status,setStatus] = useState<NativeAudioStatus>(()=>getNativeAudioStatus());
   const [diagnostics,setDiagnostics] = useState<NativeAudioDiagnostics>(()=>getNativeAudioDiagnostics());
   const [waveform,setWaveform] = useState<(typeof WAVEFORMS)[number]['id']>(0);
@@ -32,6 +35,19 @@ export default function ElectronicScreen() {
   const [message,setMessage] = useState('');
   const activeIds = useRef(new Map<number,number>());
   const nextVoiceId = useRef(1);
+  const statusRefreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // The smoke test reads accessibility state from UiAutomator. Avoid periodic
+  // telemetry-driven accessibility events in that mode, but refresh the native
+  // voice count once after each note transition.
+  const refreshSmokeStatus = () => {
+    if (!smokeTestMode) return;
+    if (statusRefreshTimer.current !== null) clearTimeout(statusRefreshTimer.current);
+    statusRefreshTimer.current = setTimeout(() => {
+      statusRefreshTimer.current = null;
+      setStatus(getNativeAudioStatus());
+    },350);
+  };
 
   const retryAudio = () => {
     const prepared = prepareNativeAudio({sampleRateHz:48000,bufferFrames:128});
@@ -73,21 +89,25 @@ export default function ElectronicScreen() {
         start();
       }
     });
-    const timer = setInterval(() => {
+    const timer = smokeTestMode ? null : setInterval(() => {
       if (alive) setStatus(getNativeAudioStatus());
     },500);
-    const diagnosticsTimer = setInterval(() => {
+    const diagnosticsTimer = smokeTestMode ? null : setInterval(() => {
       if (alive) setDiagnostics(getNativeAudioDiagnostics());
     },1000);
     return () => {
       alive = false;
-      clearInterval(timer);
-      clearInterval(diagnosticsTimer);
+      if (timer !== null) clearInterval(timer);
+      if (diagnosticsTimer !== null) clearInterval(diagnosticsTimer);
+      if (statusRefreshTimer.current !== null) {
+        clearTimeout(statusRefreshTimer.current);
+        statusRefreshTimer.current = null;
+      }
       subscription.remove();
       activeIds.current.clear();
       stopNativeAudio();
     };
-  },[]);
+  },[smokeTestMode]);
 
   const noteOn = (midi:number) => {
     const current = getNativeAudioStatus();
@@ -121,6 +141,7 @@ export default function ElectronicScreen() {
       next.add(midi);
       return next;
     });
+    refreshSmokeStatus();
   };
 
   const noteOff = (midi:number) => {
@@ -136,6 +157,7 @@ export default function ElectronicScreen() {
       next.delete(midi);
       return next;
     });
+    if (accepted) refreshSmokeStatus();
     if (!accepted) {
       stopNativeAudio();
       activeIds.current.clear();
