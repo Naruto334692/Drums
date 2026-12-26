@@ -37,6 +37,9 @@ def dump_ui() -> tuple[str, list[dict[str, str]]]:
             "text": node.attrib.get("text", ""),
             "description": node.attrib.get("content-desc", ""),
             "bounds": node.attrib.get("bounds", ""),
+            "selected": node.attrib.get("selected", "false"),
+            "clickable": node.attrib.get("clickable", "false"),
+            "class": node.attrib.get("class", ""),
         })
     text_blob = " | ".join(
         value for node in nodes for value in (node["text"], node["description"]) if value
@@ -149,29 +152,54 @@ def main() -> int:
             x1, y1, x2, y2 = map(int, bounds.groups())
             x, y = (x1 + x2) // 2, (y1 + y2) // 2
 
+            press_duration_ms = 6000
+            details.setdefault("press_samples", [])
             press = subprocess.Popen(
-                [ADB, "shell", "input", "swipe", str(x), str(y), str(x), str(y), "1400"],
+                [ADB, "shell", "input", "swipe", str(x), str(y), str(x), str(y), str(press_duration_ms)],
                 stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT,
             )
             observed_on = False
+            observed_selected = False
             on_text = ""
-            on_deadline = time.monotonic() + 2.4
-            while time.monotonic() < on_deadline and press.poll() is None:
-                on_text, _ = dump_ui()
+            for sample_index in range(4):
+                # Allow Pressable onPressIn and the 500 ms diagnostics refresh
+                # to run before dumping the accessibility tree. A 6 s hold
+                # leaves enough time for several non-overlapping observations.
+                time.sleep(0.65)
+                if press.poll() is not None:
+                    break
+                on_text, on_nodes = dump_ui()
+                target_node = visible_note_node(note, on_nodes)
+                selected = bool(target_node and target_node.get("selected") == "true")
+                observed_selected = observed_selected or selected
                 voice_match = re.search(r"активных голосов\s+(\d+)", on_text, re.IGNORECASE)
-                if voice_match and int(voice_match.group(1)) >= 1:
+                voice_count = int(voice_match.group(1)) if voice_match else None
+                details["press_samples"].append({
+                    "note": note,
+                    "sample": sample_index + 1,
+                    "selected": selected,
+                    "active_voices": voice_count,
+                    "swipe_process_running": press.poll() is None,
+                })
+                if voice_count is not None and voice_count >= 1:
                     observed_on = True
                     break
-                time.sleep(0.2)
             try:
-                press.wait(timeout=5)
+                press.wait(timeout=8)
             except subprocess.TimeoutExpired:
                 press.kill()
-                return fail(f"Зависло нажатие клавиши {note}.", details)
+                return fail(f"Зависло нажатие клавиши {note}.", {
+                    **details, "screen_text": on_text[-3000:],
+                })
             if not observed_on:
                 return fail(
                     f"Нативный аудиодвижок не показал активный голос для клавиши {note}.",
-                    {**details, "screen_text": on_text[-3000:]},
+                    {
+                        **details,
+                        "screen_text": on_text[-3000:],
+                        "touch_selected_observed": observed_selected,
+                        "press_returncode": press.returncode,
+                    },
                 )
             details["voice_on_checks"] += 1
 
@@ -179,12 +207,12 @@ def main() -> int:
             release_text = ""
             release_deadline = time.monotonic() + 4.0
             while time.monotonic() < release_deadline:
+                time.sleep(0.35)
                 release_text, _ = dump_ui()
                 count_match = re.search(r"активных голосов\s+(\d+)", release_text, re.IGNORECASE)
                 if count_match and int(count_match.group(1)) == 0:
                     released = True
                     break
-                time.sleep(0.25)
             if not released:
                 return fail(
                     f"После отпускания клавиши {note} голос не завершился за 4 секунды.",
