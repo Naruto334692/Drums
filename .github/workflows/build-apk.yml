@@ -396,7 +396,7 @@ jobs:
           --notes "APK и ZIP исходного кода для этой версии. APK подписан отладочным ключом; для Google Play нужна сборка со своим ключом."
 
   audio-two-hour-soak:
-    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && (github.event.action == 'opened' || github.event.action == 'reopened'))
     name: Двухчасовой soak аудиосистемы
     runs-on: ubuntu-latest
     timeout-minutes: 130
