@@ -202,7 +202,7 @@ def main() -> int:
             x1, y1, x2, y2 = map(int, bounds.groups())
             x, y = (x1 + x2) // 2, (y1 + y2) // 2
 
-            press_duration_ms = 12000
+            press_duration_ms = 30000
             details.setdefault("press_samples", [])
             press_started = time.monotonic()
             press = subprocess.Popen(
@@ -229,8 +229,8 @@ def main() -> int:
             on_text = ""
             for sample_index in range(5):
                 # Allow Pressable onPressIn and the 500 ms diagnostics refresh
-                # to run before dumping the accessibility tree. A 12 s hold
-                # leaves enough time for the UI dump to complete while held.
+                # to run before dumping the accessibility tree. A 30 s hold
+                # covers slow accessibility dumps that may take 12+ seconds.
                 time.sleep(0.75)
                 if press.poll() is not None:
                     break
@@ -274,7 +274,7 @@ def main() -> int:
                     observed_on = True
                     break
             try:
-                press.wait(timeout=17)
+                press.wait(timeout=35)
             except subprocess.TimeoutExpired:
                 press.kill()
                 return fail(f"Зависло нажатие клавиши {note}.", {
