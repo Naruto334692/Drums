@@ -122,7 +122,7 @@ def is_keyboard_screen(screen_text: str) -> bool:
     The ScrollView legitimately moves the heading out of the accessibility tree
     when the lower octave row is brought above Android's gesture-navigation zone.
     """
-    has_audio_status = bool(re.search(r"Частота\\s+\\d+\\s*Гц", screen_text))
+    has_audio_status = bool(re.search(r"Частота\s+\d+\s*Гц", screen_text))
     has_key_label = bool(re.search(r"(?<![A-Z])[A-G](?:♯)?4(?![A-Z0-9])", screen_text))
     return has_audio_status and has_key_label
 
