@@ -1,0 +1,333 @@
+#!/usr/bin/env python3
+"""Exercise the Android Oboe synth screen on a booted emulator via adb."""
+from __future__ import annotations
+
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+PACKAGE = os.environ.get("MUSIC_MASTER_PACKAGE", "app.barabany.course")
+DEEPLINK = os.environ.get("MUSIC_MASTER_DEEPLINK", "musicmaster://electronic")
+REPORT = Path(os.environ.get("AUDIO_EMULATOR_REPORT", "android-emulator-audio-smoke.json"))
+SCREENSHOT = Path(os.environ.get("AUDIO_EMULATOR_SCREENSHOT", "android-emulator-key-press.png"))
+ADB = os.environ.get("ADB", "adb")
+
+
+def run(args: list[str], *, timeout: int = 30, check: bool = True) -> str:
+    proc = subprocess.run(
+        [ADB, *args], text=True, stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT, timeout=timeout,
+    )
+    if check and proc.returncode:
+        raise RuntimeError(f"adb {' '.join(args)} failed ({proc.returncode}):\n{proc.stdout[-5000:]}")
+    return proc.stdout
+
+
+def dump_ui() -> tuple[str, list[dict[str, str]]]:
+    run(["shell", "uiautomator", "dump", "/sdcard/mm-window.xml"], timeout=30)
+    raw = run(["exec-out", "cat", "/sdcard/mm-window.xml"], timeout=10)
+    root = ET.fromstring(raw)
+    nodes: list[dict] = []
+
+    def visit(node: ET.Element, ancestors: list[dict[str, str]]) -> None:
+        current = {
+            "text": node.attrib.get("text", ""),
+            "description": node.attrib.get("content-desc", ""),
+            "bounds": node.attrib.get("bounds", ""),
+            "selected": node.attrib.get("selected", "false"),
+            "clickable": node.attrib.get("clickable", "false"),
+            "class": node.attrib.get("class", ""),
+        }
+        nodes.append({**current, "ancestors": ancestors})
+        for child in node.findall("node"):
+            visit(child, [*ancestors, current])
+
+    for top_node in root.findall("node"):
+        visit(top_node, [])
+    text_blob = " | ".join(
+        value for node in nodes for value in (node["text"], node["description"]) if value
+    )
+    return text_blob, nodes
+
+
+def fail(message: str, details: dict) -> int:
+    try:
+        details["logcat_tail"] = run(["logcat", "-d", "-t", "800"], timeout=20, check=False)[-16000:]
+    except Exception as exc:
+        details["logcat_error"] = str(exc)
+    REPORT.write_text(json.dumps({"result": "FAIL", "error": message, **details}, ensure_ascii=False, indent=2), encoding="utf-8")
+    print("ANDROID_EMULATOR_AUDIO_SMOKE_RESULT " + json.dumps({"result": "FAIL", "error": message}, ensure_ascii=False))
+    print(message, file=sys.stderr)
+    return 1
+
+
+def main() -> int:
+    details: dict = {
+        "package": PACKAGE,
+        "deeplink": DEEPLINK,
+        "notes_tested": [],
+        "voice_on_checks": 0,
+        "voice_release_checks": 0,
+    }
+    try:
+        details["device_serial"] = run(["get-serialno"]).strip()
+        details["device_model"] = run(["shell", "getprop", "ro.product.model"]).strip()
+        details["android_release"] = run(["shell", "getprop", "ro.build.version.release"]).strip()
+        run(["install", "-r", "music-master.apk"], timeout=180)
+        run(["shell", "am", "force-stop", PACKAGE])
+        run([
+            "shell", "am", "start", "-W", "-a", "android.intent.action.VIEW",
+            "-d", DEEPLINK, "-p", PACKAGE,
+        ], timeout=45)
+
+        active_text = "НАТИВНЫЙ АУДИОПОТОК АКТИВЕН"
+        nodes: list[dict[str, str]] = []
+        screen_text = ""
+        deadline = time.monotonic() + 50
+        while time.monotonic() < deadline:
+            screen_text, nodes = dump_ui()
+            if active_text in screen_text:
+                break
+            time.sleep(1)
+        else:
+            return fail(
+                "Экран синтезатора не подтвердил активный нативный Oboe-поток за 50 секунд.",
+                {**details, "screen_text": screen_text[-6000:]},
+            )
+
+        if not re.search(r"Частота\s+\d+\s*Гц", screen_text):
+            return fail("Поток активен, но UI не показывает действительную частоту дискретизации.",
+                        {**details, "screen_text": screen_text[-6000:]})
+
+        details["initial_status"] = screen_text[-2500:]
+        expected_notes = ["C4", "C♯4", "D4", "D♯4", "E4", "F4", "F♯4", "G4", "G♯4", "A4", "A♯4", "B4"]
+        details["scrolls"] = 0
+
+        def bounds_area(value: str) -> int:
+            match = re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", value)
+            if not match:
+                return 2**63 - 1
+            x1, y1, x2, y2 = map(int, match.groups())
+            if x2 <= x1 or y2 <= y1:
+                return 2**63 - 1
+            return (x2 - x1) * (y2 - y1)
+
+        def visible_note_node(target: str, visible_nodes: list[dict]) -> dict | None:
+            candidates: list[dict] = []
+            for item in visible_nodes:
+                matched_label = ""
+                for label in (item.get("description", ""), item.get("text", "")):
+                    match = re.search(r"(?:Нота\s+[^,]+,\s*)?([A-G](?:♯)?4)", label)
+                    if match and match.group(1) == target:
+                        matched_label = label
+                        break
+                if not matched_label:
+                    continue
+
+                clickable_ancestors = [
+                    ancestor for ancestor in item.get("ancestors", [])
+                    if ancestor.get("clickable") == "true" and ancestor.get("bounds")
+                ]
+                tap_node = clickable_ancestors[-1] if clickable_ancestors else item
+                tap_bounds = tap_node.get("bounds", "")
+                if not tap_bounds:
+                    continue
+                candidates.append({
+                    **item,
+                    "matched_label": matched_label,
+                    "matched_bounds": item.get("bounds", ""),
+                    "tap_bounds": tap_bounds,
+                    "tap_source": "clickable_ancestor" if clickable_ancestors else "matched_node",
+                    "tap_class": tap_node.get("class", ""),
+                    "tap_selected": tap_node.get("selected", "false"),
+                    "tap_clickable": tap_node.get("clickable", "false"),
+                    "tap_area": str(bounds_area(tap_bounds)),
+                })
+            if not candidates:
+                return None
+            # Prefer the smallest clickable key container; avoid tapping a
+            # full-width row or the surrounding audio status/card container.
+            candidates.sort(key=lambda node: (
+                0 if node["tap_source"] == "clickable_ancestor" else 1,
+                bounds_area(node["tap_bounds"]),
+            ))
+            return candidates[0]
+
+        size_text = run(["shell", "wm", "size"]).strip()
+        size_match = re.search(r"(\d+)x(\d+)", size_text)
+        if not size_match:
+            return fail("Не удалось определить размер экрана Android для прокрутки клавиатуры.", {
+                **details, "wm_size": size_text,
+            })
+        screen_width, screen_height = map(int, size_match.groups())
+        swipe_x = max(4, int(screen_width * 0.015))
+
+        for note in expected_notes:
+            key_node = visible_note_node(note, nodes)
+            scroll_attempts = 0
+            while key_node is None and scroll_attempts < 5:
+                # The keyboard is inside the app's ScrollView. Swipe in the
+                # left gutter so the gesture scrolls the page, not a piano key.
+                run([
+                    "shell", "input", "swipe",
+                    str(swipe_x), str(int(screen_height * 0.82)),
+                    str(swipe_x), str(int(screen_height * 0.28)), "450",
+                ])
+                time.sleep(0.35)
+                screen_text, nodes = dump_ui()
+                key_node = visible_note_node(note, nodes)
+                scroll_attempts += 1
+                details["scrolls"] += 1
+
+            if key_node is None:
+                visible = sorted({
+                    label
+                    for item in nodes
+                    for label in (item["description"], item["text"])
+                    if re.search(r"[A-G](?:♯)?4", label)
+                })
+                return fail(
+                    f"Клавиша {note} не найдена после {scroll_attempts} прокруток.",
+                    {**details, "screen_text": screen_text[-6000:], "visible_key_labels": visible},
+                )
+
+            bounds = re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", key_node["tap_bounds"])
+            if not bounds:
+                return fail(f"Некорректные координаты клавиши {note}.", details)
+            x1, y1, x2, y2 = map(int, bounds.groups())
+            x, y = (x1 + x2) // 2, (y1 + y2) // 2
+
+            press_duration_ms = 30000
+            details.setdefault("press_samples", [])
+            press_started = time.monotonic()
+            press = subprocess.Popen(
+                [ADB, "shell", "input", "swipe", str(x), str(y), str(x), str(y), str(press_duration_ms)],
+                stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT,
+            )
+            details.setdefault("key_press_targets", []).append({
+                "note": note,
+                "matched_bounds": key_node.get("matched_bounds"),
+                "tap_bounds": key_node.get("tap_bounds"),
+                "tap_source": key_node.get("tap_source"),
+                "tap_class": key_node.get("tap_class"),
+                "tap_clickable": key_node.get("tap_clickable"),
+                "tap_selected": key_node.get("tap_selected"),
+                "tap_area": key_node.get("tap_area"),
+                "matched_label": key_node.get("matched_label"),
+                "class": key_node.get("class"),
+                "description": key_node.get("description"),
+                "x": x,
+                "y": y,
+            })
+            observed_on = False
+            observed_selected = False
+            on_text = ""
+            for sample_index in range(5):
+                # Allow Pressable onPressIn and the 500 ms diagnostics refresh
+                # to run before dumping the accessibility tree. A 6 s hold
+                # leaves enough time for several non-overlapping observations.
+                time.sleep(0.75)
+                if press.poll() is not None:
+                    break
+                on_text, on_nodes = dump_ui()
+                target_node = visible_note_node(note, on_nodes)
+                selected = bool(target_node and target_node.get("selected") == "true")
+                observed_selected = observed_selected or selected
+                voice_match = re.search(r"активных голосов\s+(\d+)", on_text, re.IGNORECASE)
+                voice_count = int(voice_match.group(1)) if voice_match else None
+                details["press_samples"].append({
+                    "note": note,
+                    "sample": sample_index + 1,
+                    "selected": selected,
+                    "active_voices": voice_count,
+                    "swipe_process_running": press.poll() is None,
+                    "matched_bounds": key_node.get("matched_bounds"),
+                    "tap_bounds": key_node.get("tap_bounds"),
+                    "tap_source": key_node.get("tap_source"),
+                    "tap_class": key_node.get("tap_class"),
+                    "tap_clickable": key_node.get("tap_clickable"),
+                    "tap_area": key_node.get("tap_area"),
+                    "matched_label": key_node.get("matched_label"),
+                    "key_class": key_node.get("class"),
+                    "key_description": key_node.get("description"),
+                    "touch_x": x,
+                    "touch_y": y,
+                    "elapsed_ms": round((time.monotonic() - press_started) * 1000),
+                })
+                if note == "C4" and sample_index == 0:
+                    try:
+                        with SCREENSHOT.open("wb") as screenshot:
+                            subprocess.run(
+                                [ADB, "exec-out", "screencap", "-p"],
+                                stdout=screenshot, stderr=subprocess.PIPE,
+                                timeout=15, check=True,
+                            )
+                        details["press_screenshot"] = str(SCREENSHOT)
+                    except Exception as screen_error:
+                        details["press_screenshot_error"] = str(screen_error)
+                if voice_count is not None and voice_count >= 1:
+                    observed_on = True
+                    break
+            try:
+                press.wait(timeout=35)
+            except subprocess.TimeoutExpired:
+                press.kill()
+                return fail(f"Зависло нажатие клавиши {note}.", {
+                    **details, "screen_text": on_text[-3000:],
+                })
+            if not observed_on:
+                return fail(
+                    f"Нативный аудиодвижок не показал активный голос для клавиши {note}.",
+                    {
+                        **details,
+                        "screen_text": on_text[-3000:],
+                        "touch_selected_observed": observed_selected,
+                        "press_returncode": press.returncode,
+                    },
+                )
+            details["voice_on_checks"] += 1
+
+            released = False
+            release_text = ""
+            release_deadline = time.monotonic() + 4.0
+            while time.monotonic() < release_deadline:
+                time.sleep(0.35)
+                release_text, _ = dump_ui()
+                count_match = re.search(r"активных голосов\s+(\d+)", release_text, re.IGNORECASE)
+                if count_match and int(count_match.group(1)) == 0:
+                    released = True
+                    break
+            if not released:
+                return fail(
+                    f"После отпускания клавиши {note} голос не завершился за 4 секунды.",
+                    {**details, "screen_text": release_text[-3000:]},
+                )
+            details["voice_release_checks"] += 1
+            details["notes_tested"].append(note)
+
+        pid = run(["shell", "pidof", PACKAGE], check=False).strip()
+        if not pid:
+            return fail("Приложение завершилось после тестирования клавиш.", details)
+        details["pid"] = pid
+        details["final_status"] = dump_ui()[0][-2000:]
+        details["result"] = "PASS"
+        REPORT.write_text(json.dumps(details, ensure_ascii=False, indent=2), encoding="utf-8")
+        print("ANDROID_EMULATOR_AUDIO_SMOKE_RESULT " + json.dumps({
+            "result": "PASS",
+            "android_release": details["android_release"],
+            "notes_tested": len(details["notes_tested"]),
+            "voice_on_checks": details["voice_on_checks"],
+            "voice_release_checks": details["voice_release_checks"],
+        }, ensure_ascii=False))
+        return 0
+    except Exception as exc:
+        return fail(str(exc), details)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
