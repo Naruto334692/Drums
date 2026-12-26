@@ -261,7 +261,32 @@ def main() -> int:
             if not bounds:
                 return fail(f"Некорректные координаты клавиши {note}.", details)
             x1, y1, x2, y2 = map(int, bounds.groups())
-            x, y = (x1 + x2) // 2, (y1 + y2) // 2
+            key_height = y2 - y1
+            if x2 <= x1 or key_height < 24:
+                return fail(f"Слишком маленькая область нажатия клавиши {note}.", {
+                    **details, "tap_bounds": key_node["tap_bounds"],
+                })
+
+            # Android gesture navigation owns the bottom edge (including the
+            # centered home handle). A key can extend behind that system area,
+            # so tap inside its visible upper portion rather than its center.
+            safe_bottom_px = max(72, int(screen_height * 0.04))
+            safe_y_min = y1 + max(8, int(key_height * 0.15))
+            safe_y_max = min(y2 - 8, screen_height - safe_bottom_px)
+            if safe_y_min > safe_y_max:
+                return fail(
+                    f"Для клавиши {note} нет безопасной точки выше системной панели навигации.",
+                    {
+                        **details,
+                        "tap_bounds": key_node["tap_bounds"],
+                        "safe_y_min": safe_y_min,
+                        "safe_y_max": safe_y_max,
+                        "screen_height": screen_height,
+                    },
+                )
+            x = (x1 + x2) // 2
+            center_y = (y1 + y2) // 2
+            y = min(max(center_y, safe_y_min), safe_y_max)
 
             press_duration_ms = 30000
             details.setdefault("press_samples", [])
@@ -284,6 +309,10 @@ def main() -> int:
                 "description": key_node.get("description"),
                 "x": x,
                 "y": y,
+                "bounds_center_y": center_y,
+                "safe_bottom_px": safe_bottom_px,
+                "safe_y_min": safe_y_min,
+                "safe_y_max": safe_y_max,
             })
             observed_on = False
             observed_selected = False
@@ -296,6 +325,18 @@ def main() -> int:
                 if press.poll() is not None:
                     break
                 on_text, on_nodes = dump_ui()
+                if "Электронная клавиатура" not in on_text:
+                    return fail(
+                        f"Экран клавиатуры потерян во время нажатия {note}; возможно, жест перехвачен Android.",
+                        {
+                            **details,
+                            "screen_text": on_text[-3000:],
+                            "touch_x": x,
+                            "touch_y": y,
+                            "ui_screen_lost": True,
+                            "press_returncode": press.poll(),
+                        },
+                    )
                 target_node = visible_note_node(note, on_nodes)
                 selected = bool(target_node and target_node.get("selected") == "true")
                 observed_selected = observed_selected or selected
@@ -364,6 +405,16 @@ def main() -> int:
                 release_started = time.monotonic()
                 release_text, release_nodes = dump_ui()
                 release_dump_ms = round((time.monotonic() - release_started) * 1000)
+                if "Электронная клавиатура" not in release_text:
+                    return fail(
+                        f"Экран клавиатуры потерян после отпускания {note}.",
+                        {
+                            **details,
+                            "screen_text": release_text[-3000:],
+                            "ui_screen_lost": True,
+                            "release_samples": release_samples,
+                        },
+                    )
                 release_key = visible_note_node(note, release_nodes)
                 count_match = re.search(r"активных голосов\s+(\d+)", release_text, re.IGNORECASE)
                 voice_count = int(count_match.group(1)) if count_match else None
