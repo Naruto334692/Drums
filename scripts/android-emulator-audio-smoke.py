@@ -28,31 +28,92 @@ def run(args: list[str], *, timeout: int = 30, check: bool = True) -> str:
     return proc.stdout
 
 
-def dump_ui() -> tuple[str, list[dict[str, str]]]:
-    run(["shell", "uiautomator", "dump", "/sdcard/mm-window.xml"], timeout=30)
-    raw = run(["exec-out", "cat", "/sdcard/mm-window.xml"], timeout=10)
-    root = ET.fromstring(raw)
-    nodes: list[dict] = []
+def dump_ui() -> tuple[str, list[dict]]:
+    last_diagnostic: dict = {}
+    for attempt in range(1, 6):
+        try:
+            # Remove a stale file so an unsuccessful uiautomator invocation
+            # cannot leave the previous screen tree looking like a fresh dump.
+            run(["shell", "rm", "-f", "/sdcard/mm-window.xml"], timeout=10, check=False)
+            dump_output = run(
+                ["shell", "uiautomator", "dump", "/sdcard/mm-window.xml"],
+                timeout=25,
+                check=False,
+            )
+            raw = run(
+                ["exec-out", "cat", "/sdcard/mm-window.xml"],
+                timeout=10,
+                check=False,
+            )
+            xml_text = raw.lstrip("\ufeff \t\r\n")
+            if not (xml_text.startswith("<?xml") or xml_text.startswith("<hierarchy")):
+                last_diagnostic = {
+                    "attempt": attempt,
+                    "dump_output": dump_output[-1000:],
+                    "raw_length": len(raw),
+                    "raw_prefix": raw[:500],
+                    "reason": "uiautomator did not produce an XML document",
+                }
+                time.sleep(min(1.5, 0.3 * attempt))
+                continue
 
-    def visit(node: ET.Element, ancestors: list[dict[str, str]]) -> None:
-        current = {
-            "text": node.attrib.get("text", ""),
-            "description": node.attrib.get("content-desc", ""),
-            "bounds": node.attrib.get("bounds", ""),
-            "selected": node.attrib.get("selected", "false"),
-            "clickable": node.attrib.get("clickable", "false"),
-            "class": node.attrib.get("class", ""),
-        }
-        nodes.append({**current, "ancestors": ancestors})
-        for child in node.findall("node"):
-            visit(child, [*ancestors, current])
+            try:
+                root = ET.fromstring(xml_text)
+            except ET.ParseError as exc:
+                last_diagnostic = {
+                    "attempt": attempt,
+                    "dump_output": dump_output[-1000:],
+                    "raw_length": len(raw),
+                    "raw_prefix": raw[:500],
+                    "reason": str(exc),
+                }
+                time.sleep(min(1.5, 0.3 * attempt))
+                continue
 
-    for top_node in root.findall("node"):
-        visit(top_node, [])
-    text_blob = " | ".join(
-        value for node in nodes for value in (node["text"], node["description"]) if value
+            nodes: list[dict] = []
+
+            def visit(node: ET.Element, ancestors: list[dict[str, str]]) -> None:
+                current = {
+                    "text": node.attrib.get("text", ""),
+                    "description": node.attrib.get("content-desc", ""),
+                    "bounds": node.attrib.get("bounds", ""),
+                    "selected": node.attrib.get("selected", "false"),
+                    "clickable": node.attrib.get("clickable", "false"),
+                    "class": node.attrib.get("class", ""),
+                }
+                nodes.append({**current, "ancestors": ancestors})
+                for child in node.findall("node"):
+                    visit(child, [*ancestors, current])
+
+            for top_node in root.findall("node"):
+                visit(top_node, [])
+            if not nodes:
+                last_diagnostic = {
+                    "attempt": attempt,
+                    "dump_output": dump_output[-1000:],
+                    "raw_length": len(raw),
+                    "raw_prefix": raw[:500],
+                    "reason": "valid XML contained no accessibility nodes",
+                }
+                time.sleep(min(1.5, 0.3 * attempt))
+                continue
+
+            text_blob = " | ".join(
+                value for node in nodes
+                for value in (node["text"], node["description"]) if value
+            )
+            return text_blob, nodes
+        except Exception as exc:
+            last_diagnostic = {
+                "attempt": attempt,
+                "reason": f"{type(exc).__name__}: {exc}",
+            }
+            time.sleep(min(1.5, 0.3 * attempt))
+
+    raise RuntimeError(
+        "uiautomator failed to provide a valid screen XML after five attempts: "
+        + json.dumps(last_diagnostic, ensure_ascii=False)
     )
-    return text_blob, nodes
 
 
 def fail(message: str, details: dict) -> int:
