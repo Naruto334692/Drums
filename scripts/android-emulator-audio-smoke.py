@@ -116,6 +116,17 @@ def dump_ui() -> tuple[str, list[dict]]:
     )
 
 
+def is_keyboard_screen(screen_text: str) -> bool:
+    """Recognize the keyboard by stable audio/key markers, not its scrollable title.
+
+    The ScrollView legitimately moves the heading out of the accessibility tree
+    when the lower octave row is brought above Android's gesture-navigation zone.
+    """
+    has_audio_status = bool(re.search(r"Частота\\s+\\d+\\s*Гц", screen_text))
+    has_key_label = bool(re.search(r"(?<![A-Z])[A-G](?:♯)?4(?![A-Z0-9])", screen_text))
+    return has_audio_status and has_key_label
+
+
 def fail(message: str, details: dict) -> int:
     try:
         details["logcat_tail"] = run(["logcat", "-d", "-t", "800"], timeout=20, check=False)[-16000:]
@@ -357,9 +368,9 @@ def main() -> int:
                 if press.poll() is not None:
                     break
                 on_text, on_nodes = dump_ui()
-                if "Электронная клавиатура" not in on_text:
+                if not is_keyboard_screen(on_text):
                     return fail(
-                        f"Экран клавиатуры потерян во время нажатия {note}; возможно, жест перехвачен Android.",
+                        f"Экран клавиатуры не подтверждён по аудио- и клавишным маркерам во время нажатия {note}.",
                         {
                             **details,
                             "screen_text": on_text[-3000:],
@@ -437,9 +448,9 @@ def main() -> int:
                 release_started = time.monotonic()
                 release_text, release_nodes = dump_ui()
                 release_dump_ms = round((time.monotonic() - release_started) * 1000)
-                if "Электронная клавиатура" not in release_text:
+                if not is_keyboard_screen(release_text):
                     return fail(
-                        f"Экран клавиатуры потерян после отпускания {note}.",
+                        f"Экран клавиатуры не подтверждён по аудио- и клавишным маркерам после отпускания {note}.",
                         {
                             **details,
                             "screen_text": release_text[-3000:],
