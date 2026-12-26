@@ -243,7 +243,7 @@ def main() -> int:
                 if candidate is None:
                     return False
                 candidate_bounds = re.fullmatch(
-                    r"\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]",
+                    r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]",
                     candidate.get("tap_bounds", ""),
                 )
                 if not candidate_bounds:
@@ -286,7 +286,7 @@ def main() -> int:
                     },
                 )
 
-            bounds = re.fullmatch(r"\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]", key_node["tap_bounds"])
+            bounds = re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", key_node["tap_bounds"])
 
             if not bounds:
                 return fail(f"Некорректные координаты клавиши {note}.", details)
