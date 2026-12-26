@@ -229,8 +229,8 @@ def main() -> int:
             on_text = ""
             for sample_index in range(5):
                 # Allow Pressable onPressIn and the 500 ms diagnostics refresh
-                # to run before dumping the accessibility tree. A 6 s hold
-                # leaves enough time for several non-overlapping observations.
+                # to run before dumping the accessibility tree. A 12 s hold
+                # leaves enough time for the UI dump to complete while held.
                 time.sleep(0.75)
                 if press.poll() is not None:
                     break
@@ -300,7 +300,7 @@ def main() -> int:
                 time.sleep(0.35)
                 release_text, release_nodes = dump_ui()
                 release_key = visible_note_node(note, release_nodes)
-                count_match = re.search(r"активных голосов\\s+(\\d+)", release_text, re.IGNORECASE)
+                count_match = re.search(r"активных голосов\s+(\d+)", release_text, re.IGNORECASE)
                 voice_count = int(count_match.group(1)) if count_match else None
                 selected_after_up = bool(
                     release_key and release_key.get("selected") == "true")
