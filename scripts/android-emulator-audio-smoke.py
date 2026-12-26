@@ -12,7 +12,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 PACKAGE = os.environ.get("MUSIC_MASTER_PACKAGE", "app.barabany.course")
-DEEPLINK = os.environ.get("MUSIC_MASTER_DEEPLINK", "musicmaster://electronic")
+DEEPLINK = os.environ.get("MUSIC_MASTER_DEEPLINK", "musicmaster://electronic?smokeTest=1")
 REPORT = Path(os.environ.get("AUDIO_EMULATOR_REPORT", "android-emulator-audio-smoke.json"))
 SCREENSHOT = Path(os.environ.get("AUDIO_EMULATOR_SCREENSHOT", "android-emulator-key-press.png"))
 ADB = os.environ.get("ADB", "adb")
