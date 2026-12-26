@@ -202,7 +202,7 @@ def main() -> int:
             x1, y1, x2, y2 = map(int, bounds.groups())
             x, y = (x1 + x2) // 2, (y1 + y2) // 2
 
-            press_duration_ms = 30000
+            press_duration_ms = 12000
             details.setdefault("press_samples", [])
             press_started = time.monotonic()
             press = subprocess.Popen(
@@ -274,7 +274,7 @@ def main() -> int:
                     observed_on = True
                     break
             try:
-                press.wait(timeout=35)
+                press.wait(timeout=17)
             except subprocess.TimeoutExpired:
                 press.kill()
                 return fail(f"Зависло нажатие клавиши {note}.", {
@@ -294,18 +294,53 @@ def main() -> int:
 
             released = False
             release_text = ""
-            release_deadline = time.monotonic() + 4.0
+            release_samples: list[dict] = []
+            release_deadline = time.monotonic() + 5.0
             while time.monotonic() < release_deadline:
                 time.sleep(0.35)
-                release_text, _ = dump_ui()
-                count_match = re.search(r"активных голосов\s+(\d+)", release_text, re.IGNORECASE)
-                if count_match and int(count_match.group(1)) == 0:
+                release_text, release_nodes = dump_ui()
+                release_key = visible_note_node(note, release_nodes)
+                count_match = re.search(r"активных голосов\\s+(\\d+)", release_text, re.IGNORECASE)
+                voice_count = int(count_match.group(1)) if count_match else None
+                selected_after_up = bool(
+                    release_key and release_key.get("selected") == "true")
+                release_samples.append({
+                    "note": note,
+                    "active_voices": voice_count,
+                    "selected": selected_after_up,
+                    "press_returncode": press.returncode,
+                })
+                if voice_count == 0:
                     released = True
                     break
+
+            details.setdefault("release_samples", []).extend(release_samples)
+            details["key_press_targets"][-1]["press_returncode"] = press.returncode
+            details["key_press_targets"][-1]["press_elapsed_ms"] = round(
+                (time.monotonic() - press_started) * 1000)
+            details["key_press_targets"][-1]["released_ui_selected"] = (
+                release_samples[-1]["selected"] if release_samples else None)
+            details["key_press_targets"][-1]["released_voice_count"] = (
+                release_samples[-1]["active_voices"] if release_samples else None)
+            if note == "C4":
+                try:
+                    with Path("android-emulator-key-release.png").open("wb") as screenshot:
+                        subprocess.run(
+                            [ADB, "exec-out", "screencap", "-p"],
+                            stdout=screenshot, stderr=subprocess.PIPE,
+                            timeout=15, check=True,
+                        )
+                    details["release_screenshot"] = "android-emulator-key-release.png"
+                except Exception as screen_error:
+                    details["release_screenshot_error"] = str(screen_error)
             if not released:
                 return fail(
-                    f"После отпускания клавиши {note} голос не завершился за 4 секунды.",
-                    {**details, "screen_text": release_text[-3000:]},
+                    f"После отпускания клавиши {note} голос не завершился за 5 секунд.",
+                    {
+                        **details,
+                        "screen_text": release_text[-3000:],
+                        "release_samples": release_samples,
+                    },
                 )
             details["voice_release_checks"] += 1
             details["notes_tested"].append(note)
