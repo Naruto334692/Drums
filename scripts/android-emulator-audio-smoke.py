@@ -14,6 +14,7 @@ from pathlib import Path
 PACKAGE = os.environ.get("MUSIC_MASTER_PACKAGE", "app.barabany.course")
 DEEPLINK = os.environ.get("MUSIC_MASTER_DEEPLINK", "musicmaster://electronic")
 REPORT = Path(os.environ.get("AUDIO_EMULATOR_REPORT", "android-emulator-audio-smoke.json"))
+SCREENSHOT = Path(os.environ.get("AUDIO_EMULATOR_SCREENSHOT", "android-emulator-key-press.png"))
 ADB = os.environ.get("ADB", "adb")
 
 
@@ -28,7 +29,7 @@ def run(args: list[str], *, timeout: int = 30, check: bool = True) -> str:
 
 
 def dump_ui() -> tuple[str, list[dict[str, str]]]:
-    run(["shell", "uiautomator", "dump", "/sdcard/mm-window.xml"], timeout=20)
+    run(["shell", "uiautomator", "dump", "--compressed", "/sdcard/mm-window.xml"], timeout=20)
     raw = run(["exec-out", "cat", "/sdcard/mm-window.xml"], timeout=10)
     root = ET.fromstring(raw)
     nodes: list[dict[str, str]] = []
@@ -152,20 +153,29 @@ def main() -> int:
             x1, y1, x2, y2 = map(int, bounds.groups())
             x, y = (x1 + x2) // 2, (y1 + y2) // 2
 
-            press_duration_ms = 6000
+            press_duration_ms = 30000
             details.setdefault("press_samples", [])
+            press_started = time.monotonic()
             press = subprocess.Popen(
                 [ADB, "shell", "input", "swipe", str(x), str(y), str(x), str(y), str(press_duration_ms)],
                 stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT,
             )
+            details.setdefault("key_press_targets", []).append({
+                "note": note,
+                "bounds": key_node.get("bounds"),
+                "class": key_node.get("class"),
+                "description": key_node.get("description"),
+                "x": x,
+                "y": y,
+            })
             observed_on = False
             observed_selected = False
             on_text = ""
-            for sample_index in range(4):
+            for sample_index in range(5):
                 # Allow Pressable onPressIn and the 500 ms diagnostics refresh
                 # to run before dumping the accessibility tree. A 6 s hold
                 # leaves enough time for several non-overlapping observations.
-                time.sleep(0.65)
+                time.sleep(0.75)
                 if press.poll() is not None:
                     break
                 on_text, on_nodes = dump_ui()
@@ -180,12 +190,29 @@ def main() -> int:
                     "selected": selected,
                     "active_voices": voice_count,
                     "swipe_process_running": press.poll() is None,
+                    "key_bounds": key_node.get("bounds"),
+                    "key_class": key_node.get("class"),
+                    "key_description": key_node.get("description"),
+                    "touch_x": x,
+                    "touch_y": y,
+                    "elapsed_ms": round((time.monotonic() - press_started) * 1000),
                 })
+                if note == "C4" and sample_index == 0:
+                    try:
+                        with SCREENSHOT.open("wb") as screenshot:
+                            subprocess.run(
+                                [ADB, "exec-out", "screencap", "-p"],
+                                stdout=screenshot, stderr=subprocess.PIPE,
+                                timeout=15, check=True,
+                            )
+                        details["press_screenshot"] = str(SCREENSHOT)
+                    except Exception as screen_error:
+                        details["press_screenshot_error"] = str(screen_error)
                 if voice_count is not None and voice_count >= 1:
                     observed_on = True
                     break
             try:
-                press.wait(timeout=8)
+                press.wait(timeout=35)
             except subprocess.TimeoutExpired:
                 press.kill()
                 return fail(f"Зависло нажатие клавиши {note}.", {
