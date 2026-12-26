@@ -94,22 +94,56 @@ def main() -> int:
                         {**details, "screen_text": screen_text[-6000:]})
 
         details["initial_status"] = screen_text[-2500:]
-        key_nodes: dict[str, dict[str, str]] = {}
-        for node in nodes:
-            label = node["description"] or node["text"]
-            match = re.search(r"Нота\s+[^,]+,\s*([A-G](?:♯)?4|B4|C4)", label)
-            if match and node["bounds"]:
-                key_nodes[match.group(1)] = node
         expected_notes = ["C4", "C♯4", "D4", "D♯4", "E4", "F4", "F♯4", "G4", "G♯4", "A4", "A♯4", "B4"]
-        missing = [note for note in expected_notes if note not in key_nodes]
-        if missing:
-            return fail(
-                f"Не найдены доступные клавиши на экране: {', '.join(missing)}.",
-                {**details, "screen_text": screen_text[-6000:], "found_keys": sorted(key_nodes)},
-            )
+        details["scrolls"] = 0
+
+        def visible_note_node(target: str, visible_nodes: list[dict[str, str]]) -> dict[str, str] | None:
+            for item in visible_nodes:
+                for label in (item["description"], item["text"]):
+                    match = re.search(r"(?:Нота\s+[^,]+,\s*)?([A-G](?:♯)?4)", label)
+                    if match and match.group(1) == target and item["bounds"]:
+                        return item
+            return None
+
+        size_text = run(["shell", "wm", "size"]).strip()
+        size_match = re.search(r"(\d+)x(\d+)", size_text)
+        if not size_match:
+            return fail("Не удалось определить размер экрана Android для прокрутки клавиатуры.", {
+                **details, "wm_size": size_text,
+            })
+        screen_width, screen_height = map(int, size_match.groups())
+        swipe_x = max(4, int(screen_width * 0.015))
 
         for note in expected_notes:
-            bounds = re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", key_nodes[note]["bounds"])
+            key_node = visible_note_node(note, nodes)
+            scroll_attempts = 0
+            while key_node is None and scroll_attempts < 5:
+                # The keyboard is inside the app's ScrollView. Swipe in the
+                # left gutter so the gesture scrolls the page, not a piano key.
+                run([
+                    "shell", "input", "swipe",
+                    str(swipe_x), str(int(screen_height * 0.82)),
+                    str(swipe_x), str(int(screen_height * 0.28)), "450",
+                ])
+                time.sleep(0.35)
+                screen_text, nodes = dump_ui()
+                key_node = visible_note_node(note, nodes)
+                scroll_attempts += 1
+                details["scrolls"] += 1
+
+            if key_node is None:
+                visible = sorted({
+                    label
+                    for item in nodes
+                    for label in (item["description"], item["text"])
+                    if re.search(r"[A-G](?:♯)?4", label)
+                })
+                return fail(
+                    f"Клавиша {note} не найдена после {scroll_attempts} прокруток.",
+                    {**details, "screen_text": screen_text[-6000:], "visible_key_labels": visible},
+                )
+
+            bounds = re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", key_node["bounds"])
             if not bounds:
                 return fail(f"Некорректные координаты клавиши {note}.", details)
             x1, y1, x2, y2 = map(int, bounds.groups())
