@@ -228,12 +228,31 @@ def main() -> int:
         screen_width, screen_height = map(int, size_match.groups())
         swipe_x = max(4, int(screen_width * 0.015))
 
+        # The bottom keyboard row can extend behind Android's gesture
+        # navigation zone. Scroll the key container upward before holding
+        # any key whose clickable bounds approach that system-owned strip.
+        safe_bottom_px = max(72, int(screen_height * 0.04))
+        gesture_exclusion_px = max(200, int(screen_height * 0.12))
+        safe_touch_bottom = screen_height - gesture_exclusion_px
+
         for note in expected_notes:
             key_node = visible_note_node(note, nodes)
             scroll_attempts = 0
-            while key_node is None and scroll_attempts < 5:
-                # The keyboard is inside the app's ScrollView. Swipe in the
-                # left gutter so the gesture scrolls the page, not a piano key.
+
+            def tap_bounds_are_safe(candidate: dict | None) -> bool:
+                if candidate is None:
+                    return False
+                candidate_bounds = re.fullmatch(
+                    r"\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]",
+                    candidate.get("tap_bounds", ""),
+                )
+                if not candidate_bounds:
+                    return False
+                _, top, _, bottom = map(int, candidate_bounds.groups())
+                return top < bottom and bottom <= safe_touch_bottom
+
+            while (key_node is None or not tap_bounds_are_safe(key_node)) and scroll_attempts < 5:
+                # Swipe in the left gutter, away from the clickable keyboard.
                 run([
                     "shell", "input", "swipe",
                     str(swipe_x), str(int(screen_height * 0.82)),
@@ -256,8 +275,19 @@ def main() -> int:
                     f"Клавиша {note} не найдена после {scroll_attempts} прокруток.",
                     {**details, "screen_text": screen_text[-6000:], "visible_key_labels": visible},
                 )
+            if not tap_bounds_are_safe(key_node):
+                return fail(
+                    f"Клавиша {note} осталась в зоне системной навигации после {scroll_attempts} прокруток.",
+                    {
+                        **details,
+                        "tap_bounds": key_node.get("tap_bounds"),
+                        "safe_touch_bottom": safe_touch_bottom,
+                        "gesture_exclusion_px": gesture_exclusion_px,
+                    },
+                )
 
-            bounds = re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", key_node["tap_bounds"])
+            bounds = re.fullmatch(r"\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]", key_node["tap_bounds"])
+
             if not bounds:
                 return fail(f"Некорректные координаты клавиши {note}.", details)
             x1, y1, x2, y2 = map(int, bounds.groups())
@@ -267,12 +297,10 @@ def main() -> int:
                     **details, "tap_bounds": key_node["tap_bounds"],
                 })
 
-            # Android gesture navigation owns the bottom edge (including the
-            # centered home handle). A key can extend behind that system area,
-            # so tap inside its visible upper portion rather than its center.
-            safe_bottom_px = max(72, int(screen_height * 0.04))
+            # The full clickable tile has already been scrolled clear of
+            # gesture navigation. Keep the point away from the tile edges.
             safe_y_min = y1 + max(8, int(key_height * 0.15))
-            safe_y_max = min(y2 - 8, screen_height - safe_bottom_px)
+            safe_y_max = min(y2 - 8, safe_touch_bottom - 8)
             if safe_y_min > safe_y_max:
                 return fail(
                     f"Для клавиши {note} нет безопасной точки выше системной панели навигации.",
@@ -311,6 +339,9 @@ def main() -> int:
                 "y": y,
                 "bounds_center_y": center_y,
                 "safe_bottom_px": safe_bottom_px,
+                "gesture_exclusion_px": gesture_exclusion_px,
+                "safe_touch_bottom": safe_touch_bottom,
+                "scroll_attempts_for_safe_bounds": scroll_attempts,
                 "safe_y_min": safe_y_min,
                 "safe_y_max": safe_y_max,
             })
