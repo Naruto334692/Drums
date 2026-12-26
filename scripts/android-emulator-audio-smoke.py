@@ -226,7 +226,8 @@ def main() -> int:
                 **details, "wm_size": size_text,
             })
         screen_width, screen_height = map(int, size_match.groups())
-        swipe_x = max(4, int(screen_width * 0.015))
+        # Keep scrolling away from Android's left/right edge-back gestures.
+        scroll_x = screen_width // 2
 
         # The bottom keyboard row can extend behind Android's gesture
         # navigation zone. Scroll the key container upward before holding
@@ -255,8 +256,8 @@ def main() -> int:
                 # Swipe in the left gutter, away from the clickable keyboard.
                 run([
                     "shell", "input", "swipe",
-                    str(swipe_x), str(int(screen_height * 0.82)),
-                    str(swipe_x), str(int(screen_height * 0.28)), "450",
+                    str(scroll_x), str(int(screen_height * 0.68)),
+                    str(scroll_x), str(int(screen_height * 0.28)), "450",
                 ])
                 time.sleep(0.35)
                 screen_text, nodes = dump_ui()
