@@ -3361,6 +3361,7 @@
     status('Читаю файл…');
     var metadataTitle = metadata && typeof metadata.title === 'string' ? metadata.title.trim().slice(0, 160) : '';
     var metadataArtist = metadata && typeof metadata.artist === 'string' ? metadata.artist.trim().slice(0, 120) : '';
+    var metadataAlbum = metadata && typeof metadata.album === 'string' ? metadata.album.trim().slice(0, 120) : '';
     var name = (metadataTitle || file.name || 'Файл').replace(/\.[^.]+$/, '').slice(0, 32);
     var ab = null;
     var buf = null;
@@ -3391,7 +3392,7 @@
       computePeaks(t);
       changed(true, t.id);
       closePanel();
-      status('Файл «' + name + '»' + (metadataArtist ? ' · ' + metadataArtist : '') + ' добавлен' + (cut ? ' (взяты первые 3 минуты)' : '') + '.');
+      status('Файл «' + name + '»' + (metadataArtist ? ' · ' + metadataArtist : '') + (metadataAlbum ? ' · ' + metadataAlbum : '') + ' добавлен' + (cut ? ' (взяты первые 3 минуты)' : '') + '.');
     } catch (e) {
       // Не оставляем большие временные буферы достижимыми после ошибки.
       ab = null;

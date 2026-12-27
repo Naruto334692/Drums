@@ -61,9 +61,11 @@ check('native import collects bounded metadata while streaming and sends it with
   /t: 'aud-end', id, i: index, size: read, metadata: metadataWindow\.parse\(name, read\)/.test(importSource));
 check('Studio uses embedded title and artist metadata on audio import',
   studioImportSource.includes('metadataTitle') && studioImportSource.includes('metadataArtist') &&
+  studioImportSource.includes('metadataAlbum') && studioImportSource.includes("(metadataAlbum ? ' · ' + metadataAlbum : '')") &&
   studioImportSource.includes('message.metadata'));
 check('Track uses embedded title and artist metadata on audio import',
   trackImportSource.includes('metadataTitle') && trackImportSource.includes('metadataArtist') &&
+  trackImportSource.includes('metadataAlbum') && trackImportSource.includes("(metadataAlbum ? ' · ' + metadataAlbum : '')") &&
   trackImportSource.includes('message.metadata'));
 
 class TestFile {
