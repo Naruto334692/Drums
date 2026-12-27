@@ -58,7 +58,7 @@ check('actual streamed bytes are limited independently of picker metadata',
 check('native import collects bounded metadata while streaming and sends it with aud-end',
   importSource.includes('new AudioMetadataWindowCollector()') &&
   importSource.includes('metadataWindow.append(bytes)') &&
-  /t: 'aud-end', id, i: index, size: read, metadata: metadataWindow\\.parse\\(name, read\\)/.test(importSource));
+  /t: 'aud-end', id, i: index, size: read, metadata: metadataWindow\.parse\(name, read\)/.test(importSource));
 check('Studio uses embedded title and artist metadata on audio import',
   studioImportSource.includes('metadataTitle') && studioImportSource.includes('metadataArtist') &&
   studioImportSource.includes('message.metadata'));
