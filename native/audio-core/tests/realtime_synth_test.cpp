@@ -207,6 +207,44 @@ int main() {
           !full.scheduleNoteOn(0, 1000U, 440.0F, 0.1F, 0.0F, SynthWaveform::Sine));
   }
 
+  // Releasing one tone in a chord must leave the other voices sounding.
+  {
+    RealtimeElectronicSynth synth(sampleRate);
+    std::vector<float> chordLeft(256), chordRight(256);
+    RealtimeSynthStats stats{};
+
+    const bool queuedChord =
+        synth.scheduleNoteOn(0, 101U, 261.63F, 0.20F, -0.25F, SynthWaveform::Sine) &&
+        synth.scheduleNoteOn(0, 102U, 329.63F, 0.20F, 0.0F, SynthWaveform::Triangle) &&
+        synth.scheduleNoteOn(0, 103U, 392.00F, 0.20F, 0.25F, SynthWaveform::Saw);
+    check("queues three simultaneous chord notes", queuedChord);
+    check("renders simultaneous chord", synth.renderBlock(
+        chordLeft.size(), chordLeft.data(), chordRight.data(), &stats));
+    check("all three chord voices become active",
+          stats.notesStarted == 3U && stats.activeVoices == 3U);
+
+    const std::uint64_t firstReleaseFrame = synth.currentFrame();
+    check("queues note-off for only the middle chord voice",
+          synth.scheduleNoteOff(firstReleaseFrame, 102U));
+    std::vector<float> partialLeft(4096), partialRight(4096);
+    check("renders chord while one voice releases", synth.renderBlock(
+        partialLeft.size(), partialLeft.data(), partialRight.data(), &stats));
+    check("releasing one chord note preserves the other two voices",
+          stats.notesReleased == 1U && stats.activeVoices == 2U);
+    check("remaining chord voices continue producing audio",
+          energy(partialLeft, 2048, partialLeft.size()) > 0.001);
+
+    const std::uint64_t finalReleaseFrame = synth.currentFrame();
+    check("queues note-off for both remaining chord voices",
+          synth.scheduleNoteOff(finalReleaseFrame, 101U) &&
+          synth.scheduleNoteOff(finalReleaseFrame, 103U));
+    std::vector<float> finalLeft(4096), finalRight(4096);
+    check("renders final chord releases", synth.renderBlock(
+        finalLeft.size(), finalLeft.data(), finalRight.data(), &stats));
+    check("all chord voices retire after their own note-offs",
+          stats.notesReleased == 2U && stats.activeVoices == 0U);
+  }
+
   // Unfavourable inputs and event order are rejected explicitly.
   {
     RealtimeElectronicSynth synth(sampleRate);
