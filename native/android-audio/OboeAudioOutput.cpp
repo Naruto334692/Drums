@@ -1,6 +1,5 @@
 #include "OboeAudioOutput.h"
 #include <algorithm>
-#include <cmath>
 namespace music_master::android_audio {
 namespace {
 constexpr std::int32_t kMinSampleRateHz = 8000;
@@ -145,10 +144,11 @@ oboe::DataCallbackResult OboeAudioOutput::onAudioReady(oboe::AudioStream*,void* 
     silence();
     return oboe::DataCallbackResult::Continue;
   }
-  for (std::int32_t frame=0; frame<numFrames; ++frame) {
-    const auto index=static_cast<std::size_t>(frame);
-    output[index*2U]=softLimit(left_[index]+synthLeft_[index]);
-    output[index*2U+1U]=softLimit(right_[index]+synthRight_[index]);
+  if (!audio::mixStereoWithSoftLimit(
+          left_.data(), right_.data(), synthLeft_.data(), synthRight_.data(),
+          frames, output)) {
+    silence();
+    return oboe::DataCallbackResult::Continue;
   }
   activeVoiceCount_.store(stringStats.activeVoices+synthStats.activeVoices,
                           std::memory_order_release);
@@ -156,12 +156,5 @@ oboe::DataCallbackResult OboeAudioOutput::onAudioReady(oboe::AudioStream*,void* 
 }
 void OboeAudioOutput::onErrorAfterClose(oboe::AudioStream*,oboe::Result) noexcept {
   running_.store(false,std::memory_order_release);
-}
-float OboeAudioOutput::softLimit(float sample) noexcept {
-  if (!std::isfinite(sample)) return 0.0F;
-  const float magnitude=std::abs(sample);
-  if (magnitude>=3.0F) return std::copysign(1.0F,sample);
-  const float squared=sample*sample;
-  return sample*(27.0F+squared)/(27.0F+9.0F*squared);
 }
 }  // namespace music_master::android_audio

@@ -39,7 +39,6 @@ class OboeAudioOutput final : public oboe::AudioStreamDataCallback,
                                         std::int32_t) noexcept override;
   void onErrorAfterClose(oboe::AudioStream*, oboe::Result) noexcept override;
  private:
-  static float softLimit(float sample) noexcept;
   std::shared_ptr<oboe::AudioStream> stream_;
   std::unique_ptr<audio::RealtimePluckedStringEngine> engine_;
   std::unique_ptr<audio::RealtimeElectronicSynth> synth_;
