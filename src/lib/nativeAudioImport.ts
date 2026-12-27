@@ -1,4 +1,5 @@
 import { File, FileMode } from 'expo-file-system';
+import { AudioMetadataWindowCollector, type AudioMetadata } from './audioMetadata';
 import {
   encodeAudioChunk,
   getAudioMimeType,
@@ -17,6 +18,7 @@ export interface NativeAudioMessage {
   i?: number;
   b?: string;
   message?: string;
+  metadata?: AudioMetadata;
 }
 
 /**
@@ -63,6 +65,7 @@ export async function pickNativeAudioFile(
     let read = 0;
     let index = 0;
     let lastProgress = 0;
+    const metadataWindow = new AudioMetadataWindowCollector();
 
     // Read to EOF instead of trusting provider metadata as the loop boundary.
     // One extra byte is requested at the limit so oversized files are detected.
@@ -81,6 +84,8 @@ export async function pickNativeAudioFile(
       if (reportedSize > 0 && read > reportedSize) {
         throw new Error('Размер аудиофайла изменился во время чтения.');
       }
+
+      metadataWindow.append(bytes);
 
       send({
         t: 'aud-chunk',
@@ -106,7 +111,7 @@ export async function pickNativeAudioFile(
     if (lastProgress !== read) {
       send({ t: 'aud-progress', id, size: read, total: reportedSize });
     }
-    send({ t: 'aud-end', id, i: index, size: read });
+    send({ t: 'aud-end', id, i: index, size: read, metadata: metadataWindow.parse(name, read) });
   } catch (error) {
     try {
       send({

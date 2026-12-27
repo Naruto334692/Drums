@@ -31,8 +31,9 @@ check('Studio import releases compressed and decoded buffers before storing the 
   studioImportSource.includes('ab = null;') &&
   studioImportSource.includes('buf = null;'));
 const trackImportSource = fs.readFileSync('src/track/app.js', 'utf8');
-check('Track analysis releases the source File after reading compressed bytes',
-  trackImportSource.includes("var fileName = file.name || 'Трек';") &&
+check('Track analysis prefers embedded title metadata and releases the source File',
+  trackImportSource.includes("var metadataTitle = metadata && typeof metadata.title === 'string'") &&
+  trackImportSource.includes("var fileName = metadataTitle || file.name || 'Трек';") &&
   trackImportSource.includes('file = null;'));
 const nativeImportSource = fs.readFileSync('src/lib/nativeAudioImport.ts', 'utf8');
 check('native picker emits measured progress and final byte total',
@@ -54,8 +55,16 @@ check('zero/unknown picker size is allowed and the file is read to EOF',
 check('actual streamed bytes are limited independently of picker metadata',
   /NATIVE_AUDIO_MAX_BYTES - read \+ 1/.test(importSource) &&
   /read > NATIVE_AUDIO_MAX_BYTES/.test(importSource));
-check('aud-end sends the measured byte count',
-  /t: 'aud-end', id, i: index, size: read/.test(importSource));
+check('native import collects bounded metadata while streaming and sends it with aud-end',
+  importSource.includes('new AudioMetadataWindowCollector()') &&
+  importSource.includes('metadataWindow.append(bytes)') &&
+  /t: 'aud-end', id, i: index, size: read, metadata: metadataWindow\\.parse\\(name, read\\)/.test(importSource));
+check('Studio uses embedded title and artist metadata on audio import',
+  studioImportSource.includes('metadataTitle') && studioImportSource.includes('metadataArtist') &&
+  studioImportSource.includes('message.metadata'));
+check('Track uses embedded title and artist metadata on audio import',
+  trackImportSource.includes('metadataTitle') && trackImportSource.includes('metadataArtist') &&
+  trackImportSource.includes('message.metadata'));
 
 class TestFile {
   name: string;
@@ -73,12 +82,12 @@ function createReceiver(html: string, label: string) {
   if (start < 0 || end < 0) throw new Error(`${label}: native receiver not found in generated page`);
   const receiverSource = html.slice(start, end + 5);
   const statuses: Array<{ message: string; error: boolean }> = [];
-  const loaded: TestFile[] = [];
+  const loaded: Array<{ file: TestFile; metadata?: unknown }> = [];
   const context = {
     window: {} as { __nativeAudioReceive?: (message: unknown) => void },
     atob: (value: string) => Buffer.from(value, 'base64').toString('binary'),
     File: TestFile,
-    loadFile: (file: TestFile) => loaded.push(file),
+    loadFile: (file: TestFile, metadata?: unknown) => loaded.push({ file, metadata }),
     status: (message: string, error?: boolean) => statuses.push({ message, error: !!error }),
     setStatus: (message: string, error?: boolean) => statuses.push({ message, error: !!error }),
   };
@@ -117,12 +126,15 @@ for (const page of pages) {
   receiver.send({ t: 'aud-progress', id: 'valid', size: 2, total: payload.length });
   receiver.send({ t: 'aud-chunk', id: 'valid', i: 1, b: encodeAudioChunk(payload.subarray(2)) });
   receiver.send({ t: 'aud-progress', id: 'valid', size: payload.length, total: payload.length });
-  receiver.send({ t: 'aud-end', id: 'valid', i: 2, size: payload.length });
+  const fixtureMetadata = { codec: 'wav', title: 'Vocal take', artist: 'Music Master', album: 'Practice' };
+  receiver.send({ t: 'aud-end', id: 'valid', i: 2, size: payload.length, metadata: fixtureMetadata });
   check(`${page.label}: ordered chunks reconstruct the original file`,
     receiver.loaded.length === 1 &&
-    receiver.loaded[0].bytes.equals(Buffer.from(payload)) &&
-    receiver.loaded[0].name === 'test.wav' &&
-    receiver.loaded[0].type === 'audio/wav');
+    receiver.loaded[0].file.bytes.equals(Buffer.from(payload)) &&
+    receiver.loaded[0].file.name === 'test.wav' &&
+    receiver.loaded[0].file.type === 'audio/wav');
+  check(`${page.label}: parsed metadata reaches the audio loader`,
+    JSON.stringify(receiver.loaded[0]?.metadata) === JSON.stringify(fixtureMetadata));
   check(`${page.label}: known-size import displays percentage progress`,
     receiver.statuses.some((s) => s.message === 'Импорт аудио: 40%') &&
     receiver.statuses.some((s) => s.message === 'Импорт аудио: 100%'));
@@ -135,7 +147,7 @@ for (const page of pages) {
   unknownSize.send({ t: 'aud-end', id: 'unknown-size', i: 2, size: payload.length });
   check(`${page.label}: unknown picker size is accepted when final byte count matches`,
     unknownSize.loaded.length === 1 &&
-    unknownSize.loaded[0].bytes.equals(Buffer.from(payload)));
+    unknownSize.loaded[0].file.bytes.equals(Buffer.from(payload)));
   check(`${page.label}: unknown-size import displays transferred megabytes`,
     unknownSize.statuses.some((s) => s.message.includes('Импорт аудио: ') && s.message.includes('МБ')));
 

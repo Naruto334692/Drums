@@ -25,7 +25,9 @@ export interface AudioMetadata {
   warnings: string[];
 }
 
-const MAX_METADATA_SCAN_BYTES = 4 * 1024 * 1024;
+export const AUDIO_METADATA_HEAD_BYTES = 4 * 1024 * 1024;
+export const AUDIO_METADATA_TAIL_BYTES = 128;
+const MAX_METADATA_SCAN_BYTES = AUDIO_METADATA_HEAD_BYTES;
 
 function ascii(bytes: Uint8Array, offset: number, length: number): string {
   if (offset < 0 || length < 0 || offset + length > bytes.length) return '';
@@ -478,12 +480,16 @@ export function parseAudioMetadata(input: AudioMetadataInput): AudioMetadata {
       tagSource: id3v2.tagSource || id3v1.tagSource,
     };
   }
-  const title = parsed.title || titleFromFileName(input.fileName);
+  const bounded = (value: string | undefined): string | undefined => {
+    if (!value) return undefined;
+    return clean(value).slice(0, 160) || undefined;
+  };
+  const title = bounded(parsed.title) || titleFromFileName(input.fileName).slice(0, 160);
   return {
     codec,
     title,
-    artist: parsed.artist || undefined,
-    album: parsed.album || undefined,
+    artist: bounded(parsed.artist),
+    album: bounded(parsed.album),
     durationMs: parsed.durationMs,
     durationIsEstimated: parsed.durationIsEstimated,
     sampleRateHz: parsed.sampleRateHz,
@@ -493,4 +499,55 @@ export function parseAudioMetadata(input: AudioMetadataInput): AudioMetadata {
     tagSource: parsed.tagSource || (parsed.title || parsed.artist || parsed.album ? undefined : 'filename'),
     warnings,
   };
+}
+
+
+/**
+ * Keeps only the first 4 MiB and last 128 bytes while a selected file is streamed.
+ * This allows ID3v2/WAV/FLAC headers and an ID3v1 tail tag to be parsed without
+ * buffering or decoding the complete audio file a second time.
+ */
+export class AudioMetadataWindowCollector {
+  private readonly head = new Uint8Array(AUDIO_METADATA_HEAD_BYTES);
+  private headLength = 0;
+  private readonly tail = new Uint8Array(AUDIO_METADATA_TAIL_BYTES);
+  private tailLength = 0;
+
+  append(chunk: Uint8Array): void {
+    if (!(chunk instanceof Uint8Array)) throw new TypeError('Ожидался блок аудиоданных.');
+    if (chunk.length === 0) return;
+
+    const headCount = Math.min(chunk.length, this.head.length - this.headLength);
+    if (headCount > 0) {
+      this.head.set(chunk.subarray(0, headCount), this.headLength);
+      this.headLength += headCount;
+    }
+
+    const suffix = chunk.subarray(Math.max(0, chunk.length - this.tail.length));
+    if (suffix.length >= this.tail.length) {
+      this.tail.set(suffix.subarray(suffix.length - this.tail.length));
+      this.tailLength = this.tail.length;
+      return;
+    }
+
+    const overflow = Math.max(0, this.tailLength + suffix.length - this.tail.length);
+    if (overflow > 0) {
+      this.tail.copyWithin(0, overflow, this.tailLength);
+      this.tailLength -= overflow;
+    }
+    this.tail.set(suffix, this.tailLength);
+    this.tailLength += suffix.length;
+  }
+
+  parse(fileName: string, fileSizeBytes: number): AudioMetadata {
+    return parseAudioMetadata({
+      head: this.head.subarray(0, this.headLength),
+      tail: this.tail.subarray(0, this.tailLength),
+      fileName,
+      fileSizeBytes,
+    });
+  }
+
+  get capturedHeadBytes(): number { return this.headLength; }
+  get capturedTailBytes(): number { return this.tailLength; }
 }

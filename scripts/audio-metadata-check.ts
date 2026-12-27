@@ -1,5 +1,5 @@
 import { Buffer } from 'node:buffer';
-import { parseAudioMetadata } from '../src/lib/audioMetadata';
+import { AudioMetadataWindowCollector, parseAudioMetadata } from '../src/lib/audioMetadata';
 
 let failures = 0;
 let assertions = 0;
@@ -197,6 +197,32 @@ const malformed = parseAudioMetadata({
   fileName: 'broken.mp3', fileSizeBytes: 10,
 });
 check('Malformed ID3 header does not throw', malformed.codec === 'mp3' && malformed.title === 'broken');
+
+
+
+// The native importer receives audio in 48 KiB chunks. Exercise tiny and uneven
+// chunks too, so the prefix and rolling 128-byte tail stay correct at boundaries.
+const streamedCollector = new AudioMetadataWindowCollector();
+const streamedInput = equalBytes(makeMp3Frame(), new Uint8Array(257).fill(0x55), new Uint8Array(id3v1));
+for (let offset = 0; offset < streamedInput.length;) {
+  const count = Math.min(((offset * 7) % 41) + 1, streamedInput.length - offset);
+  streamedCollector.append(streamedInput.subarray(offset, offset + count));
+  offset += count;
+}
+const streamedMeta = streamedCollector.parse('streamed.mp3', streamedInput.length);
+check('Streaming metadata collector preserves the final ID3v1 title across chunks', streamedMeta.title === 'Old title');
+check('Streaming metadata collector preserves the final ID3v1 artist across chunks', streamedMeta.artist === 'Old artist');
+check('Streaming metadata collector caps its tail window at 128 bytes', streamedCollector.capturedTailBytes === 128);
+
+const streamedId3Collector = new AudioMetadataWindowCollector();
+for (let offset = 0; offset < mp3.length;) {
+  const count = Math.min(17, mp3.length - offset);
+  streamedId3Collector.append(mp3.subarray(offset, offset + count));
+  offset += count;
+}
+const streamedId3Meta = streamedId3Collector.parse('streamed-id3.mp3', mp3.length);
+check('Streaming metadata collector preserves ID3v2 UTF-8 title across chunk boundaries', streamedId3Meta.title === 'Ночная репетиция');
+check('Streaming metadata collector captures at most the first 4 MiB', streamedId3Collector.capturedHeadBytes <= 4 * 1024 * 1024);
 
 if (failures > 0) {
   console.error(`Audio metadata checks failed: ${failures}/${assertions}`);

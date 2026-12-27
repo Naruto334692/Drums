@@ -460,13 +460,15 @@
     });
   }
 
-  async function loadFile(file) {
+  async function loadFile(file, metadata) {
     if (S.busy) return;
     S.busy = true;
     pause();
     $('pick').disabled = true;
     try {
-      var fileName = file.name || 'Трек';
+      var metadataTitle = metadata && typeof metadata.title === 'string' ? metadata.title.trim().slice(0, 160) : '';
+      var metadataArtist = metadata && typeof metadata.artist === 'string' ? metadata.artist.trim().slice(0, 120) : '';
+      var fileName = metadataTitle || file.name || 'Трек';
       setStatus('Читаю файл…');
       setProgress(0.02);
       var ab = await file.arrayBuffer();
@@ -518,7 +520,7 @@
       $('trackname').textContent = S.name;
       var long = buf.duration > MAX_ANALYSE_SEC;
       setStatus(
-        'Готово: ' + fmtTime(buf.duration) + (long ? '. Барабаны найдены в первых 15 минутах.' : '') + (res.tempo ? '' : ' Темп найти не удалось, поставь его вручную.'),
+        'Готово: ' + fmtTime(buf.duration) + (metadataArtist ? ' · ' + metadataArtist : '') + (long ? '. Барабаны найдены в первых 15 минутах.' : '') + (res.tempo ? '' : ' Темп найти не удалось, поставь его вручную.'),
         false
       );
       setProgress(null);
@@ -904,7 +906,7 @@
         setStatus('Файл передан не полностью.', true);
         return;
       }
-      loadFile(new File(current.chunks, current.name, { type: current.mime }));
+      loadFile(new File(current.chunks, current.name, { type: current.mime }), message.metadata);
     }
   };
 })();

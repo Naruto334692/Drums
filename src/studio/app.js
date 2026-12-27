@@ -3356,10 +3356,12 @@
   }
 
   // ---------------------------------------------------------------------------------------------- файл
-  async function loadFile(file) {
+  async function loadFile(file, metadata) {
     if (!file) return;
     status('Читаю файл…');
-    var name = (file.name || 'Файл').replace(/\.[^.]+$/, '').slice(0, 32);
+    var metadataTitle = metadata && typeof metadata.title === 'string' ? metadata.title.trim().slice(0, 160) : '';
+    var metadataArtist = metadata && typeof metadata.artist === 'string' ? metadata.artist.trim().slice(0, 120) : '';
+    var name = (metadataTitle || file.name || 'Файл').replace(/\.[^.]+$/, '').slice(0, 32);
     var ab = null;
     var buf = null;
     try {
@@ -3389,7 +3391,7 @@
       computePeaks(t);
       changed(true, t.id);
       closePanel();
-      status('Файл «' + name + '» добавлен' + (cut ? ' (взяты первые 3 минуты)' : '') + '.');
+      status('Файл «' + name + '»' + (metadataArtist ? ' · ' + metadataArtist : '') + ' добавлен' + (cut ? ' (взяты первые 3 минуты)' : '') + '.');
     } catch (e) {
       // Не оставляем большие временные буферы достижимыми после ошибки.
       ab = null;
@@ -4324,7 +4326,7 @@
         status('Файл передан не полностью.', true);
         return;
       }
-      loadFile(new File(current.chunks, current.name, { type: current.mime }));
+      loadFile(new File(current.chunks, current.name, { type: current.mime }), message.metadata);
     }
   };
 })();
