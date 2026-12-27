@@ -261,7 +261,16 @@ def main() -> int:
                 if not candidate_bounds:
                     return False
                 _, top, _, bottom = map(int, candidate_bounds.groups())
-                return top < bottom and bottom <= safe_touch_bottom
+                key_height = bottom - top
+                if key_height < 24:
+                    return False
+                # It is enough for the actual touch point to be inside the
+                # clickable key and above Android's gesture area. Requiring
+                # the entire key tile to clear that area can reject the last
+                # row even though its upper half is safely touchable.
+                safe_y_min = top + max(8, int(key_height * 0.15))
+                safe_y_max = min(bottom - 8, safe_touch_bottom - 8)
+                return safe_y_min <= safe_y_max
 
             while (key_node is None or not tap_bounds_are_safe(key_node)) and scroll_attempts < 5:
                 # Swipe in the left gutter, away from the clickable keyboard.
