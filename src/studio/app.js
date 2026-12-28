@@ -2352,6 +2352,11 @@
         genKind(t) ? h('button', { class: 'sm', type: 'button', 'aria-label': 'Изменить дорожку ' + t.name, text: 'Изм.', onclick: function () { openPanel(t.kind === 'sound' && t.params && t.params.sound === 'pianoRoll' ? 'piano' : t.kind, t.id); } }) : null,
         slipModeButton,
         metadataButton,
+        (t.L && (t.kind === 'file' || t.kind === 'voice')) ? h('button', {
+          class: 'sm', type: 'button', text: 'WAV',
+          'aria-label': 'Экспортировать обработанную дорожку ' + t.name + ' в WAV с тегами',
+          onclick: function () { exportTrackWav(t); }
+        }) : null,
         (t.L && (t.kind === 'file' || t.kind === 'voice')) ? h('button', { class: 'sm', type: 'button', 'aria-label': 'Создать копию аудиоклипа ' + t.name, text: 'Копия', onclick: function () { duplicateAudioClip(t); } }) : null,
         (t.L && (t.kind === 'file' || t.kind === 'voice')) ? h('button', { class: 'sm', type: 'button', 'aria-label': 'Разрезать аудиодорожку ' + t.name + ' в позиции курсора', text: 'Разрезать', onclick: function () { splitTrack(t); } }) : null,
         (t.L && findJoinableAudioPair(t)) ? h('button', { class: 'sm', type: 'button', 'aria-label': 'Объединить смежные аудиофрагменты с дорожкой ' + t.name, text: 'Объединить', onclick: function () { joinAdjacentTracks(t); } }) : null,
@@ -3732,6 +3737,59 @@
     a.click();
     setTimeout(function () { URL.revokeObjectURL(url); a.remove(); }, 4000);
     status('Файл «' + name + '» отправлен на скачивание. Если ничего не скачалось, открой студию в приложении.');
+  }
+
+  function shiftedAutomation(points, startSec) {
+    if (!Array.isArray(points)) return [];
+    return points.filter(function (point) { return point && typeof point === 'object'; }).map(function (point) {
+      return { time: Number(point.time) - startSec, value: Number(point.value) };
+    }).filter(function (point) { return Number.isFinite(point.time) && Number.isFinite(point.value); });
+  }
+
+  function exportTrackWav(track) {
+    if (S.busy || S.rec) { status('Дождись завершения текущей обработки.', true); return; }
+    if (nativeExportBusy) { status('Уже выполняется другой экспорт.', true); return; }
+    if (!track || !track.L || (track.kind !== 'file' && track.kind !== 'voice')) {
+      status('Для экспорта WAV выбери импортированную аудиодорожку.', true);
+      return;
+    }
+    try {
+      status('Собираю WAV дорожки «' + track.name + '»…');
+      var rendered = srcOf(track);
+      var frames = Math.min(Math.floor(rendered.play), rendered.L.length, MAXSEC * RATE);
+      if (!Number.isSafeInteger(frames) || frames < 1) throw new Error('В дорожке нет аудиоданных для экспорта.');
+      var startSec = trackStartSec(track);
+      var stereo = E.mixdown([{
+        L: rendered.L,
+        R: rendered.R,
+        gain: E.fromDb(track.gainDb),
+        pan: track.pan,
+        offset: 0,
+        play: frames,
+        gainAutomation: shiftedAutomation(track.automation && track.automation.gain, startSec),
+        panAutomation: shiftedAutomation(track.automation && track.automation.pan, startSec)
+      }], frames);
+      E.guardPeaks(stereo.L, stereo.R);
+      var tags = { title: track.name, artist: track.artist, album: track.album };
+      var chunkBytes = 96 * 1024;
+      var infoBytes = E.wavInfoChunkByteLength(tags);
+      var totalBytes = 44 + infoBytes + frames * 4;
+      var totalChunks = Math.ceil(totalBytes / chunkBytes);
+      var wavChunks = E.encodeWav16InfoChunks(stereo.L, stereo.R, RATE, chunkBytes, tags);
+      var stem = String(track.name || 'audio-track')
+        .replace(/[\\\\/:*?"<>|\\u0000-\\u001f]/g, '-')
+        .replace(/\\s+/g, ' ').slice(0, 64).replace(/[ .]+$/g, '') || 'audio-track';
+      var date = new Date().toISOString().slice(0, 10);
+      var name = stem + '-' + date + '.wav';
+      if (window.ReactNativeWebView) {
+        sendNative(name, wavChunks, 'audio/wav', 'track', totalBytes, totalChunks)
+          .catch(function (error) { status('Ошибка экспорта дорожки: ' + (error && error.message ? error.message : String(error)), true); });
+      } else {
+        downloadBlob(name, Array.from(wavChunks), 'audio/wav');
+      }
+    } catch (error) {
+      status('Не удалось экспортировать дорожку: ' + (error && error.message ? error.message : String(error)), true);
+    }
   }
 
   function exportWav(which) {

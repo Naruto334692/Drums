@@ -115,6 +115,18 @@ check('Studio persists ARTIST and ALBUM in both local metadata and .mmproj expor
   (studioImportSource.match(/artist:t\.artist\|\|undefined,album:t\.album\|\|undefined/g) || []).length === 2);
 check('Studio restores ARTIST and ALBUM from .mmproj and local IndexedDB metadata',
   (studioImportSource.match(/artist:m\.artist,album:m\.album/g) || []).length === 2);
+check('Imported file and voice tracks expose an individual WAV export action',
+  studioImportSource.includes("text: 'WAV'") &&
+  studioImportSource.includes('onclick: function () { exportTrackWav(t); }'));
+check('Individual WAV export serializes INFO tags and exact native transfer sizes',
+  studioImportSource.includes('E.encodeWav16InfoChunks(stereo.L, stereo.R, RATE, chunkBytes, tags)') &&
+  studioImportSource.includes('E.wavInfoChunkByteLength(tags)') &&
+  studioImportSource.includes('var totalChunks = Math.ceil(totalBytes / chunkBytes);'));
+check('Individual WAV export includes track gain, pan and time-shifted automation',
+  studioImportSource.includes('gain: E.fromDb(track.gainDb)') &&
+  studioImportSource.includes('pan: track.pan') &&
+  studioImportSource.includes('shiftedAutomation(track.automation && track.automation.gain, startSec)') &&
+  studioImportSource.includes('shiftedAutomation(track.automation && track.automation.pan, startSec)'));
 check('Track uses embedded title and artist metadata on audio import',
   trackImportSource.includes('metadataTitle') && trackImportSource.includes('metadataArtist') &&
   trackImportSource.includes('metadataAlbum') && trackImportSource.includes("(metadataAlbum ? ' · ' + metadataAlbum : '')") &&

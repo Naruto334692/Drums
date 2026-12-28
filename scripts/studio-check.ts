@@ -2,7 +2,7 @@
 // Сборка и запуск: npx esbuild scripts/studio-check.ts --bundle --platform=node --format=cjs --outfile=/tmp/studio-check.js && node /tmp/studio-check.js
 import {
   RATE, loudness, truePeak, samplePeak, toDb, fromDb, meterPercent, limit, compress, master, MASTER_PRESETS, normalizeMasterSettings, DEFAULT_MASTER_SETTINGS, mixdown, guardPeaks, mixAutomationEffect, noiseGateStereo, applyTrackEq, applyTrackEqAutomation, applyTrackCompressor, applyTrackCompressorAutomation, applyTrackDelay, applyTrackReverb, normalizeTrackFx, copyTrackFx, DEFAULT_TRACK_FX, normalizeAutomationPoints, normalizeTrackAutomation, evaluateAutomation, pitchShiftLength, scalePlaybackLength, applyPitchShift, applyClipFades, evaluateClipFadeGain,
-  fitTo, collectPcmChunks, resamplePcmChunks, prepareImportedAudioChannel, trimPcm, splitPcmAt, normalizeClipRegion, duplicateClipOffsetMs, timelineSnapMs, moveTrackOffset, slipClipRegion, joinPcm, planAdjacentCrossfade, cleanVoice, encodeWav16, encodeWav16Chunks, peaksOf, measure,
+  fitTo, collectPcmChunks, resamplePcmChunks, prepareImportedAudioChannel, trimPcm, splitPcmAt, normalizeClipRegion, duplicateClipOffsetMs, timelineSnapMs, moveTrackOffset, slipClipRegion, joinPcm, planAdjacentCrossfade, cleanVoice, encodeWav16, encodeWav16Chunks, encodeWav16InfoChunks, wavInfoChunkByteLength, peaksOf, measure,
 } from '../src/studio/dsp';
 import { GROOVES, SOUNDS, renderGroove, renderInstrument, renderSound, pieceInfo, INSTRUMENTS, STEP_RACK_CHANNELS, STEP_RACK_PRESETS, normalizeStepPattern, renderPianoRoll, normalizePianoRollNotes, movePianoRollNote, resizePianoRollNote, quantizePianoRollNotes, copyPianoRollNote, pastePianoRollNote } from '../src/studio/gen';
 
@@ -1117,6 +1117,56 @@ async function main() {
     try { Array.from(encodeWav16Chunks(l, new Float32Array(l.length - 1), RATE)); }
     catch { channelMismatchRejected = true; }
     ok('WAV: разные длины каналов отклоняются до экспорта', channelMismatchRejected);
+
+    const tags = { title: 'Vocal take', artist: 'Музыкальный мастер', album: 'Practice session' };
+    const taggedPcm = Float32Array.from({ length: 230 }, (_, index) => Math.sin(index / 9) * 0.3);
+    const infoBytes = wavInfoChunkByteLength(tags);
+    const taggedParts = Array.from(encodeWav16InfoChunks(taggedPcm, taggedPcm, RATE, 256, tags));
+    const taggedBytes = new Uint8Array(taggedParts.reduce((sum, part) => sum + part.length, 0));
+    let taggedOffset = 0;
+    for (const part of taggedParts) { taggedBytes.set(part, taggedOffset); taggedOffset += part.length; }
+    const taggedView = new DataView(taggedBytes.buffer);
+    const readAscii = (offset: number, length: number) => String.fromCharCode(...taggedBytes.subarray(offset, offset + length));
+    const infoValues: Record<string, string> = {};
+    const listSize = taggedView.getUint32(40, true);
+    let infoOffset = 48;
+    const infoEnd = 44 + listSize;
+    while (infoOffset + 8 <= infoEnd) {
+      const id = readAscii(infoOffset, 4);
+      const length = taggedView.getUint32(infoOffset + 4, true);
+      infoValues[id] = new TextDecoder().decode(taggedBytes.subarray(infoOffset + 8, infoOffset + 8 + Math.max(0, length - 1)));
+      infoOffset += 8 + length + (length & 1);
+    }
+    const dataHeaderOffset = 36 + infoBytes;
+    ok('WAV INFO: записывает корректный RIFF LIST/INFO перед PCM data',
+      readAscii(36, 4) === 'LIST' && readAscii(44, 4) === 'INFO' &&
+      readAscii(dataHeaderOffset, 4) === 'data' && taggedView.getUint32(4, true) === taggedBytes.length - 8 &&
+      taggedView.getUint32(dataHeaderOffset + 4, true) === taggedPcm.length * 4);
+    ok('WAV INFO: сохраняет заголовок, исполнителя и альбом в UTF-8',
+      infoValues.INAM === tags.title && infoValues.IART === tags.artist && infoValues.IPRD === tags.album);
+    ok('WAV INFO: потоковая передача выдаёт блоки точного размера для нативного транспорта',
+      taggedParts.length > 1 && taggedParts.slice(0, -1).every((part) => part.length === 256) &&
+      taggedParts[taggedParts.length - 1].length > 0 && taggedParts[taggedParts.length - 1].length <= 256 &&
+      taggedBytes.length === 44 + infoBytes + taggedPcm.length * 4);
+    ok('WAV INFO: пустые поля не создают LIST chunk',
+      wavInfoChunkByteLength({ title: '  ', artist: '', album: undefined }) === 0);
+    const boundedInfo = encodeWav16(Float32Array.from([0.1]), Float32Array.from([0.1]), RATE, {
+      title: 'T'.repeat(140), artist: 'Artist\\0Name', album: 'Album'
+    });
+    const boundedInfoSize = wavInfoChunkByteLength({ title: 'T'.repeat(120), artist: 'Artist Name', album: 'Album' });
+    const boundedInfoView = new DataView(boundedInfo.buffer);
+    const boundedTags: Record<string, string> = {};
+    let boundedOffset = 48;
+    const boundedEnd = 44 + boundedInfoView.getUint32(40, true);
+    while (boundedOffset + 8 <= boundedEnd) {
+      const id = String.fromCharCode(...boundedInfo.subarray(boundedOffset, boundedOffset + 4));
+      const length = boundedInfoView.getUint32(boundedOffset + 4, true);
+      boundedTags[id] = new TextDecoder().decode(boundedInfo.subarray(boundedOffset + 8, boundedOffset + 8 + Math.max(0, length - 1)));
+      boundedOffset += 8 + length + (length & 1);
+    }
+    ok('WAV INFO: текстовые поля ограничены и управляющий NUL заменяется безопасно',
+      boundedInfo.length === 44 + boundedInfoSize + 4 && boundedTags.INAM === 'T'.repeat(120) &&
+      boundedTags.IART === 'Artist Name' && boundedTags.IPRD === 'Album');
   }
 
   console.log(fails ? `\nПровалено проверок: ${fails}` : '\nВсе проверки пройдены');

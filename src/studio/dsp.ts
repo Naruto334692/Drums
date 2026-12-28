@@ -1716,12 +1716,61 @@ const rnd = () => {
   return (seed >>> 0) / 4294967296;
 };
 
-/** Создаёт RIFF/WAVE PCM 16-bit stereo порциями, не выделяя весь файл одним буфером. */
+export interface WavInfoMetadata {
+  title?: string;
+  artist?: string;
+  album?: string;
+}
+
+/** RIFF LIST/INFO metadata chunk: INAM=title, IART=artist, IPRD=album. */
+function buildWavInfoChunk(metadata?: WavInfoMetadata): Uint8Array {
+  if (!metadata) return new Uint8Array(0);
+  const encoder = new TextEncoder();
+  const fields: Array<{ id: string; value: unknown }> = [
+    { id: 'INAM', value: metadata.title },
+    { id: 'IART', value: metadata.artist },
+    { id: 'IPRD', value: metadata.album },
+  ];
+  const entries = fields.flatMap(({ id, value }) => {
+    if (typeof value !== 'string') return [];
+    const normalized = value.replace(/\0/g, ' ').trim().slice(0, 120);
+    if (!normalized) return [];
+    const bytes = encoder.encode(normalized + '\0');
+    return [{ id, bytes, paddedLength: bytes.length + (bytes.length & 1) }];
+  });
+  if (!entries.length) return new Uint8Array(0);
+
+  const listPayloadBytes = 4 + entries.reduce((sum, entry) => sum + 8 + entry.paddedLength, 0);
+  const chunk = new Uint8Array(8 + listPayloadBytes);
+  const view = new DataView(chunk.buffer);
+  const ascii = (offset: number, value: string) => {
+    for (let i = 0; i < value.length; i++) view.setUint8(offset + i, value.charCodeAt(i));
+  };
+  ascii(0, 'LIST');
+  view.setUint32(4, listPayloadBytes, true);
+  ascii(8, 'INFO');
+  let offset = 12;
+  for (const entry of entries) {
+    ascii(offset, entry.id);
+    view.setUint32(offset + 4, entry.bytes.length, true);
+    chunk.set(entry.bytes, offset + 8);
+    offset += 8 + entry.paddedLength;
+  }
+  return chunk;
+}
+
+/** Returns the byte length of the optional RIFF LIST/INFO chunk. */
+export function wavInfoChunkByteLength(metadata?: WavInfoMetadata): number {
+  return buildWavInfoChunk(metadata).length;
+}
+
+/** Creates RIFF/WAVE PCM 16-bit stereo in bounded chunks, optionally with embedded INFO tags. */
 export function* encodeWav16Chunks(
   L: Float32Array,
   R: Float32Array,
   fs = RATE,
   chunkBytes = 96 * 1024,
+  metadata?: WavInfoMetadata,
 ): Generator<Uint8Array, void, void> {
   const n = L.length;
   if (R.length !== n) throw new RangeError('Stereo PCM channels must have equal lengths.');
@@ -1732,12 +1781,15 @@ export function* encodeWav16Chunks(
     throw new RangeError('WAV chunk size must be an integer of at least 64 bytes.');
   }
   const payloadBytes = n * 4;
-  if (!Number.isSafeInteger(payloadBytes) || payloadBytes > 0xffffffff - 36) {
+  const infoChunk = buildWavInfoChunk(metadata);
+  const dataOffset = 44 + infoChunk.length;
+  const riffPayloadBytes = 36 + infoChunk.length + payloadBytes;
+  if (!Number.isSafeInteger(payloadBytes) || !Number.isSafeInteger(riffPayloadBytes) || riffPayloadBytes > 0xffffffff) {
     throw new RangeError('WAV exceeds the RIFF 32-bit file-size limit.');
   }
 
   const maxChunkBytes = Math.floor(chunkBytes / 4) * 4;
-  const firstCapacity = Math.floor((maxChunkBytes - 44) / 4);
+  const firstCapacity = Math.floor((maxChunkBytes - dataOffset) / 4);
   const nextCapacity = Math.floor(maxChunkBytes / 4);
   if (firstCapacity < 1 || nextCapacity < 1) {
     throw new RangeError('WAV chunk size is too small for PCM frames.');
@@ -1749,7 +1801,7 @@ export function* encodeWav16Chunks(
       for (let i = 0; i < value.length; i++) view.setUint8(offset + i, value.charCodeAt(i));
     };
     ascii(0, 'RIFF');
-    view.setUint32(4, 36 + payloadBytes, true);
+    view.setUint32(4, riffPayloadBytes, true);
     ascii(8, 'WAVE');
     ascii(12, 'fmt ');
     view.setUint32(16, 16, true);
@@ -1759,8 +1811,9 @@ export function* encodeWav16Chunks(
     view.setUint32(28, fs * 4, true);
     view.setUint16(32, 4, true);
     view.setUint16(34, 16, true);
-    ascii(36, 'data');
-    view.setUint32(40, payloadBytes, true);
+    if (infoChunk.length) target.set(infoChunk, 36);
+    ascii(36 + infoChunk.length, 'data');
+    view.setUint32(40 + infoChunk.length, payloadBytes, true);
   }
 
   function writeFrames(target: Uint8Array, startFrame: number, frameCount: number, byteOffset: number): void {
@@ -1778,9 +1831,9 @@ export function* encodeWav16Chunks(
   }
 
   const firstFrames = Math.min(n, firstCapacity);
-  const first = new Uint8Array(44 + firstFrames * 4);
+  const first = new Uint8Array(dataOffset + firstFrames * 4);
   writeHeader(first);
-  writeFrames(first, 0, firstFrames, 44);
+  writeFrames(first, 0, firstFrames, dataOffset);
   yield first;
 
   for (let start = firstFrames; start < n; start += nextCapacity) {
@@ -1791,15 +1844,45 @@ export function* encodeWav16Chunks(
   }
 }
 
-/** WAV 16 бит, стерео. Совместимый вариант, собирающий порции в один Uint8Array. */
-export function encodeWav16(L: Float32Array, R: Float32Array, fs = RATE): Uint8Array {
-  const totalBytes = 44 + L.length * 4;
+/** Re-packs metadata WAV chunks to the fixed transfer size expected by the native bridge. */
+export function* encodeWav16InfoChunks(
+  L: Float32Array,
+  R: Float32Array,
+  fs: number,
+  chunkBytes: number,
+  metadata: WavInfoMetadata,
+): Generator<Uint8Array, void, void> {
+  if (!Number.isSafeInteger(chunkBytes) || chunkBytes < 64) {
+    throw new RangeError('WAV chunk size must be an integer of at least 64 bytes.');
+  }
+  let pending = new Uint8Array(chunkBytes);
+  let used = 0;
+  for (const source of encodeWav16Chunks(L, R, fs, chunkBytes, metadata)) {
+    let sourceOffset = 0;
+    while (sourceOffset < source.length) {
+      const take = Math.min(chunkBytes - used, source.length - sourceOffset);
+      pending.set(source.subarray(sourceOffset, sourceOffset + take), used);
+      used += take;
+      sourceOffset += take;
+      if (used === chunkBytes) {
+        yield pending;
+        pending = new Uint8Array(chunkBytes);
+        used = 0;
+      }
+    }
+  }
+  if (used) yield pending.slice(0, used);
+}
+
+/** WAV 16-bit stereo. Optional INFO fields are preserved in the resulting RIFF file. */
+export function encodeWav16(L: Float32Array, R: Float32Array, fs = RATE, metadata?: WavInfoMetadata): Uint8Array {
+  const totalBytes = 44 + wavInfoChunkByteLength(metadata) + L.length * 4;
   if (!Number.isSafeInteger(totalBytes) || totalBytes > 0xffffffff) {
     throw new RangeError('WAV exceeds the RIFF 32-bit file-size limit.');
   }
   const output = new Uint8Array(totalBytes);
   let offset = 0;
-  for (const chunk of encodeWav16Chunks(L, R, fs)) {
+  for (const chunk of encodeWav16Chunks(L, R, fs, 96 * 1024, metadata)) {
     output.set(chunk, offset);
     offset += chunk.length;
   }
