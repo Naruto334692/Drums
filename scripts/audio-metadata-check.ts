@@ -62,7 +62,7 @@ function chunk(id: string, payload: Uint8Array): Uint8Array {
   header.writeUInt32LE(payload.length, 4);
   return equalBytes(header, payload, payload.length & 1 ? Uint8Array.of(0) : new Uint8Array());
 }
-function makeWav(): Uint8Array {
+function makeWav(title: string | Uint8Array = 'Vocal take', artist: string | Uint8Array = 'Music Master', album?: string): Uint8Array {
   const fmt = Buffer.alloc(16);
   fmt.writeUInt16LE(1, 0);
   fmt.writeUInt16LE(2, 2);
@@ -71,13 +71,15 @@ function makeWav(): Uint8Array {
   fmt.writeUInt16LE(4, 12);
   fmt.writeUInt16LE(16, 14);
 
-  const infoName = Buffer.from('Vocal take\0', 'ascii');
-  const infoArtist = Buffer.from('Music Master\0', 'ascii');
-  const info = equalBytes(
+  const infoName = typeof title === 'string' ? Buffer.from(title + '\0', 'utf8') : Buffer.from(title);
+  const infoArtist = typeof artist === 'string' ? Buffer.from(artist + '\0', 'utf8') : Buffer.from(artist);
+  const infoParts: Uint8Array[] = [
     Buffer.from('INFO', 'ascii'),
     chunk('INAM', infoName),
     chunk('IART', infoArtist),
-  );
+  ];
+  if (album !== undefined) infoParts.push(chunk('IPRD', Buffer.from(album + '\0', 'utf8')));
+  const info = equalBytes(...infoParts);
   const data = new Uint8Array(88200); // 0.5 s of 44.1 kHz, stereo, 16-bit PCM
   const body = equalBytes(
     Buffer.from('WAVE', 'ascii'),
@@ -157,6 +159,21 @@ check('WAV sample rate parsed', wavMeta.sampleRateHz === 44100);
 check('WAV channels parsed', wavMeta.channels === 2);
 check('WAV bit depth parsed', wavMeta.bitDepth === 16);
 check('WAV PCM duration is calculated from data size and byte rate', wavMeta.durationMs === 500);
+
+const utf8Wav = makeWav('Ночная репетиция', 'Музыкальный мастер', 'Уроки 2026');
+const utf8WavMeta = parseAudioMetadata({
+  head: utf8Wav, fileName: 'exported-track.wav', fileSizeBytes: utf8Wav.length,
+});
+check('WAV RIFF INFO decodes UTF-8 Cyrillic title from exported audio', utf8WavMeta.title === 'Ночная репетиция');
+check('WAV RIFF INFO decodes UTF-8 Cyrillic artist from exported audio', utf8WavMeta.artist === 'Музыкальный мастер');
+check('WAV RIFF INFO decodes UTF-8 album from exported audio', utf8WavMeta.album === 'Уроки 2026');
+check('UTF-8 RIFF/INFO tags keep the correct metadata source', utf8WavMeta.tagSource === 'riff-info');
+
+const legacyWav = makeWav('Legacy title', Uint8Array.of(0x43, 0x61, 0x66, 0xe9, 0x00));
+const legacyWavMeta = parseAudioMetadata({
+  head: legacyWav, fileName: 'legacy-info.wav', fileSizeBytes: legacyWav.length,
+});
+check('WAV RIFF INFO keeps legacy single-byte artist metadata readable', legacyWavMeta.artist === 'Café');
 
 const flac = makeFlac();
 const flacMeta = parseAudioMetadata({
