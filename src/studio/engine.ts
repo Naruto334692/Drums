@@ -4,9 +4,9 @@
  */
 import * as dsp from './dsp';
 import * as gen from './gen';
-import { parseStudioProjectText } from './project-format';
+import { normalizeTrackMetadataField, parseStudioProjectText } from './project-format';
 
-const StudioEngine = { ...dsp, ...gen, parseStudioProjectText };
+const StudioEngine = { ...dsp, ...gen, normalizeTrackMetadataField, parseStudioProjectText };
 export type StudioEngineApi = typeof StudioEngine;
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any

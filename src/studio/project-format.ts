@@ -83,6 +83,13 @@ function optionalMetadataText(value: unknown, field: string): string | undefined
   return normalized || undefined;
 }
 
+/** Normalizes an editable track tag before it is stored in the local project. */
+export function normalizeTrackMetadataField(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const normalized = value.trim().slice(0, 120);
+  return normalized || undefined;
+}
+
 function base64ByteLength(value: unknown, field: string): number {
   if (typeof value !== 'string' || value.length === 0 || value.length % 4 !== 0 ||
       !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value)) {

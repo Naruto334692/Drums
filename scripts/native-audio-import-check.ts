@@ -49,6 +49,23 @@ check('Studio metadata is rendered as text and visually truncated on narrow scre
   studioImportSource.includes('text: metadataLabel') &&
   studioImportSource.includes("'aria-label': 'Исполнитель и альбом: ' + metadataLabel") &&
   studioTemplateSource.includes('.track .track-meta { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;'));
+check('Only imported audio files expose the ARTIST/ALBUM editor',
+  studioImportSource.includes("metadataButton = t.L && t.kind === 'file'") &&
+  studioImportSource.includes("text: 'Теги'") && studioImportSource.includes('metadataButton,'));
+check('Metadata editor has bounded, accessible artist and album inputs',
+  studioImportSource.includes('maxLength: 120') &&
+  studioImportSource.includes("'aria-label': 'Исполнитель'") &&
+  studioImportSource.includes("'aria-label': 'Альбом'"));
+check('Saving tags normalizes and autosaves both fields to the project',
+  studioImportSource.includes('E.normalizeTrackMetadataField(artistInput.value)') &&
+  studioImportSource.includes('E.normalizeTrackMetadataField(albumInput.value)') &&
+  studioImportSource.includes('changed(true, t.id)'));
+check('Cancel closes the metadata editor without writing track fields',
+  studioImportSource.includes('onclick: closeTrackMetadataEditor') &&
+  studioImportSource.includes('function closeTrackMetadataEditor()'));
+check('Metadata editor styles remain responsive on narrow mobile screens',
+  studioTemplateSource.includes('.track-meta-editor') &&
+  studioTemplateSource.includes('@media (max-width:520px) { .track-meta-editor { grid-template-columns:1fr; }'));
 const nativeImportSource = fs.readFileSync('src/lib/nativeAudioImport.ts', 'utf8');
 check('native picker emits measured progress and final byte total',
   nativeImportSource.includes("t: 'aud-progress'") &&

@@ -2264,6 +2264,61 @@
               'aria-label': 'Исполнитель и альбом: ' + metadataLabel
             }))
         : h('span', { class: 'name', text: t.name });
+      var metadataButton = null;
+      var metadataEditor = null;
+      var card = null;
+      function closeTrackMetadataEditor() {
+        if (metadataEditor && metadataEditor.parentNode) metadataEditor.parentNode.removeChild(metadataEditor);
+        metadataEditor = null;
+        if (metadataButton) metadataButton.setAttribute('aria-expanded', 'false');
+      }
+      function toggleTrackMetadataEditor() {
+        if (metadataEditor) {
+          closeTrackMetadataEditor();
+          return;
+        }
+        var artistInput = h('input', {
+          type: 'text', maxLength: 120, value: t.artist || '', autocomplete: 'off',
+          'aria-label': 'Исполнитель'
+        });
+        var albumInput = h('input', {
+          type: 'text', maxLength: 120, value: t.album || '', autocomplete: 'off',
+          'aria-label': 'Альбом'
+        });
+        var saveButton = h('button', {
+          class: 'sm', type: 'button', text: 'Сохранить',
+          onclick: function () {
+            t.artist = E.normalizeTrackMetadataField(artistInput.value);
+            t.album = E.normalizeTrackMetadataField(albumInput.value);
+            closeTrackMetadataEditor();
+            changed(true, t.id);
+            status('Метаданные сохранены в проекте. Исходный аудиофайл не изменён.');
+          }
+        });
+        var cancelButton = h('button', {
+          class: 'sm', type: 'button', text: 'Отмена',
+          onclick: closeTrackMetadataEditor
+        });
+        metadataEditor = h('div', {
+          class: 'track-meta-editor', role: 'group',
+          'aria-label': 'Редактирование метаданных дорожки ' + t.name
+        },
+          h('label', { class: 'track-meta-field' }, h('span', { text: 'Исполнитель' }), artistInput),
+          h('label', { class: 'track-meta-field' }, h('span', { text: 'Альбом' }), albumInput),
+          h('div', { class: 'track-meta-actions' }, saveButton, cancelButton)
+        );
+        if (!card) {
+          metadataEditor = null;
+          return;
+        }
+        card.insertBefore(metadataEditor, lane);
+        if (metadataButton) metadataButton.setAttribute('aria-expanded', 'true');
+      }
+      metadataButton = t.L && t.kind === 'file' ? h('button', {
+        class: 'sm', type: 'button', text: 'Теги', 'aria-expanded': 'false',
+        'aria-label': 'Редактировать исполнителя и альбом дорожки ' + t.name,
+        onclick: toggleTrackMetadataEditor
+      }) : null;
       var head = h('div', { class: 'head' },
         h('span', { class: 'kind', text: k.label }),
         trackIdentity,
@@ -2274,12 +2329,13 @@
         h('button', { class: 'sm', type: 'button', 'aria-pressed': String(t.solo), 'aria-label': 'Слушать только дорожку ' + t.name, text: 'S', onclick: function () { t.solo = !t.solo; changed(true); } }),
         genKind(t) ? h('button', { class: 'sm', type: 'button', 'aria-label': 'Изменить дорожку ' + t.name, text: 'Изм.', onclick: function () { openPanel(t.kind === 'sound' && t.params && t.params.sound === 'pianoRoll' ? 'piano' : t.kind, t.id); } }) : null,
         slipModeButton,
+        metadataButton,
         (t.L && (t.kind === 'file' || t.kind === 'voice')) ? h('button', { class: 'sm', type: 'button', 'aria-label': 'Создать копию аудиоклипа ' + t.name, text: 'Копия', onclick: function () { duplicateAudioClip(t); } }) : null,
         (t.L && (t.kind === 'file' || t.kind === 'voice')) ? h('button', { class: 'sm', type: 'button', 'aria-label': 'Разрезать аудиодорожку ' + t.name + ' в позиции курсора', text: 'Разрезать', onclick: function () { splitTrack(t); } }) : null,
         (t.L && findJoinableAudioPair(t)) ? h('button', { class: 'sm', type: 'button', 'aria-label': 'Объединить смежные аудиофрагменты с дорожкой ' + t.name, text: 'Объединить', onclick: function () { joinAdjacentTracks(t); } }) : null,
         (t.L && crossfadePair) ? h('button', { class: 'sm', type: 'button', 'aria-label': 'Создать или настроить кроссфейд с соседним аудиоклипом', text: crossfadePair.active ? 'Настроить переход' : 'Кроссфейд', onclick: function () { applyAdjacentCrossfade(t, crossfadePair.active ? crossfadePair.fadeMs : (Number(t.crossfadeMs) || crossfadePair.fadeMs || 100)); } }) : null,
         h('button', { class: 'sm danger', type: 'button', 'aria-label': 'Удалить дорожку ' + t.name, text: '✕', onclick: function () { removeTrack(t.id); } }));
-      var card = h('div', { class: 'track' + (off ? ' off' : '') }, head, lane,
+      card = h('div', { class: 'track' + (off ? ' off' : '') }, head, lane,
         crossfadePair ? crossfadeDurationControl(t, crossfadePair) : null,
         slider('Громкость', -40, 6, 0.5, t.gainDb, function (v) { return (v > 0 ? '+' : '') + v.toFixed(1) + ' дБ'; }, function (v) { t.gainDb = v; changed(false); drawLane(t, cv); }),
         slider('Панорама', -1, 1, 0.05, t.pan, function (v) { return Math.abs(v) < 0.03 ? 'центр' : (v < 0 ? 'Л ' : 'П ') + Math.round(Math.abs(v) * 100); }, function (v) { t.pan = v; changed(false); }),

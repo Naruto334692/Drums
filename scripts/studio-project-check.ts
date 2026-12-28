@@ -1,4 +1,4 @@
-import { MAX_PROJECT_AUDIO_BYTES, MAX_PROJECT_FILE_BYTES, MAX_PROJECT_TRACKS, MIN_PROJECT_OFFSET_MS, parseStudioProjectText, summarizeStudioProject } from '../src/studio/project-format';
+import { MAX_PROJECT_AUDIO_BYTES, MAX_PROJECT_FILE_BYTES, MAX_PROJECT_TRACKS, MIN_PROJECT_OFFSET_MS, normalizeTrackMetadataField, parseStudioProjectText, summarizeStudioProject } from '../src/studio/project-format';
 
 let failures = 0;
 function check(name: string, condition: boolean, detail = '') {
@@ -27,6 +27,14 @@ function documentWith(audio: unknown = { '1': { L: pcm, R: pcm } }, tracks: unkn
 function rejects(raw: string): boolean {
   try { parseStudioProjectText(raw); return false; } catch { return true; }
 }
+check('Ручное редактирование метаданных обрезает пробелы по краям',
+  normalizeTrackMetadataField('  Artist Name  ') === 'Artist Name');
+check('Ручное редактирование метаданных сохраняет пустые поля как undefined',
+  normalizeTrackMetadataField('   ') === undefined && normalizeTrackMetadataField('') === undefined);
+check('Ручное редактирование метаданных ограничивает поле 120 символами',
+  normalizeTrackMetadataField('A'.repeat(140)) === 'A'.repeat(120));
+check('Ручное редактирование игнорирует нестроковые значения',
+  normalizeTrackMetadataField(null) === undefined && normalizeTrackMetadataField(42) === undefined);
 
 const legacyVersion1Project = parseStudioProjectText(documentWith());
 check('Совместимость: старые резервные копии версии 1 продолжают открываться',
