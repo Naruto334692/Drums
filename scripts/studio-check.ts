@@ -1151,7 +1151,7 @@ async function main() {
     ok('WAV INFO: пустые поля не создают LIST chunk',
       wavInfoChunkByteLength({ title: '  ', artist: '', album: undefined }) === 0);
     const boundedInfo = encodeWav16(Float32Array.from([0.1]), Float32Array.from([0.1]), RATE, {
-      title: 'T'.repeat(140), artist: 'Artist\\0Name', album: 'Album'
+      title: 'T'.repeat(140), artist: 'Artist' + String.fromCharCode(0) + 'Name', album: 'Album'
     });
     const boundedInfoSize = wavInfoChunkByteLength({ title: 'T'.repeat(120), artist: 'Artist Name', album: 'Album' });
     const boundedInfoView = new DataView(boundedInfo.buffer);
