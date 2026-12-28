@@ -116,6 +116,41 @@ function utf8(bytes: Uint8Array): string {
   return out;
 }
 
+function isValidUtf8(bytes: Uint8Array): boolean {
+  for (let i = 0; i < bytes.length;) {
+    const first = bytes[i++];
+    if (first < 0x80) continue;
+    let code = 0;
+    let needed = 0;
+    let minimum = 0;
+    if (first >= 0xc2 && first <= 0xdf) {
+      code = first & 0x1f; needed = 1; minimum = 0x80;
+    } else if (first >= 0xe0 && first <= 0xef) {
+      code = first & 0x0f; needed = 2; minimum = 0x800;
+    } else if (first >= 0xf0 && first <= 0xf4) {
+      code = first & 0x07; needed = 3; minimum = 0x10000;
+    } else {
+      return false;
+    }
+    if (i + needed > bytes.length) return false;
+    for (let j = 0; j < needed; j += 1) {
+      const next = bytes[i + j];
+      if ((next & 0xc0) !== 0x80) return false;
+      code = (code << 6) | (next & 0x3f);
+    }
+    if (code < minimum || code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff)) {
+      return false;
+    }
+    i += needed;
+  }
+  return true;
+}
+
+/** RIFF/INFO is commonly stored as legacy single-byte text, while this app writes UTF-8. */
+function decodeWavInfoText(bytes: Uint8Array): string {
+  return clean(isValidUtf8(bytes) ? utf8(bytes) : ascii(bytes, 0, bytes.length));
+}
+
 function utf16(bytes: Uint8Array, bigEndian: boolean): string {
   let out = '';
   for (let i = 0; i + 1 < bytes.length; i += 2) {
@@ -280,9 +315,7 @@ function parseWav(head: Uint8Array, fileSizeBytes: number, warnings: string[]): 
         const itemSize = u32le(head, item + 4);
         const textStart = item + 8;
         if (textStart + itemSize > end || textStart + itemSize > scanEnd) break;
-        let value = '';
-        for (let i = 0; i < itemSize; i += 1) value += String.fromCharCode(head[textStart + i]);
-        value = clean(value);
+        const value = decodeWavInfoText(head.subarray(textStart, textStart + itemSize));
         if (tag === 'INAM') title = title || value;
         if (tag === 'IART') artist = artist || value;
         if (tag === 'IPRD') album = album || value;
