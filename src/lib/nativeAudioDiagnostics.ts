@@ -6,11 +6,21 @@ export interface NativeAudioDiagnosticsPort {
   currentFrame(): number;
   estimatedLatencyMs(): number;
   xRunCount(): number;
+  callbackCount?(): number;
+  processedFrames?(): number;
+  silenceFrames?(): number;
+  callbackFailureCount?(): number;
+  streamErrorCount?(): number;
 }
 
 export interface NativeAudioDiagnosticsSnapshot {
   estimatedLatencyMs: number | null;
   xRunCount: number | null;
+  callbackCount: number | null;
+  processedFrames: number | null;
+  silenceFrames: number | null;
+  callbackFailureCount: number | null;
+  streamErrorCount: number | null;
 }
 
 export interface NativeAudioStatusSnapshot {
@@ -56,10 +66,25 @@ function readCounter(read: () => number): number | null {
 export function readNativeAudioDiagnostics(
   native: NativeAudioDiagnosticsPort | null | undefined,
 ): NativeAudioDiagnosticsSnapshot {
-  if (native == null) return { estimatedLatencyMs: null, xRunCount: null };
+  if (native == null) return {
+    estimatedLatencyMs: null,
+    xRunCount: null,
+    callbackCount: null,
+    processedFrames: null,
+    silenceFrames: null,
+    callbackFailureCount: null,
+    streamErrorCount: null,
+  };
+  const optionalCounter = (read?: () => number): number | null =>
+    typeof read === 'function' ? readCounter(() => read.call(native)) : null;
   return {
     estimatedLatencyMs: readLatency(() => native.estimatedLatencyMs()),
     xRunCount: readCounter(() => native.xRunCount()),
+    callbackCount: optionalCounter(native.callbackCount),
+    processedFrames: optionalCounter(native.processedFrames),
+    silenceFrames: optionalCounter(native.silenceFrames),
+    callbackFailureCount: optionalCounter(native.callbackFailureCount),
+    streamErrorCount: optionalCounter(native.streamErrorCount),
   };
 }
 

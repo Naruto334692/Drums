@@ -12,6 +12,11 @@ import {
 export interface NativeAudioDiagnostics {
   estimatedLatencyMs: number | null;
   xRunCount: number | null;
+  callbackCount: number | null;
+  processedFrames: number | null;
+  silenceFrames: number | null;
+  callbackFailureCount: number | null;
+  streamErrorCount: number | null;
 }
 
 export function getNativeAudioDiagnostics(): NativeAudioDiagnostics {

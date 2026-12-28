@@ -46,6 +46,25 @@ check('latency and xrun queries stay outside the realtime audio callback',
   callbackBody.length > 0 &&
   !callbackBody.includes('calculateLatencyMillis') &&
   !callbackBody.includes('getXRunCount'));
+check('callback health counters use relaxed atomic operations and avoid callback locks',
+  callbackBody.includes('callbackCount_.fetch_add(1U, std::memory_order_relaxed)') &&
+  callbackBody.includes('processedFrames_.fetch_add') &&
+  callbackBody.includes('silenceFrames_.fetch_add') &&
+  callbackBody.includes('callbackFailureCount_.fetch_add') &&
+  !/\b(mutex|sleep|printf|fprintf|cout|ofstream|ifstream|fopen|fread|fwrite)\b/.test(callbackBody));
+check('32-bit realtime counters are compile-time guaranteed lock-free and reset per new stream',
+  outputHeader.includes('std::atomic<std::uint32_t>::is_always_lock_free') &&
+  output.includes('callbackCount_.store(0U, std::memory_order_relaxed)') &&
+  output.includes('processedFrames_.store(0U, std::memory_order_relaxed)') &&
+  output.includes('silenceFrames_.store(0U, std::memory_order_relaxed)') &&
+  output.includes('callbackFailureCount_.store(0U, std::memory_order_relaxed)') &&
+  output.includes('streamErrorCount_.store(0U, std::memory_order_relaxed)'));
+const errorCallbackStart = output.indexOf('OboeAudioOutput::onErrorAfterClose');
+const errorCallbackBody = errorCallbackStart >= 0 ? output.slice(errorCallbackStart) : '';
+check('stream error callback increments its counter and clears stale voice state',
+  errorCallbackBody.includes('streamErrorCount_.fetch_add(1U, std::memory_order_relaxed)') &&
+  errorCallbackBody.includes('activeVoiceCount_.store(0U, std::memory_order_release)') &&
+  errorCallbackBody.includes('running_.store(false'));
 check('realtime callback contains no allocation, locks, waits, logging or file I/O',
   callbackBody.length > 0 &&
   !/\b(new|malloc|calloc|realloc|free|mutex|sleep|printf|fprintf|cout|ofstream|ifstream|fopen|fread|fwrite)\b/.test(callbackBody));
@@ -55,18 +74,19 @@ check('unsupported xrun readings are not reported as zero',
 check('unavailable latency estimates use an explicit sentinel',
   output.includes('if (!estimate) return -1.0;') &&
   output.includes('return std::isfinite(value) && value >= 0.0 ? value : -1.0;'));
-check('TurboModule Codegen exposes both diagnostics',
-  turboHeader.includes('estimatedLatencyMs') &&
-  turboHeader.includes('xRunCount') &&
-  turboSource.includes('NativeMusicMasterAudio::estimatedLatencyMs') &&
-  turboSource.includes('NativeMusicMasterAudio::xRunCount') &&
-  spec.includes('estimatedLatencyMs: () => number') &&
-  spec.includes('xRunCount: () => number'));
+check('TurboModule Codegen exposes latency, xrun and callback-health diagnostics',
+  ['estimatedLatencyMs', 'xRunCount', 'callbackCount', 'processedFrames', 'silenceFrames', 'callbackFailureCount', 'streamErrorCount']
+    .every((name) => turboHeader.includes(name) && turboSource.includes(`NativeMusicMasterAudio::${name}`) && spec.includes(`${name}: () => number`)));
 check('TypeScript adapter delegates optional metrics to the fail-safe diagnostics helper',
   adapter.includes('getNativeAudioDiagnostics') &&
   adapter.includes('readNativeAudioDiagnostics(NativeMusicMasterAudio as NativeAudioDiagnosticsPort | null)') &&
   diagnostics.includes('estimatedLatencyMs: null') &&
   diagnostics.includes('xRunCount: null') &&
+  diagnostics.includes('callbackCount: null') &&
+  diagnostics.includes('processedFrames: null') &&
+  diagnostics.includes('silenceFrames: null') &&
+  diagnostics.includes('callbackFailureCount: null') &&
+  diagnostics.includes('streamErrorCount: null') &&
   diagnostics.includes('Number.isFinite(value)') &&
   diagnostics.includes('Number.isSafeInteger(value)'));
 check('invalid native stream status is rejected before it reaches lesson startup',
@@ -78,7 +98,11 @@ check('electronic keyboard refreshes diagnostics periodically',
   screen.includes('getNativeAudioDiagnostics()') &&
   screen.includes('setDiagnostics(getNativeAudioDiagnostics())') &&
   screen.includes('Оценка задержки Oboe') &&
-  screen.includes('срывов буфера'));
+  screen.includes('срывов буфера') &&
+  screen.includes('обработано кадров') &&
+  screen.includes('кадров аварийной тишины') &&
+  screen.includes('ошибок callback') &&
+  screen.includes('ошибок потока'));
 
 if (failures > 0) {
   process.exitCode = 1;

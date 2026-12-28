@@ -198,6 +198,28 @@ export default function ElectronicScreen() {
             ? `срывов буфера: ${diagnostics.xRunCount}`
             : 'счётчик срывов недоступен'}
         </T> : null}
+        {status.running ? <T v="small" muted>
+          {diagnostics.callbackCount !== null
+            ? `callback: ${diagnostics.callbackCount}`
+            : 'callback: недоступно'}
+          {' · '}
+          {diagnostics.processedFrames !== null
+            ? `обработано кадров: ${diagnostics.processedFrames}`
+            : 'обработанные кадры: недоступны'}
+        </T> : null}
+        {status.running ? <T v="small" muted>
+          {diagnostics.silenceFrames !== null
+            ? `кадров аварийной тишины: ${diagnostics.silenceFrames}`
+            : 'аварийная тишина: недоступно'}
+          {' · '}
+          {diagnostics.callbackFailureCount !== null
+            ? `ошибок callback: ${diagnostics.callbackFailureCount}`
+            : 'ошибки callback: недоступны'}
+          {' · '}
+          {diagnostics.streamErrorCount !== null
+            ? `ошибок потока: ${diagnostics.streamErrorCount}`
+            : 'ошибки потока: недоступны'}
+        </T> : null}
       </View>
       {status.available && !status.running ? (
         <Btn kind="ink" small label="Повторить подключение аудио"

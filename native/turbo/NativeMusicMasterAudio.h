@@ -21,6 +21,11 @@ class NativeMusicMasterAudio final
   double currentFrame(jsi::Runtime& runtime);
   double estimatedLatencyMs(jsi::Runtime& runtime);
   double xRunCount(jsi::Runtime& runtime);
+  double callbackCount(jsi::Runtime& runtime);
+  double processedFrames(jsi::Runtime& runtime);
+  double silenceFrames(jsi::Runtime& runtime);
+  double callbackFailureCount(jsi::Runtime& runtime);
+  double streamErrorCount(jsi::Runtime& runtime);
 
   bool prepare(jsi::Runtime& runtime, double sampleRateHz, double bufferFrames);
   bool canSchedulePlucks(jsi::Runtime& runtime, double count);

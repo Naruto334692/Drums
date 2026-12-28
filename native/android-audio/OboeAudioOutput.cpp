@@ -11,6 +11,11 @@ OboeAudioOutput::~OboeAudioOutput() { stop(); }
 bool OboeAudioOutput::prepare(std::int32_t requestedSampleRateHz,
                               std::int32_t requestedBufferFrames) noexcept {
   stop();
+  callbackCount_.store(0U, std::memory_order_relaxed);
+  processedFrames_.store(0U, std::memory_order_relaxed);
+  silenceFrames_.store(0U, std::memory_order_relaxed);
+  callbackFailureCount_.store(0U, std::memory_order_relaxed);
+  streamErrorCount_.store(0U, std::memory_order_relaxed);
   if (requestedSampleRateHz < kMinSampleRateHz ||
       requestedSampleRateHz > kMaxSampleRateHz ||
       requestedBufferFrames < kMinBufferFrames ||
@@ -113,6 +118,11 @@ std::int32_t OboeAudioOutput::sampleRateHz() const noexcept { return sampleRateH
 std::int32_t OboeAudioOutput::bufferFrames() const noexcept { return bufferFrames_.load(std::memory_order_acquire); }
 std::uint32_t OboeAudioOutput::activeVoiceCount() const noexcept { return activeVoiceCount_.load(std::memory_order_acquire); }
 std::uint64_t OboeAudioOutput::currentFrame() const noexcept { return engine_ ? engine_->currentFrame() : 0U; }
+std::uint32_t OboeAudioOutput::callbackCount() const noexcept { return callbackCount_.load(std::memory_order_relaxed); }
+std::uint32_t OboeAudioOutput::processedFrames() const noexcept { return processedFrames_.load(std::memory_order_relaxed); }
+std::uint32_t OboeAudioOutput::silenceFrames() const noexcept { return silenceFrames_.load(std::memory_order_relaxed); }
+std::uint32_t OboeAudioOutput::callbackFailureCount() const noexcept { return callbackFailureCount_.load(std::memory_order_relaxed); }
+std::uint32_t OboeAudioOutput::streamErrorCount() const noexcept { return streamErrorCount_.load(std::memory_order_relaxed); }
 double OboeAudioOutput::estimatedLatencyMs() noexcept {
   if (!stream_ || !running_.load(std::memory_order_acquire)) return -1.0;
   const auto estimate = stream_->calculateLatencyMillis();
@@ -127,10 +137,17 @@ std::int32_t OboeAudioOutput::xRunCount() noexcept {
 }
 oboe::DataCallbackResult OboeAudioOutput::onAudioReady(oboe::AudioStream*,void* audioData,
     std::int32_t numFrames) noexcept {
-  if (!audioData || numFrames <= 0) return oboe::DataCallbackResult::Continue;
+  callbackCount_.fetch_add(1U, std::memory_order_relaxed);
+  if (!audioData || numFrames <= 0) {
+    callbackFailureCount_.fetch_add(1U, std::memory_order_relaxed);
+    return oboe::DataCallbackResult::Continue;
+  }
   auto* output=static_cast<float*>(audioData);
-  const auto silence=[output,numFrames]() noexcept {
+  const auto silence=[this,output,numFrames]() noexcept {
     std::fill_n(output,static_cast<std::size_t>(numFrames)*2U,0.0F);
+    silenceFrames_.fetch_add(static_cast<std::uint32_t>(numFrames), std::memory_order_relaxed);
+    callbackFailureCount_.fetch_add(1U, std::memory_order_relaxed);
+    activeVoiceCount_.store(0U, std::memory_order_release);
   };
   if (!engine_ || !synth_ || numFrames > kMaxCallbackFrames) {
     silence();
@@ -152,9 +169,12 @@ oboe::DataCallbackResult OboeAudioOutput::onAudioReady(oboe::AudioStream*,void* 
   }
   activeVoiceCount_.store(stringStats.activeVoices+synthStats.activeVoices,
                           std::memory_order_release);
+  processedFrames_.fetch_add(static_cast<std::uint32_t>(numFrames), std::memory_order_relaxed);
   return oboe::DataCallbackResult::Continue;
 }
 void OboeAudioOutput::onErrorAfterClose(oboe::AudioStream*,oboe::Result) noexcept {
+  streamErrorCount_.fetch_add(1U, std::memory_order_relaxed);
+  activeVoiceCount_.store(0U, std::memory_order_release);
   running_.store(false,std::memory_order_release);
 }
 }  // namespace music_master::android_audio

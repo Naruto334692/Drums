@@ -19,6 +19,11 @@ function makePort(overrides: Partial<NativeAudioDiagnosticsPort> = {}): NativeAu
     currentFrame: () => 123456,
     estimatedLatencyMs: () => 8.5,
     xRunCount: () => 0,
+    callbackCount: () => 1440,
+    processedFrames: () => 368640,
+    silenceFrames: () => 0,
+    callbackFailureCount: () => 0,
+    streamErrorCount: () => 0,
     ...overrides,
   };
 }
@@ -29,6 +34,11 @@ function makePort(overrides: Partial<NativeAudioDiagnosticsPort> = {}): NativeAu
   check('missing native bridge returns empty metrics and unavailable status',
     diagnostics.estimatedLatencyMs === null &&
     diagnostics.xRunCount === null &&
+    diagnostics.callbackCount === null &&
+    diagnostics.processedFrames === null &&
+    diagnostics.silenceFrames === null &&
+    diagnostics.callbackFailureCount === null &&
+    diagnostics.streamErrorCount === null &&
     !status.available && !status.running);
 }
 
@@ -39,6 +49,11 @@ function makePort(overrides: Partial<NativeAudioDiagnosticsPort> = {}): NativeAu
   check('valid latency, xRun and stream status are preserved',
     diagnostics.estimatedLatencyMs === 8.5 &&
     diagnostics.xRunCount === 0 &&
+    diagnostics.callbackCount === 1440 &&
+    diagnostics.processedFrames === 368640 &&
+    diagnostics.silenceFrames === 0 &&
+    diagnostics.callbackFailureCount === 0 &&
+    diagnostics.streamErrorCount === 0 &&
     status.available && status.running &&
     status.sampleRateHz === 48000 &&
     status.bufferFrames === 256 &&
@@ -61,6 +76,51 @@ function makePort(overrides: Partial<NativeAudioDiagnosticsPort> = {}): NativeAu
   }));
   check('one broken optional metric does not hide another valid metric',
     diagnostics.estimatedLatencyMs === null && diagnostics.xRunCount === 3);
+}
+
+{
+  const diagnostics = readNativeAudioDiagnostics(makePort({
+    callbackCount: () => Number.NaN,
+    processedFrames: () => -1,
+    silenceFrames: () => 64,
+    callbackFailureCount: () => 2,
+    streamErrorCount: () => 1,
+  }));
+  check('invalid optional health counters become null without hiding valid counters',
+    diagnostics.callbackCount === null &&
+    diagnostics.processedFrames === null &&
+    diagnostics.silenceFrames === 64 &&
+    diagnostics.callbackFailureCount === 2 &&
+    diagnostics.streamErrorCount === 1);
+}
+
+{
+  const legacyPort = makePort();
+  delete (legacyPort as Partial<NativeAudioDiagnosticsPort>).callbackCount;
+  delete (legacyPort as Partial<NativeAudioDiagnosticsPort>).processedFrames;
+  delete (legacyPort as Partial<NativeAudioDiagnosticsPort>).silenceFrames;
+  delete (legacyPort as Partial<NativeAudioDiagnosticsPort>).callbackFailureCount;
+  delete (legacyPort as Partial<NativeAudioDiagnosticsPort>).streamErrorCount;
+  const diagnostics = readNativeAudioDiagnostics(legacyPort);
+  check('older native bridges keep working when new callback counters are absent',
+    diagnostics.estimatedLatencyMs === 8.5 && diagnostics.xRunCount === 0 &&
+    diagnostics.callbackCount === null && diagnostics.processedFrames === null &&
+    diagnostics.silenceFrames === null && diagnostics.callbackFailureCount === null &&
+    diagnostics.streamErrorCount === null);
+}
+
+{
+  const diagnostics = readNativeAudioDiagnostics(makePort({
+    callbackCount: () => { throw new Error('callback counter unavailable'); },
+    processedFrames: () => 48000,
+    silenceFrames: () => 0,
+    callbackFailureCount: () => 0,
+    streamErrorCount: () => 1,
+  }));
+  check('one throwing health counter does not hide the remaining diagnostics',
+    diagnostics.callbackCount === null && diagnostics.processedFrames === 48000 &&
+    diagnostics.silenceFrames === 0 && diagnostics.callbackFailureCount === 0 &&
+    diagnostics.streamErrorCount === 1);
 }
 
 {

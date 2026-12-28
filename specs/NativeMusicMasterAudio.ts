@@ -7,6 +7,11 @@ export interface Spec extends TurboModule {
  readonly currentFrame: () => number;
  readonly estimatedLatencyMs: () => number;
  readonly xRunCount: () => number;
+ readonly callbackCount: () => number;
+ readonly processedFrames: () => number;
+ readonly silenceFrames: () => number;
+ readonly callbackFailureCount: () => number;
+ readonly streamErrorCount: () => number;
  readonly prepare: (sampleRateHz:number,bufferFrames:number) => boolean;
  readonly canSchedulePlucks: (count:number) => boolean;
  readonly schedulePluck: (startFrame:number,frequencyHz:number,gain:number,pan:number,seed:number,voiceId:number) => boolean;
