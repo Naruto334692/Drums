@@ -2266,15 +2266,20 @@
         : h('span', { class: 'name', text: t.name });
       var metadataButton = null;
       var metadataEditor = null;
+      var metadataEditorId = 'track-meta-editor-' + t.id;
       var card = null;
-      function closeTrackMetadataEditor() {
+      function closeTrackMetadataEditor(restoreFocus) {
         if (metadataEditor && metadataEditor.parentNode) metadataEditor.parentNode.removeChild(metadataEditor);
         metadataEditor = null;
-        if (metadataButton) metadataButton.setAttribute('aria-expanded', 'false');
+        if (metadataButton) {
+          metadataButton.setAttribute('aria-expanded', 'false');
+          metadataButton.removeAttribute('aria-controls');
+          if (restoreFocus && typeof metadataButton.focus === 'function') metadataButton.focus();
+        }
       }
       function toggleTrackMetadataEditor() {
         if (metadataEditor) {
-          closeTrackMetadataEditor();
+          closeTrackMetadataEditor(true);
           return;
         }
         var artistInput = h('input', {
@@ -2290,16 +2295,22 @@
           onclick: function () {
             t.artist = E.normalizeTrackMetadataField(artistInput.value);
             t.album = E.normalizeTrackMetadataField(albumInput.value);
-            closeTrackMetadataEditor();
+            var savedTrackId = t.id;
+            closeTrackMetadataEditor(false);
             changed(true, t.id);
+            window.requestAnimationFrame(function () {
+              var nextButton = document.querySelector('[data-track-meta-id="' + savedTrackId + '"]');
+              if (nextButton && typeof nextButton.focus === 'function') nextButton.focus();
+            });
             status('Метаданные сохранены в проекте. Исходный аудиофайл не изменён.');
           }
         });
         var cancelButton = h('button', {
           class: 'sm', type: 'button', text: 'Отмена',
-          onclick: closeTrackMetadataEditor
+          onclick: function () { closeTrackMetadataEditor(true); }
         });
         metadataEditor = h('div', {
+          id: metadataEditorId,
           class: 'track-meta-editor', role: 'group',
           'aria-label': 'Редактирование метаданных дорожки ' + t.name
         },
@@ -2307,15 +2318,26 @@
           h('label', { class: 'track-meta-field' }, h('span', { text: 'Альбом' }), albumInput),
           h('div', { class: 'track-meta-actions' }, saveButton, cancelButton)
         );
+        metadataEditor.addEventListener('keydown', function (ev) {
+          if (ev.key === 'Escape') {
+            ev.preventDefault();
+            closeTrackMetadataEditor(true);
+          }
+        });
         if (!card) {
           metadataEditor = null;
           return;
         }
         card.insertBefore(metadataEditor, lane);
-        if (metadataButton) metadataButton.setAttribute('aria-expanded', 'true');
+        if (metadataButton) {
+          metadataButton.setAttribute('aria-controls', metadataEditorId);
+          metadataButton.setAttribute('aria-expanded', 'true');
+        }
+        artistInput.focus();
       }
       metadataButton = t.L && t.kind === 'file' ? h('button', {
         class: 'sm', type: 'button', text: 'Теги', 'aria-expanded': 'false',
+        'data-track-meta-id': String(t.id),
         'aria-label': 'Редактировать исполнителя и альбом дорожки ' + t.name,
         onclick: toggleTrackMetadataEditor
       }) : null;

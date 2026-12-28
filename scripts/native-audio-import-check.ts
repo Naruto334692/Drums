@@ -61,8 +61,24 @@ check('Saving tags normalizes and autosaves both fields to the project',
   studioImportSource.includes('E.normalizeTrackMetadataField(albumInput.value)') &&
   studioImportSource.includes('changed(true, t.id)'));
 check('Cancel closes the metadata editor without writing track fields',
-  studioImportSource.includes('onclick: closeTrackMetadataEditor') &&
-  studioImportSource.includes('function closeTrackMetadataEditor()'));
+  studioImportSource.includes('onclick: function () { closeTrackMetadataEditor(true); }') &&
+  studioImportSource.includes('function closeTrackMetadataEditor(restoreFocus)'));
+check('Opening the metadata editor moves keyboard focus to the artist field',
+  studioImportSource.includes('artistInput.focus()'));
+check('Escape closes the metadata editor and restores focus to the tag button',
+  studioImportSource.includes("metadataEditor.addEventListener('keydown'") &&
+  studioImportSource.includes("if (ev.key === 'Escape')") &&
+  studioImportSource.includes('closeTrackMetadataEditor(true)'));
+check('Tag editor exposes its expanded state and controlled region accessibly',
+  studioImportSource.includes("metadataButton.setAttribute('aria-controls', metadataEditorId)") &&
+  studioImportSource.includes("metadataButton.setAttribute('aria-expanded', 'true')") &&
+  studioImportSource.includes("id: metadataEditorId"));
+check('Saving restores focus to the rebuilt tag button after the track rerenders',
+  studioImportSource.includes("document.querySelector('[data-track-meta-id=\"' + savedTrackId + '\"]')") &&
+  studioImportSource.includes('nextButton.focus()'));
+check('Metadata editor controls expose a visible keyboard focus indicator',
+  studioTemplateSource.includes('.track-meta-editor input:focus-visible') &&
+  studioTemplateSource.includes('outline-offset:2px'));
 check('Metadata editor styles remain responsive on narrow mobile screens',
   studioTemplateSource.includes('.track-meta-editor') &&
   studioTemplateSource.includes('@media (max-width:520px) { .track-meta-editor { grid-template-columns:1fr; }'));
