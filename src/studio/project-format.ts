@@ -22,6 +22,9 @@ export interface ProjectTrack {
   id: number;
   kind: 'voice' | 'file' | 'inst' | 'drums' | 'sound';
   name: string;
+  /** Optional metadata read from the imported audio file. */
+  artist?: string;
+  album?: string;
   gainDb: number;
   pan: number;
   mute: boolean;
@@ -71,6 +74,13 @@ function finiteNumber(value: unknown, fallback: number, min: number, max: number
     return fail(`В проекте некорректное поле «${field}».`);
   }
   return value;
+}
+
+function optionalMetadataText(value: unknown, field: string): string | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== 'string') return fail(`В проекте некорректное текстовое поле «${field}».`);
+  const normalized = value.trim().slice(0, 120);
+  return normalized || undefined;
 }
 
 function base64ByteLength(value: unknown, field: string): number {
@@ -163,6 +173,8 @@ export function parseStudioProjectText(raw: string): ParsedStudioProject {
       return fail(`Тип дорожки №${index + 1} не поддерживается.`);
     }
     const name = typeof source.name === 'string' && source.name.trim() ? source.name.slice(0, 120) : `Дорожка ${id}`;
+    const artist = optionalMetadataText(source.artist, 'artist');
+    const album = optionalMetadataText(source.album, 'album');
     const params = isRecord(source.params) ? source.params : null;
     if ((kind === 'inst' || kind === 'drums' || kind === 'sound') && !params) {
       return fail(`У сгенерированной дорожки «${name}» нет параметров.`);
@@ -172,6 +184,8 @@ export function parseStudioProjectText(raw: string): ParsedStudioProject {
       id,
       kind,
       name,
+      artist,
+      album,
       gainDb: finiteNumber(source.gainDb, 0, -120, 24, 'gainDb'),
       pan: finiteNumber(source.pan, 0, -1, 1, 'pan'),
       mute: source.mute === true,

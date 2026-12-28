@@ -3388,7 +3388,7 @@
       var R = buf.numberOfChannels > 1 ? take(1) : null;
       // После получения самостоятельных PCM-каналов больше не удерживаем AudioBuffer.
       buf = null;
-      var t = addTrack({ kind: 'file', name: name, L: L, R: R, offset: 0 });
+      var t = addTrack({ kind: 'file', name: name, artist: metadataArtist || undefined, album: metadataAlbum || undefined, L: L, R: R, offset: 0 });
       computePeaks(t);
       changed(true, t.id);
       closePanel();
@@ -3674,7 +3674,7 @@
       settings:S.settings,preset:S.preset,
       tracks:S.tracks.map(function (t) {
         return {
-          id:t.id,kind:t.kind,name:t.name,gainDb:t.gainDb,pan:t.pan,mute:t.mute,solo:t.solo,
+          id:t.id,kind:t.kind,name:t.name,artist:t.artist||undefined,album:t.album||undefined,gainDb:t.gainDb,pan:t.pan,mute:t.mute,solo:t.solo,
           offset:t.offset,params:t.params||null,
           fx:t.fx||{low:0,mid:0,high:0,comp:0,delayMix:0,delayTimeMs:260,delayFeedback:30,reverb:0},
           automation:E.normalizeTrackAutomation(t.automation),repeats:t.repeats||0,clean:!!t.clean,fadeInMs:t.fadeInMs||0,fadeOutMs:t.fadeOutMs||0,fadeInCurve:Number.isFinite(t.fadeInCurve)?t.fadeInCurve:50,fadeOutCurve:Number.isFinite(t.fadeOutCurve)?t.fadeOutCurve:50,crossfadeMs:t.crossfadeMs||100,crossfadePeerId:t.crossfadePeerId||undefined,sourceId:t.L?audioSourceId(t):undefined,segmentStartSample:t.L?clipSegmentStartSample(t):undefined,segmentEndSample:t.L?clipSegmentEndSample(t):undefined,trimStartSample:t.L?clipStartSample(t):undefined,trimEndSample:t.L?clipEndSample(t):undefined
@@ -3771,7 +3771,7 @@
         for (var i = 0; i < meta.tracks.length; i++) {
           var m = meta.tracks[i];
           var t = {
-            id:m.id,kind:m.kind,name:m.name,gainDb:m.gainDb,pan:m.pan,mute:m.mute,solo:m.solo,
+            id:m.id,kind:m.kind,name:m.name,artist:m.artist,album:m.album,gainDb:m.gainDb,pan:m.pan,mute:m.mute,solo:m.solo,
             offset:m.offset,params:m.params,fx:E.normalizeTrackFx(m.fx),automation:E.normalizeTrackAutomation(m.automation),
             repeats:m.repeats,clean:m.clean,fadeInMs:Number.isFinite(m.fadeInMs)?clamp(m.fadeInMs,0,3000):0,fadeOutMs:Number.isFinite(m.fadeOutMs)?clamp(m.fadeOutMs,0,3000):0,fadeInCurve:Number.isFinite(m.fadeInCurve)?clamp(m.fadeInCurve,0,100):50,fadeOutCurve:Number.isFinite(m.fadeOutCurve)?clamp(m.fadeOutCurve,0,100):50,crossfadeMs:Number.isFinite(m.crossfadeMs)?clamp(m.crossfadeMs,20,3000):100,crossfadePeerId:Number.isSafeInteger(m.crossfadePeerId)&&m.crossfadePeerId>0?m.crossfadePeerId:0,sourceId:Number.isSafeInteger(m.sourceId)&&m.sourceId>0?m.sourceId:m.id,segmentStartSample:Number.isSafeInteger(m.segmentStartSample)?m.segmentStartSample:0,segmentEndSample:Number.isSafeInteger(m.segmentEndSample)?m.segmentEndSample:undefined,trimStartSample:Number.isSafeInteger(m.trimStartSample)?m.trimStartSample:undefined,trimEndSample:Number.isSafeInteger(m.trimEndSample)?m.trimEndSample:undefined
           };
@@ -3973,7 +3973,7 @@
 
   function storedTrackMeta(t) {
     return {
-      id:t.id,kind:t.kind,name:t.name,gainDb:t.gainDb,pan:t.pan,mute:t.mute,solo:t.solo,
+      id:t.id,kind:t.kind,name:t.name,artist:t.artist||undefined,album:t.album||undefined,gainDb:t.gainDb,pan:t.pan,mute:t.mute,solo:t.solo,
       offset:t.offset,params:t.params||null,
       fx:t.fx||{low:0,mid:0,high:0,comp:0,delayMix:0,delayTimeMs:260,delayFeedback:30,reverb:0},
       automation:E.normalizeTrackAutomation(t.automation),repeats:t.repeats||0,clean:!!t.clean,fadeInMs:t.fadeInMs||0,fadeOutMs:t.fadeOutMs||0,fadeInCurve:Number.isFinite(t.fadeInCurve)?t.fadeInCurve:50,fadeOutCurve:Number.isFinite(t.fadeOutCurve)?t.fadeOutCurve:50,crossfadeMs:t.crossfadeMs||100,crossfadePeerId:t.crossfadePeerId||undefined,sourceId:t.L?audioSourceId(t):undefined,segmentStartSample:t.L?clipSegmentStartSample(t):undefined,segmentEndSample:t.L?clipSegmentEndSample(t):undefined,trimStartSample:t.L?clipStartSample(t):undefined,trimEndSample:t.L?clipEndSample(t):undefined
@@ -4065,7 +4065,7 @@
       for (var i = 0; i < meta.tracks.length; i++) {
         var m = meta.tracks[i];
         var t = {
-          id:m.id,kind:m.kind,name:m.name,gainDb:m.gainDb,pan:m.pan,mute:m.mute,solo:m.solo,
+          id:m.id,kind:m.kind,name:m.name,artist:m.artist,album:m.album,gainDb:m.gainDb,pan:m.pan,mute:m.mute,solo:m.solo,
           offset:m.offset,params:m.params,fx:E.normalizeTrackFx(m.fx),automation:E.normalizeTrackAutomation(m.automation),
           repeats:m.repeats,clean:m.clean,fadeInMs:Number.isFinite(m.fadeInMs)?clamp(m.fadeInMs,0,3000):0,fadeOutMs:Number.isFinite(m.fadeOutMs)?clamp(m.fadeOutMs,0,3000):0,
           fadeInCurve:Number.isFinite(m.fadeInCurve)?clamp(m.fadeInCurve,0,100):50,

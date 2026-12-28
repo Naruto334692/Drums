@@ -59,10 +59,15 @@ check('native import collects bounded metadata while streaming and sends it with
   importSource.includes('new AudioMetadataWindowCollector()') &&
   importSource.includes('metadataWindow.append(bytes)') &&
   /t: 'aud-end', id, i: index, size: read, metadata: metadataWindow\.parse\(name, read\)/.test(importSource));
-check('Studio uses embedded title and artist metadata on audio import',
+check('Studio uses embedded title, artist and album metadata on audio import',
   studioImportSource.includes('metadataTitle') && studioImportSource.includes('metadataArtist') &&
   studioImportSource.includes('metadataAlbum') && studioImportSource.includes("(metadataAlbum ? ' · ' + metadataAlbum : '')") &&
-  studioImportSource.includes('message.metadata'));
+  studioImportSource.includes('message.metadata') &&
+  studioImportSource.includes('artist: metadataArtist || undefined, album: metadataAlbum || undefined'));
+check('Studio persists ARTIST and ALBUM in both local metadata and .mmproj exports',
+  (studioImportSource.match(/artist:t\.artist\|\|undefined,album:t\.album\|\|undefined/g) || []).length === 2);
+check('Studio restores ARTIST and ALBUM from .mmproj and local IndexedDB metadata',
+  (studioImportSource.match(/artist:m\.artist,album:m\.album/g) || []).length === 2);
 check('Track uses embedded title and artist metadata on audio import',
   trackImportSource.includes('metadataTitle') && trackImportSource.includes('metadataArtist') &&
   trackImportSource.includes('metadataAlbum') && trackImportSource.includes("(metadataAlbum ? ' · ' + metadataAlbum : '')") &&

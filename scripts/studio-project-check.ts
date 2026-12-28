@@ -31,6 +31,21 @@ function rejects(raw: string): boolean {
 const legacyVersion1Project = parseStudioProjectText(documentWith());
 check('Совместимость: старые резервные копии версии 1 продолжают открываться',
   legacyVersion1Project.meta.tracks.length === 1);
+check('Совместимость: проекты без ARTIST/ALBUM по-прежнему открываются без метаданных',
+  legacyVersion1Project.meta.tracks[0].artist === undefined && legacyVersion1Project.meta.tracks[0].album === undefined);
+const taggedProject = parseStudioProjectText(documentWith({ '1': { L: pcm, R: pcm } }, [
+  { ...baseTrack, artist: 'Music Master', album: 'Practice Session' },
+], {}, 2));
+check('Метаданные ARTIST и ALBUM проходят через парсер резервной копии',
+  taggedProject.meta.tracks[0].artist === 'Music Master' && taggedProject.meta.tracks[0].album === 'Practice Session');
+const boundedTagProject = parseStudioProjectText(documentWith({ '1': { L: pcm, R: pcm } }, [
+  { ...baseTrack, artist: 'A'.repeat(140), album: 'B'.repeat(140) },
+], {}, 2));
+check('ARTIST и ALBUM ограничиваются 120 символами при открытии проекта',
+  boundedTagProject.meta.tracks[0].artist?.length === 120 && boundedTagProject.meta.tracks[0].album?.length === 120);
+check('Повреждённые типы ARTIST/ALBUM отклоняются',
+  rejects(documentWith({ '1': { L: pcm, R: pcm } }, [{ ...baseTrack, artist: 42 }], {}, 2)) &&
+  rejects(documentWith({ '1': { L: pcm, R: pcm } }, [{ ...baseTrack, album: {} }], {}, 2)));
 const version2Project = parseStudioProjectText(documentWith({ '1': { L: pcm, R: pcm } }, [baseTrack], {}, 2));
 check('Формат версии 2 принимается для проектов с общими исходниками',
   version2Project.meta.tracks.length === 1 && version2Project.meta.tracks[0].sourceId === 1);
