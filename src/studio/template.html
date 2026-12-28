@@ -190,6 +190,9 @@ label { font-size: 12px; color: var(--muted); }
 .track.off { opacity: .45; }
 .track .head { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
 .track .name { font: 700 13px Roboto, "Arial Narrow", system-ui; flex: 1 1 100px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.track .track-identity { flex: 1 1 100px; min-width: 0; display: flex; flex-direction: column; gap: 1px; overflow: hidden; }
+.track .track-identity .name { flex: 0 1 auto; min-width: 0; max-width: 100%; }
+.track .track-meta { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font: 500 10px/1.2 var(--mono); letter-spacing: 0; }
 .track .kind { font: 700 9px var(--mono); letter-spacing: .15em; text-transform: uppercase; color: var(--tc, var(--ink)); text-shadow: 0 0 10px var(--tc, var(--ink)); }
 
 /* ─── Lane / Waveform ─────────────────────────────────────────────── */

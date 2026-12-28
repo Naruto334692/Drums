@@ -35,6 +35,20 @@ check('Track analysis prefers embedded title metadata and releases the source Fi
   trackImportSource.includes("var metadataTitle = metadata && typeof metadata.title === 'string'") &&
   trackImportSource.includes("var fileName = metadataTitle || file.name || 'Трек';") &&
   trackImportSource.includes('file = null;'));
+const studioTemplateSource = fs.readFileSync('src/studio/template.html', 'utf8');
+check('Studio displays saved ARTIST and ALBUM beside the track name after project restore',
+  studioImportSource.includes('var metadataLabel = [t.artist, t.album]') &&
+  studioImportSource.includes("class: 'track-meta'") &&
+  studioImportSource.includes('text: metadataLabel') &&
+  studioImportSource.includes('trackIdentity,') &&
+  studioImportSource.includes("h('span', { class: 'name', text: t.name })"));
+check('Studio metadata line is optional and empty metadata keeps the compact legacy title',
+  studioImportSource.includes(": h('span', { class: 'name', text: t.name });") &&
+  studioImportSource.includes("typeof value === 'string' && value.trim()"));
+check('Studio metadata is rendered as text and visually truncated on narrow screens',
+  studioImportSource.includes('text: metadataLabel') &&
+  studioImportSource.includes("'aria-label': 'Исполнитель и альбом: ' + metadataLabel") &&
+  studioTemplateSource.includes('.track .track-meta { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;'));
 const nativeImportSource = fs.readFileSync('src/lib/nativeAudioImport.ts', 'utf8');
 check('native picker emits measured progress and final byte total',
   nativeImportSource.includes("t: 'aud-progress'") &&

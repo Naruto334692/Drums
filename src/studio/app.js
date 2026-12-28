@@ -2251,9 +2251,22 @@
         var r = lane.getBoundingClientRect();
         if (r.width) seekTo(((ev.clientX - r.left) / r.width) * projDur());
       });
+      var metadataLabel = [t.artist, t.album].filter(function (value) {
+        return typeof value === 'string' && value.trim();
+      }).map(function (value) { return value.trim().slice(0, 120); }).join(' · ');
+      var trackIdentity = metadataLabel
+        ? h('div', { class: 'track-identity' },
+            h('span', { class: 'name', text: t.name }),
+            h('span', {
+              class: 'track-meta',
+              text: metadataLabel,
+              title: metadataLabel,
+              'aria-label': 'Исполнитель и альбом: ' + metadataLabel
+            }))
+        : h('span', { class: 'name', text: t.name });
       var head = h('div', { class: 'head' },
         h('span', { class: 'kind', text: k.label }),
-        h('span', { class: 'name', text: t.name }),
+        trackIdentity,
         automationModeSelect,
         automationReadout,
         automationDeleteButton,
