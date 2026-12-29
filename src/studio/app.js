@@ -3475,7 +3475,7 @@
           buf.getChannelData(Math.min(ch, buf.numberOfChannels - 1)),
           sr,
           RATE,
-          MAXSEC
+          buf.duration + 1 / sr
         );
         cut = cut || prepared.cut;
         return prepared.samples;
@@ -3756,8 +3756,13 @@
     try {
       status('Собираю WAV дорожки «' + track.name + '»…');
       var rendered = srcOf(track);
-      var frames = Math.min(Math.floor(rendered.play), rendered.L.length, MAXSEC * RATE);
+      // Export every sample in the clip; MAXSEC is only an analysis/recording guard.
+      var frames = Math.min(Math.floor(rendered.play), rendered.L.length);
       if (!Number.isSafeInteger(frames) || frames < 1) throw new Error('В дорожке нет аудиоданных для экспорта.');
+      var exportBytes = 44 + E.wavInfoChunkByteLength({ title: track.name, artist: track.artist, album: track.album }) + frames * 4;
+      if (!Number.isSafeInteger(exportBytes) || exportBytes > 0xffffffff) {
+        throw new Error('Дорожка слишком длинная для формата WAV/RIFF. Сохрани её в FLAC или раздели проект.');
+      }
       var startSec = trackStartSec(track);
       var stereo = E.mixdown([{
         L: rendered.L,
