@@ -31,6 +31,49 @@ export interface NativeAudioDiagnosticsSnapshot {
   bufferTunerAvailable: boolean | null;
 }
 
+export interface NativeAudioBufferConstraint {
+  latencyTunerMinimumBufferFrames: number | null;
+  latencyTunerMinimumBufferMs: number | null;
+  requestedBufferBelowTunerMinimum: boolean | null;
+}
+
+/**
+ * Oboe LatencyTuner uses two bursts as its minimum buffer. Only show this
+ * constraint when the native bridge confirms that the AAudio tuner exists.
+ */
+export function getNativeAudioBufferConstraint(
+  sampleRateHz: number,
+  diagnostics: Pick<NativeAudioDiagnosticsSnapshot,
+    'requestedBufferFrames' | 'framesPerBurst' | 'bufferTunerAvailable'>,
+): NativeAudioBufferConstraint {
+  const unavailable: NativeAudioBufferConstraint = {
+    latencyTunerMinimumBufferFrames: null,
+    latencyTunerMinimumBufferMs: null,
+    requestedBufferBelowTunerMinimum: null,
+  };
+  const framesPerBurst = diagnostics.framesPerBurst;
+  if (diagnostics.bufferTunerAvailable !== true ||
+      !Number.isSafeInteger(sampleRateHz) || sampleRateHz <= 0 ||
+      framesPerBurst === null ||
+      !Number.isSafeInteger(framesPerBurst) || framesPerBurst <= 0) {
+    return unavailable;
+  }
+
+  const minimumFrames = framesPerBurst * 2;
+  if (!Number.isSafeInteger(minimumFrames)) return unavailable;
+  const requested = diagnostics.requestedBufferFrames;
+  const requestedBelow = requested === null ||
+      !Number.isSafeInteger(requested) || requested < 0
+    ? null
+    : requested < minimumFrames;
+
+  return {
+    latencyTunerMinimumBufferFrames: minimumFrames,
+    latencyTunerMinimumBufferMs: minimumFrames / sampleRateHz * 1000,
+    requestedBufferBelowTunerMinimum: requestedBelow,
+  };
+}
+
 export interface NativeAudioStatusSnapshot {
   available: boolean;
   running: boolean;

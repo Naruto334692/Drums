@@ -1,4 +1,5 @@
 import {
+  getNativeAudioBufferConstraint,
   readNativeAudioDiagnostics,
   readNativeAudioStatus,
   type NativeAudioDiagnosticsPort,
@@ -125,6 +126,47 @@ function makePort(overrides: Partial<NativeAudioDiagnosticsPort> = {}): NativeAu
     diagnostics.callbackCount === null && diagnostics.processedFrames === 48000 &&
     diagnostics.silenceFrames === 0 && diagnostics.callbackFailureCount === 0 &&
     diagnostics.streamErrorCount === 1);
+}
+
+{
+  const constraint = getNativeAudioBufferConstraint(48000, {
+    requestedBufferFrames: 128,
+    framesPerBurst: 960,
+    bufferTunerAvailable: true,
+  });
+  check('AAudio tuner explains the two-burst floor and flags a lower requested target',
+    constraint.latencyTunerMinimumBufferFrames === 1920 &&
+    constraint.latencyTunerMinimumBufferMs === 40 &&
+    constraint.requestedBufferBelowTunerMinimum === true);
+}
+
+{
+  const constraint = getNativeAudioBufferConstraint(48000, {
+    requestedBufferFrames: 1920,
+    framesPerBurst: 960,
+    bufferTunerAvailable: true,
+  });
+  check('a request at the two-burst floor is not reported as below the minimum',
+    constraint.latencyTunerMinimumBufferFrames === 1920 &&
+    constraint.requestedBufferBelowTunerMinimum === false);
+}
+
+{
+  const unavailable = getNativeAudioBufferConstraint(48000, {
+    requestedBufferFrames: 128,
+    framesPerBurst: 960,
+    bufferTunerAvailable: false,
+  });
+  const invalid = getNativeAudioBufferConstraint(0, {
+    requestedBufferFrames: 128,
+    framesPerBurst: 960,
+    bufferTunerAvailable: true,
+  });
+  check('missing tuner or invalid sample rate does not invent a buffer floor',
+    unavailable.latencyTunerMinimumBufferFrames === null &&
+    unavailable.latencyTunerMinimumBufferMs === null &&
+    unavailable.requestedBufferBelowTunerMinimum === null &&
+    invalid.latencyTunerMinimumBufferFrames === null);
 }
 
 {

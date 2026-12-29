@@ -7,6 +7,7 @@ import {
   getNativeAudioDiagnostics, getNativeAudioStatus, prepareNativeAudio, releaseNativeTone,
   scheduleNativeTone, stopNativeAudio, type NativeAudioDiagnostics, type NativeAudioStatus,
 } from '../lib/nativeAudio';
+import {getNativeAudioBufferConstraint} from '../lib/nativeAudioDiagnostics';
 import {useTheme} from '../lib/theme';
 
 const KEYS = [
@@ -170,6 +171,7 @@ export default function ElectronicScreen() {
 
   const blockMs = status.running && status.sampleRateHz > 0
     ? status.bufferFrames / status.sampleRateHz * 1000 : 0;
+  const bufferConstraint = getNativeAudioBufferConstraint(status.sampleRateHz, diagnostics);
 
   return (
     <Screen>
@@ -217,6 +219,16 @@ export default function ElectronicScreen() {
               ? 'адаптация буфера AAudio: недоступна'
               : 'адаптация буфера AAudio: н/д'}
         </T> : null}
+        {status.running && bufferConstraint.latencyTunerMinimumBufferFrames !== null ? (
+          <T v="small" muted>
+            {'Минимум LatencyTuner: 2 burst = ' +
+              bufferConstraint.latencyTunerMinimumBufferFrames + ' кадров (' +
+              bufferConstraint.latencyTunerMinimumBufferMs?.toFixed(1) + ' мс). '}
+            {bufferConstraint.requestedBufferBelowTunerMinimum === true
+              ? 'Запрошенная цель ниже этой границы и не является фактическим размером выходного буфера.'
+              : 'Это нижняя граница тюнера; активный размер потока показан выше.'}
+          </T>
+        ) : null}
         {status.running ? <T v="small" muted>
           {diagnostics.callbackCount !== null
             ? `callback: ${diagnostics.callbackCount}`
