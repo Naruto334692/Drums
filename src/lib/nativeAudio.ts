@@ -17,6 +17,9 @@ export interface NativeAudioDiagnostics {
   silenceFrames: number | null;
   callbackFailureCount: number | null;
   streamErrorCount: number | null;
+  requestedBufferFrames: number | null;
+  framesPerBurst: number | null;
+  bufferCapacityFrames: number | null;
 }
 
 export function getNativeAudioDiagnostics(): NativeAudioDiagnostics {
