@@ -143,18 +143,22 @@ def read_callback_health(screen_text: str) -> dict[str, int | None]:
     return result
 
 
-def read_stream_buffer_diagnostics(screen_text: str) -> dict[str, int | None]:
-    """Read requested/applied Oboe buffer sizing and stream capacity from the UI."""
+def read_stream_buffer_diagnostics(screen_text: str) -> dict[str, int | bool | None]:
+    """Read requested/applied Oboe buffer sizing, capacity and tuner support."""
     patterns = {
         "applied_buffer_frames": r"буфер\s+(\d+)\s+кадров",
         "requested_buffer_frames": r"запрошено\s+(\d+)\s+кадров",
         "frames_per_burst": r"framesPerBurst\s+(\d+)",
         "buffer_capacity_frames": r"capacity\s+(\d+)\s+кадров",
     }
-    result: dict[str, int | None] = {}
+    result: dict[str, int | bool | None] = {}
     for key, pattern in patterns.items():
         match = re.search(pattern, screen_text, re.IGNORECASE)
         result[key] = int(match.group(1)) if match else None
+    tuner = re.search(r"адаптация буфера AAudio:\s*(доступна|недоступна)", screen_text, re.IGNORECASE)
+    result["buffer_tuner_available"] = (
+        tuner.group(1).lower() == "доступна" if tuner else None
+    )
     return result
 
 

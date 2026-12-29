@@ -210,6 +210,12 @@ export default function ElectronicScreen() {
           {diagnostics.bufferCapacityFrames !== null
             ? `capacity ${diagnostics.bufferCapacityFrames} кадров`
             : 'capacity н/д'}
+          {' · '}
+          {diagnostics.bufferTunerAvailable === true
+            ? 'адаптация буфера AAudio: доступна'
+            : diagnostics.bufferTunerAvailable === false
+              ? 'адаптация буфера AAudio: недоступна'
+              : 'адаптация буфера AAudio: н/д'}
         </T> : null}
         {status.running ? <T v="small" muted>
           {diagnostics.callbackCount !== null

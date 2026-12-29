@@ -42,10 +42,23 @@ check('Oboe exposes estimated output latency and xrun diagnostics',
   outputHeader.includes('xRunCount()') &&
   output.includes('calculateLatencyMillis()') &&
   output.includes('getXRunCount()'));
-check('latency and xrun queries stay outside the realtime audio callback',
+check('latency and xrun diagnostics stay outside the realtime audio callback',
   callbackBody.length > 0 &&
   !callbackBody.includes('calculateLatencyMillis') &&
   !callbackBody.includes('getXRunCount'));
+check('AAudio with xrun support owns the built-in Oboe LatencyTuner',
+  output.includes('stream_->getAudioApi() == oboe::AudioApi::AAudio') &&
+  output.includes('stream_->isXRunCountSupported()') &&
+  output.includes('std::make_unique<oboe::LatencyTuner>') &&
+  outputHeader.includes('std::unique_ptr<oboe::LatencyTuner>'));
+check('LatencyTuner runs from callback and refreshes the actual stream buffer size',
+  callbackBody.includes('tuneBufferFromCallback(audioStream)') &&
+  tunerBody.includes('latencyTuner_->tune()') &&
+  tunerBody.includes('audioStream->getBufferSizeInFrames()') &&
+  tunerBody.includes('bufferFrames_.store(actual'));
+check('tuner callback helper performs no allocation, locks, waits, logging or I/O',
+  tunerBody.length > 0 &&
+  !/\b(new|malloc|calloc|realloc|free|mutex|sleep|printf|fprintf|cout|ofstream|ifstream|fopen|fread|fwrite)\b/.test(tunerBody));
 check('callback health counters use relaxed atomic operations and avoid callback locks',
   callbackBody.includes('callbackCount_.fetch_add(1U, std::memory_order_relaxed)') &&
   callbackBody.includes('processedFrames_.fetch_add') &&
@@ -59,6 +72,12 @@ check('32-bit realtime counters are compile-time guaranteed lock-free and reset 
   output.includes('silenceFrames_.store(0U, std::memory_order_relaxed)') &&
   output.includes('callbackFailureCount_.store(0U, std::memory_order_relaxed)') &&
   output.includes('streamErrorCount_.store(0U, std::memory_order_relaxed)'));
+const tunerStart = output.indexOf('OboeAudioOutput::tuneBufferFromCallback');
+const tunerEnd = output.indexOf('OboeAudioOutput::onAudioReady', tunerStart);
+const tunerBody = tunerStart >= 0 && tunerEnd > tunerStart
+  ? output.slice(tunerStart, tunerEnd)
+  : '';
+
 const errorCallbackStart = output.indexOf('OboeAudioOutput::onErrorAfterClose');
 const errorCallbackBody = errorCallbackStart >= 0 ? output.slice(errorCallbackStart) : '';
 check('stream error callback increments its counter and clears stale voice state',
@@ -77,6 +96,10 @@ check('unavailable latency estimates use an explicit sentinel',
 check('TurboModule Codegen exposes latency, xrun and callback-health diagnostics',
   ['estimatedLatencyMs', 'xRunCount', 'callbackCount', 'processedFrames', 'silenceFrames', 'callbackFailureCount', 'streamErrorCount']
     .every((name) => turboHeader.includes(name) && turboSource.includes(`NativeMusicMasterAudio::${name}`) && spec.includes(`${name}: () => number`)));
+check('TurboModule Codegen exposes buffer tuner availability as a boolean',
+  turboHeader.includes('bufferTunerAvailable') &&
+  turboSource.includes('NativeMusicMasterAudio::bufferTunerAvailable') &&
+  spec.includes('bufferTunerAvailable: () => boolean'));
 check('TypeScript adapter delegates optional metrics to the fail-safe diagnostics helper',
   adapter.includes('getNativeAudioDiagnostics') &&
   adapter.includes('readNativeAudioDiagnostics(NativeMusicMasterAudio as NativeAudioDiagnosticsPort | null)') &&
@@ -87,6 +110,8 @@ check('TypeScript adapter delegates optional metrics to the fail-safe diagnostic
   diagnostics.includes('silenceFrames: null') &&
   diagnostics.includes('callbackFailureCount: null') &&
   diagnostics.includes('streamErrorCount: null') &&
+  diagnostics.includes('bufferTunerAvailable: null') &&
+  diagnostics.includes('readOptionalBoolean') &&
   diagnostics.includes('Number.isFinite(value)') &&
   diagnostics.includes('Number.isSafeInteger(value)'));
 check('invalid native stream status is rejected before it reaches lesson startup',
@@ -102,6 +127,7 @@ check('electronic keyboard refreshes diagnostics after smoke-test note transitio
   screen.includes('срывов буфера') &&
   screen.includes('обработано кадров') &&
   screen.includes('кадров аварийной тишины') &&
+  screen.includes('адаптация буфера AAudio') &&
   screen.includes('ошибок callback') &&
   screen.includes('ошибок потока'));
 

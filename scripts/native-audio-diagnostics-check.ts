@@ -19,6 +19,7 @@ function makePort(overrides: Partial<NativeAudioDiagnosticsPort> = {}): NativeAu
     currentFrame: () => 123456,
     estimatedLatencyMs: () => 8.5,
     xRunCount: () => 0,
+    bufferTunerAvailable: () => true,
     callbackCount: () => 1440,
     processedFrames: () => 368640,
     silenceFrames: () => 0,
@@ -39,6 +40,7 @@ function makePort(overrides: Partial<NativeAudioDiagnosticsPort> = {}): NativeAu
     diagnostics.silenceFrames === null &&
     diagnostics.callbackFailureCount === null &&
     diagnostics.streamErrorCount === null &&
+    diagnostics.bufferTunerAvailable === null &&
     !status.available && !status.running);
 }
 
@@ -54,6 +56,7 @@ function makePort(overrides: Partial<NativeAudioDiagnosticsPort> = {}): NativeAu
     diagnostics.silenceFrames === 0 &&
     diagnostics.callbackFailureCount === 0 &&
     diagnostics.streamErrorCount === 0 &&
+    diagnostics.bufferTunerAvailable === true &&
     status.available && status.running &&
     status.sampleRateHz === 48000 &&
     status.bufferFrames === 256 &&
@@ -101,12 +104,13 @@ function makePort(overrides: Partial<NativeAudioDiagnosticsPort> = {}): NativeAu
   delete (legacyPort as Partial<NativeAudioDiagnosticsPort>).silenceFrames;
   delete (legacyPort as Partial<NativeAudioDiagnosticsPort>).callbackFailureCount;
   delete (legacyPort as Partial<NativeAudioDiagnosticsPort>).streamErrorCount;
+  delete (legacyPort as Partial<NativeAudioDiagnosticsPort>).bufferTunerAvailable;
   const diagnostics = readNativeAudioDiagnostics(legacyPort);
   check('older native bridges keep working when new callback counters are absent',
     diagnostics.estimatedLatencyMs === 8.5 && diagnostics.xRunCount === 0 &&
     diagnostics.callbackCount === null && diagnostics.processedFrames === null &&
     diagnostics.silenceFrames === null && diagnostics.callbackFailureCount === null &&
-    diagnostics.streamErrorCount === null);
+    diagnostics.streamErrorCount === null && diagnostics.bufferTunerAvailable === null);
 }
 
 {
@@ -121,6 +125,14 @@ function makePort(overrides: Partial<NativeAudioDiagnosticsPort> = {}): NativeAu
     diagnostics.callbackCount === null && diagnostics.processedFrames === 48000 &&
     diagnostics.silenceFrames === 0 && diagnostics.callbackFailureCount === 0 &&
     diagnostics.streamErrorCount === 1);
+}
+
+{
+  const diagnostics = readNativeAudioDiagnostics(makePort({
+    bufferTunerAvailable: () => { throw new Error('tuner info unavailable'); },
+  }));
+  check('unavailable tuner metadata becomes null without breaking other metrics',
+    diagnostics.bufferTunerAvailable === null && diagnostics.xRunCount === 0);
 }
 
 {
