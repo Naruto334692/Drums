@@ -412,7 +412,7 @@ def main() -> int:
                 "description": key_node.get("description"),
                 "x": x,
                 "y": y,
-                "bounds_center_y": center_y,
+                "bounds_center_y": parent_center_y,
                 "safe_bottom_px": safe_bottom_px,
                 "gesture_exclusion_px": gesture_exclusion_px,
                 "safe_touch_bottom": safe_touch_bottom,
