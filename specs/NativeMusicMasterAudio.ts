@@ -3,6 +3,9 @@ export interface Spec extends TurboModule {
  readonly isRunning: () => boolean;
  readonly sampleRateHz: () => number;
  readonly bufferFrames: () => number;
+ readonly requestedBufferFrames: () => number;
+ readonly framesPerBurst: () => number;
+ readonly bufferCapacityFrames: () => number;
  readonly activeVoiceCount: () => number;
  readonly currentFrame: () => number;
  readonly estimatedLatencyMs: () => number;

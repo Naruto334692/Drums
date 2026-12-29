@@ -6,6 +6,9 @@ export interface NativeAudioDiagnosticsPort {
   currentFrame(): number;
   estimatedLatencyMs(): number;
   xRunCount(): number;
+  requestedBufferFrames?(): number;
+  framesPerBurst?(): number;
+  bufferCapacityFrames?(): number;
   callbackCount?(): number;
   processedFrames?(): number;
   silenceFrames?(): number;
@@ -21,6 +24,9 @@ export interface NativeAudioDiagnosticsSnapshot {
   silenceFrames: number | null;
   callbackFailureCount: number | null;
   streamErrorCount: number | null;
+  requestedBufferFrames: number | null;
+  framesPerBurst: number | null;
+  bufferCapacityFrames: number | null;
 }
 
 export interface NativeAudioStatusSnapshot {
@@ -74,6 +80,9 @@ export function readNativeAudioDiagnostics(
     silenceFrames: null,
     callbackFailureCount: null,
     streamErrorCount: null,
+    requestedBufferFrames: null,
+    framesPerBurst: null,
+    bufferCapacityFrames: null,
   };
   const optionalCounter = (read?: () => number): number | null =>
     typeof read === 'function' ? readCounter(() => read.call(native)) : null;
@@ -85,6 +94,9 @@ export function readNativeAudioDiagnostics(
     silenceFrames: optionalCounter(native.silenceFrames),
     callbackFailureCount: optionalCounter(native.callbackFailureCount),
     streamErrorCount: optionalCounter(native.streamErrorCount),
+    requestedBufferFrames: optionalCounter(native.requestedBufferFrames),
+    framesPerBurst: optionalCounter(native.framesPerBurst),
+    bufferCapacityFrames: optionalCounter(native.bufferCapacityFrames),
   };
 }
 

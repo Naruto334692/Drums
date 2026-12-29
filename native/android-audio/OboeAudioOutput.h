@@ -30,6 +30,9 @@ class OboeAudioOutput final : public oboe::AudioStreamDataCallback,
   bool isRunning() const noexcept;
   std::int32_t sampleRateHz() const noexcept;
   std::int32_t bufferFrames() const noexcept;
+  std::int32_t requestedBufferFrames() const noexcept;
+  std::int32_t framesPerBurst() const noexcept;
+  std::int32_t bufferCapacityFrames() const noexcept;
   std::uint32_t activeVoiceCount() const noexcept;
   std::uint64_t currentFrame() const noexcept;
   // Lock-free callback-health counters. Values reset on the next prepare().
@@ -55,6 +58,9 @@ class OboeAudioOutput final : public oboe::AudioStreamDataCallback,
   std::atomic<bool> running_{false};
   std::atomic<std::int32_t> sampleRateHz_{0};
   std::atomic<std::int32_t> bufferFrames_{0};
+  std::atomic<std::int32_t> requestedBufferFrames_{0};
+  std::atomic<std::int32_t> framesPerBurst_{0};
+  std::atomic<std::int32_t> bufferCapacityFrames_{0};
   std::atomic<std::uint32_t> activeVoiceCount_{0};
   // 32-bit atomics are lock-free on supported Android ABIs; keep the Oboe
   // callback free from hidden libatomic locks on 32-bit ARM devices.

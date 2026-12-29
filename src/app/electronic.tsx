@@ -198,6 +198,18 @@ export default function ElectronicScreen() {
           {diagnostics.xRunCount !== null
             ? `срывов буфера: ${diagnostics.xRunCount}`
             : 'счётчик срывов недоступен'}
+          {' · '}
+          {diagnostics.requestedBufferFrames !== null
+            ? `запрошено ${diagnostics.requestedBufferFrames} кадров`
+            : 'запрошенный буфер: н/д'}
+          {' · '}
+          {diagnostics.framesPerBurst !== null
+            ? `framesPerBurst ${diagnostics.framesPerBurst}`
+            : 'framesPerBurst н/д'}
+          {' · '}
+          {diagnostics.bufferCapacityFrames !== null
+            ? `capacity ${diagnostics.bufferCapacityFrames} кадров`
+            : 'capacity н/д'}
         </T> : null}
         {status.running ? <T v="small" muted>
           {diagnostics.callbackCount !== null

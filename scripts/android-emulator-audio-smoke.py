@@ -143,6 +143,21 @@ def read_callback_health(screen_text: str) -> dict[str, int | None]:
     return result
 
 
+def read_stream_buffer_diagnostics(screen_text: str) -> dict[str, int | None]:
+    """Read requested/applied Oboe buffer sizing and stream capacity from the UI."""
+    patterns = {
+        "applied_buffer_frames": r"буфер\\s+(\\d+)\\s+кадров",
+        "requested_buffer_frames": r"запрошено\\s+(\\d+)\\s+кадров",
+        "frames_per_burst": r"framesPerBurst\\s+(\\d+)",
+        "buffer_capacity_frames": r"capacity\\s+(\\d+)\\s+кадров",
+    }
+    result: dict[str, int | None] = {}
+    for key, pattern in patterns.items():
+        match = re.search(pattern, screen_text, re.IGNORECASE)
+        result[key] = int(match.group(1)) if match else None
+    return result
+
+
 def fail(message: str, details: dict) -> int:
     try:
         details["logcat_tail"] = run(["logcat", "-d", "-t", "800"], timeout=20, check=False)[-16000:]
@@ -193,6 +208,7 @@ def main() -> int:
                         {**details, "screen_text": screen_text[-6000:]})
 
         details["initial_status"] = screen_text[-2500:]
+        details["initial_buffer_diagnostics"] = read_stream_buffer_diagnostics(screen_text)
         expected_notes = ["C4", "C♯4", "D4", "D♯4", "E4", "F4", "F♯4", "G4", "G♯4", "A4", "A♯4", "B4"]
         details["scrolls"] = 0
 
@@ -539,6 +555,7 @@ def main() -> int:
         details["pid"] = pid
         final_text, _ = dump_ui()
         details["final_status"] = final_text[-2500:]
+        details["buffer_diagnostics"] = read_stream_buffer_diagnostics(final_text)
         callback_health = read_callback_health(final_text)
         details["callback_health"] = callback_health
         if (
