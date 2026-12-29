@@ -34,6 +34,7 @@ export default function ElectronicScreen() {
   const [waveform,setWaveform] = useState<(typeof WAVEFORMS)[number]['id']>(0);
   const [activeNotes,setActiveNotes] = useState<Set<number>>(()=>new Set());
   const [message,setMessage] = useState('');
+  const [lastTouchedNote,setLastTouchedNote] = useState('нет');
   const activeIds = useRef(new Map<number,number>());
   const nextVoiceId = useRef(1);
   const statusRefreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -112,6 +113,8 @@ export default function ElectronicScreen() {
   },[smokeTestMode]);
 
   const noteOn = (midi:number) => {
+    const touched = KEYS.find((note)=>note.midi===midi);
+    if (touched) setLastTouchedNote(touched.label);
     const current = getNativeAudioStatus();
     if (!current.running || !current.sampleRateHz) {
       setMessage('Аудиодвижок не запущен. Повтори вход в раздел или проверь вывод звука.');
@@ -191,6 +194,7 @@ export default function ElectronicScreen() {
             ? `Частота ${status.sampleRateHz} Гц · активных голосов ${status.activeVoices} · буфер ${status.bufferFrames} кадров (${blockMs.toFixed(1)} мс)`
             : message}
         </T>
+        {smokeTestMode ? <T v="small" muted accessibilityLabel={`Последнее касание клавиши: ${lastTouchedNote}`}>Последнее касание клавиши: {lastTouchedNote}</T> : null}
         {status.running ? <T v="small" muted>Длительность блока не равна измеренной задержке до динамика.</T> : null}
         {status.running ? <T v="small" muted>
           {diagnostics.estimatedLatencyMs !== null
