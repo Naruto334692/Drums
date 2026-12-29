@@ -41,6 +41,15 @@ check('Studio import releases compressed and decoded buffers before storing the 
   studioImportSource.includes('file = null;') &&
   studioImportSource.includes('ab = null;') &&
   studioImportSource.includes('buf = null;'));
+check('Studio no longer declares a three-minute project or recording constant',
+  !studioImportSource.includes('MAXSEC') && studioImportSource.includes('MAX_PROJECT_SECONDS'));
+check('Recording PCM collection is not capped at a fixed three-minute sample count',
+  !studioImportSource.includes('MAXSEC * RATE') &&
+  studioImportSource.includes('E.collectPcmChunks(r.chunks, r.total, startIdx, Number.MAX_SAFE_INTEGER)'));
+check('Studio automation, clip movement and generated repeats have no 180-second ceiling',
+  !studioImportSource.includes('0, 180') &&
+  !studioImportSource.includes('180000') &&
+  !studioImportSource.includes('MAXSEC'));
 check('Studio import keeps the complete decoded source duration instead of the 180-second cap',
   studioImportSource.includes('buf.duration + 1 / sr') &&
   !studioImportSource.includes('RATE,\\n          MAXSEC'));
