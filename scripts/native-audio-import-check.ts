@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import vm from 'node:vm';
 import { Buffer } from 'node:buffer';
+import { prepareImportedAudioChannel } from '../src/studio/dsp';
 import {
   encodeAudioChunk,
   getAudioMimeType,
@@ -9,6 +10,16 @@ import {
   NATIVE_AUDIO_PROGRESS_BYTES,
 } from '../src/lib/audioImportProtocol';
 
+const longSource = new Float32Array(181_250).fill(0.125); // 181.25 seconds at 1 kHz
+const fullDuration = prepareImportedAudioChannel(longSource, 1000, 1000, 181.251);
+check('181.25-second imported audio is not cut at the former 180-second boundary',
+  !fullDuration.cut && fullDuration.samples.length === longSource.length);
+const resampledLong = prepareImportedAudioChannel(longSource, 1000, 2000, 181.251);
+check('Resampling preserves the full duration of a source longer than three minutes',
+  !resampledLong.cut && Math.abs(resampledLong.samples.length / 2000 - 181.25) < 0.001);
+const explicitCut = prepareImportedAudioChannel(longSource, 1000, 1000, 180);
+check('The import helper still reports a cut when an explicit shorter limit is passed',
+  explicitCut.cut && explicitCut.samples.length === 180_000);
 let failures = 0;
 function check(name: string, condition: boolean): void {
   console.log(`${condition ? 'OK   ' : 'FAIL '}${name}`);
