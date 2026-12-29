@@ -39,6 +39,13 @@ check('Studio track WAV export includes every clip sample without the analysis-d
 check('Studio WAV export rejects RIFF-overflow sizes instead of silently shortening the track',
   studioImportSource.includes('exportBytes > 0xffffffff') &&
   studioImportSource.includes('формату WAV/RIFF'));
+check('Imported studio clips retain their complete duration on the project timeline',
+  studioImportSource.includes('var base = pitchedSamples / RATE;') &&
+  studioImportSource.includes('return Math.ceil(m * 10) / 10;') &&
+  !studioImportSource.includes('return Math.min(MAXSEC, Math.ceil(m * 10) / 10);'));
+check('Pitch-shift duration scaling is bounded by the WAV/RIFF frame limit, not the three-minute analysis cap',
+  studioImportSource.includes('Math.floor(0xffffffff / 4)') &&
+  !studioImportSource.includes('play = E.scalePlaybackLength(sourceLengthBeforePitch, playbackLengthBeforePitch, L.length, MAXSEC * RATE)'));
 const trackImportSource = fs.readFileSync('src/track/app.js', 'utf8');
 check('Track analysis prefers embedded title metadata and releases the source File',
   trackImportSource.includes("var metadataTitle = metadata && typeof metadata.title === 'string'") &&
