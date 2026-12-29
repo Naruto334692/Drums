@@ -49,7 +49,7 @@ check('Studio track WAV export includes every clip sample without the analysis-d
   !studioImportSource.includes('rendered.L.length, MAXSEC * RATE'));
 check('Studio WAV export rejects RIFF-overflow sizes instead of silently shortening the track',
   studioImportSource.includes('exportBytes > 0xffffffff') &&
-  studioImportSource.includes('формату WAV/RIFF'));
+  studioImportSource.includes('формата WAV/RIFF'));
 check('Imported studio clips retain their complete duration on the project timeline',
   studioImportSource.includes('var base = pitchedSamples / RATE;') &&
   studioImportSource.includes('return Math.ceil(m * 10) / 10;') &&
