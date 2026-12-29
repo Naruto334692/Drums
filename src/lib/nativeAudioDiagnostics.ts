@@ -2,6 +2,9 @@ export interface NativeAudioDiagnosticsPort {
   isRunning(): boolean;
   sampleRateHz(): number;
   bufferFrames(): number;
+  requestedBufferFrames?(): number;
+  framesPerBurst?(): number;
+  bufferCapacityFrames?(): number;
   activeVoiceCount(): number;
   currentFrame(): number;
   estimatedLatencyMs(): number;
@@ -28,6 +31,9 @@ export interface NativeAudioStatusSnapshot {
   running: boolean;
   sampleRateHz: number;
   bufferFrames: number;
+  requestedBufferFrames: number | null;
+  framesPerBurst: number | null;
+  bufferCapacityFrames: number | null;
   activeVoices: number;
   currentFrame: number;
 }
@@ -37,6 +43,9 @@ const unavailableStatus = (): NativeAudioStatusSnapshot => ({
   running: false,
   sampleRateHz: 0,
   bufferFrames: 0,
+  requestedBufferFrames: null,
+  framesPerBurst: null,
+  bufferCapacityFrames: null,
   activeVoices: 0,
   currentFrame: 0,
 });
@@ -104,6 +113,11 @@ export function readNativeAudioStatus(
     const bufferFrames = native.bufferFrames();
     const activeVoices = native.activeVoiceCount();
     const currentFrame = native.currentFrame();
+    const optionalCounter = (read?: () => number): number | null =>
+      typeof read === 'function' ? readCounter(() => read.call(native)) : null;
+    const requestedBufferFrames = optionalCounter(native.requestedBufferFrames);
+    const framesPerBurst = optionalCounter(native.framesPerBurst);
+    const bufferCapacityFrames = optionalCounter(native.bufferCapacityFrames);
 
     const validRate = Number.isSafeInteger(sampleRateHz) &&
       sampleRateHz >= 0 && sampleRateHz <= 192000 &&
@@ -125,6 +139,9 @@ export function readNativeAudioStatus(
       running,
       sampleRateHz,
       bufferFrames,
+      requestedBufferFrames,
+      framesPerBurst,
+      bufferCapacityFrames,
       activeVoices,
       currentFrame,
     };

@@ -189,6 +189,13 @@ export default function ElectronicScreen() {
             ? `Частота ${status.sampleRateHz} Гц · активных голосов ${status.activeVoices} · буфер ${status.bufferFrames} кадров (${blockMs.toFixed(1)} мс)`
             : message}
         </T>
+        {status.running ? <T v="small" muted>
+          {status.requestedBufferFrames !== null ? `запрос: ${status.requestedBufferFrames}` : 'запрос: н/д'}
+          {' · '}
+          {status.framesPerBurst !== null ? `burst: ${status.framesPerBurst}` : 'burst: н/д'}
+          {' · '}
+          {status.bufferCapacityFrames !== null ? `ёмкость: ${status.bufferCapacityFrames}` : 'ёмкость: н/д'}
+        </T> : null}
         {status.running ? <T v="small" muted>Длительность блока не равна измеренной задержке до динамика.</T> : null}
         {status.running ? <T v="small" muted>
           {diagnostics.estimatedLatencyMs !== null

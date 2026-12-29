@@ -25,7 +25,9 @@ export function getNativeAudioDiagnostics(): NativeAudioDiagnostics {
 
 export interface NativeAudioStatus {
   available: boolean; running: boolean; sampleRateHz: number;
-  bufferFrames: number; activeVoices: number; currentFrame: number;
+  bufferFrames: number; requestedBufferFrames: number | null;
+  framesPerBurst: number | null; bufferCapacityFrames: number | null;
+  activeVoices: number; currentFrame: number;
 }
 
 export function getNativeAudioStatus(): NativeAudioStatus {

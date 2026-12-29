@@ -11,6 +11,7 @@ const paths = {
   adapter: path.join(root, 'src', 'lib', 'nativeAudio.ts'),
   diagnostics: path.join(root, 'src', 'lib', 'nativeAudioDiagnostics.ts'),
   screen: path.join(root, 'src', 'app', 'electronic.tsx'),
+  smoke: path.join(root, 'scripts', 'android-emulator-audio-smoke.py'),
 };
 
 function read(filePath) {
@@ -30,6 +31,7 @@ const spec = read(paths.spec);
 const adapter = read(paths.adapter);
 const diagnostics = read(paths.diagnostics);
 const screen = read(paths.screen);
+const smoke = read(paths.smoke);
 
 const callbackStart = output.indexOf('OboeAudioOutput::onAudioReady');
 const callbackEnd = output.indexOf('OboeAudioOutput::onErrorAfterClose', callbackStart);
@@ -42,6 +44,16 @@ check('Oboe exposes estimated output latency and xrun diagnostics',
   outputHeader.includes('xRunCount()') &&
   output.includes('calculateLatencyMillis()') &&
   output.includes('getXRunCount()'));
+check('requested buffer, hardware burst and buffer capacity are recorded after a successful stream start',
+  outputHeader.includes('requestedBufferFrames()') &&
+  outputHeader.includes('framesPerBurst()') &&
+  outputHeader.includes('bufferCapacityFrames()') &&
+  output.includes('requestedBufferFrames_.store(requestedBufferFrames') &&
+  output.includes('framesPerBurst_.store(burst') &&
+  output.includes('bufferCapacityFrames_.store(capacity') &&
+  output.includes('getFramesPerBurst()') &&
+  output.includes('getBufferCapacityInFrames()') &&
+  output.includes('getBufferSizeInFrames()'));
 check('latency and xrun queries stay outside the realtime audio callback',
   callbackBody.length > 0 &&
   !callbackBody.includes('calculateLatencyMillis') &&
@@ -77,6 +89,9 @@ check('unavailable latency estimates use an explicit sentinel',
 check('TurboModule Codegen exposes latency, xrun and callback-health diagnostics',
   ['estimatedLatencyMs', 'xRunCount', 'callbackCount', 'processedFrames', 'silenceFrames', 'callbackFailureCount', 'streamErrorCount']
     .every((name) => turboHeader.includes(name) && turboSource.includes(`NativeMusicMasterAudio::${name}`) && spec.includes(`${name}: () => number`)));
+check('TurboModule Codegen exposes requested buffer and effective Oboe configuration',
+  ['requestedBufferFrames', 'framesPerBurst', 'bufferCapacityFrames']
+    .every((name) => turboHeader.includes(name) && turboSource.includes(`NativeMusicMasterAudio::${name}`) && spec.includes(`${name}: () => number`)));
 check('TypeScript adapter delegates optional metrics to the fail-safe diagnostics helper',
   adapter.includes('getNativeAudioDiagnostics') &&
   adapter.includes('readNativeAudioDiagnostics(NativeMusicMasterAudio as NativeAudioDiagnosticsPort | null)') &&
@@ -89,6 +104,16 @@ check('TypeScript adapter delegates optional metrics to the fail-safe diagnostic
   diagnostics.includes('streamErrorCount: null') &&
   diagnostics.includes('Number.isFinite(value)') &&
   diagnostics.includes('Number.isSafeInteger(value)'));
+check('TypeScript status reads optional stream configuration without breaking older bridges',
+  diagnostics.includes('requestedBufferFrames?(): number') &&
+  diagnostics.includes('framesPerBurst?(): number') &&
+  diagnostics.includes('bufferCapacityFrames?(): number') &&
+  diagnostics.includes('requestedBufferFrames: number | null') &&
+  diagnostics.includes('framesPerBurst: number | null') &&
+  diagnostics.includes('bufferCapacityFrames: number | null') &&
+  diagnostics.includes('optionalCounter(native.requestedBufferFrames)') &&
+  diagnostics.includes('optionalCounter(native.framesPerBurst)') &&
+  diagnostics.includes('optionalCounter(native.bufferCapacityFrames)'));
 check('invalid native stream status is rejected before it reaches lesson startup',
   adapter.includes('readNativeAudioStatus(NativeMusicMasterAudio as NativeAudioDiagnosticsPort | null)') &&
   diagnostics.includes('Number.isSafeInteger(sampleRateHz)') &&
@@ -98,6 +123,12 @@ check('electronic keyboard refreshes diagnostics after smoke-test note transitio
   screen.includes('getNativeAudioDiagnostics()') &&
   screen.includes('setDiagnostics(getNativeAudioDiagnostics())') &&
   screen.includes('callback-health counters once after each note transition') &&
+  screen.includes('запрос:') && screen.includes('burst:') && screen.includes('ёмкость:') &&
+  smoke.includes('def read_stream_configuration') &&
+  smoke.includes('actual_buffer_frames') &&
+  smoke.includes('requested_buffer_frames') &&
+  smoke.includes('frames_per_burst') &&
+  smoke.includes('buffer_capacity_frames') &&
   screen.includes('Оценка задержки Oboe') &&
   screen.includes('срывов буфера') &&
   screen.includes('обработано кадров') &&

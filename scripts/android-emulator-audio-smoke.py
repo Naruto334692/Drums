@@ -143,6 +143,21 @@ def read_callback_health(screen_text: str) -> dict[str, int | None]:
     return result
 
 
+def read_stream_configuration(screen_text: str) -> dict[str, int | None]:
+    """Read requested/effective Oboe buffer configuration from the status panel."""
+    patterns = {
+        "actual_buffer_frames": r"буфер\s+(\d+)\s+кадров",
+        "requested_buffer_frames": r"запрос:\s*(\d+)",
+        "frames_per_burst": r"burst:\s*(\d+)",
+        "buffer_capacity_frames": r"ёмкость:\s*(\d+)",
+    }
+    result: dict[str, int | None] = {}
+    for key, pattern in patterns.items():
+        match = re.search(pattern, screen_text, re.IGNORECASE)
+        result[key] = int(match.group(1)) if match else None
+    return result
+
+
 def fail(message: str, details: dict) -> int:
     try:
         details["logcat_tail"] = run(["logcat", "-d", "-t", "800"], timeout=20, check=False)[-16000:]
@@ -193,6 +208,18 @@ def main() -> int:
                         {**details, "screen_text": screen_text[-6000:]})
 
         details["initial_status"] = screen_text[-2500:]
+        stream_configuration = read_stream_configuration(screen_text)
+        details["stream_configuration"] = stream_configuration
+        required_configuration = (
+            "actual_buffer_frames", "requested_buffer_frames",
+            "frames_per_burst", "buffer_capacity_frames",
+        )
+        if any(stream_configuration[key] is None or stream_configuration[key] <= 0
+               for key in required_configuration):
+            return fail(
+                "Oboe stream configuration telemetry is missing or non-positive.",
+                details,
+            )
         expected_notes = ["C4", "C♯4", "D4", "D♯4", "E4", "F4", "F♯4", "G4", "G♯4", "A4", "A♯4", "B4"]
         details["scrolls"] = 0
 
@@ -539,6 +566,7 @@ def main() -> int:
         details["pid"] = pid
         final_text, _ = dump_ui()
         details["final_status"] = final_text[-2500:]
+        details["final_stream_configuration"] = read_stream_configuration(final_text)
         callback_health = read_callback_health(final_text)
         details["callback_health"] = callback_health
         if (

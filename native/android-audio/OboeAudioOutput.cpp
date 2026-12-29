@@ -73,6 +73,9 @@ bool OboeAudioOutput::prepare(std::int32_t requestedSampleRateHz,
   }
   sampleRateHz_.store(actualRate, std::memory_order_release);
   bufferFrames_.store(stream_->getBufferSizeInFrames(), std::memory_order_release);
+  requestedBufferFrames_.store(requestedBufferFrames, std::memory_order_release);
+  framesPerBurst_.store(burst, std::memory_order_release);
+  bufferCapacityFrames_.store(capacity, std::memory_order_release);
   activeVoiceCount_.store(0U, std::memory_order_release);
   running_.store(true, std::memory_order_release);
   return true;
@@ -111,11 +114,17 @@ void OboeAudioOutput::stop() noexcept {
   synth_.reset();
   sampleRateHz_.store(0,std::memory_order_release);
   bufferFrames_.store(0,std::memory_order_release);
+  requestedBufferFrames_.store(0,std::memory_order_release);
+  framesPerBurst_.store(0,std::memory_order_release);
+  bufferCapacityFrames_.store(0,std::memory_order_release);
   activeVoiceCount_.store(0U,std::memory_order_release);
 }
 bool OboeAudioOutput::isRunning() const noexcept { return running_.load(std::memory_order_acquire); }
 std::int32_t OboeAudioOutput::sampleRateHz() const noexcept { return sampleRateHz_.load(std::memory_order_acquire); }
 std::int32_t OboeAudioOutput::bufferFrames() const noexcept { return bufferFrames_.load(std::memory_order_acquire); }
+std::int32_t OboeAudioOutput::requestedBufferFrames() const noexcept { return requestedBufferFrames_.load(std::memory_order_acquire); }
+std::int32_t OboeAudioOutput::framesPerBurst() const noexcept { return framesPerBurst_.load(std::memory_order_acquire); }
+std::int32_t OboeAudioOutput::bufferCapacityFrames() const noexcept { return bufferCapacityFrames_.load(std::memory_order_acquire); }
 std::uint32_t OboeAudioOutput::activeVoiceCount() const noexcept { return activeVoiceCount_.load(std::memory_order_acquire); }
 std::uint64_t OboeAudioOutput::currentFrame() const noexcept { return engine_ ? engine_->currentFrame() : 0U; }
 std::uint32_t OboeAudioOutput::callbackCount() const noexcept { return callbackCount_.load(std::memory_order_relaxed); }

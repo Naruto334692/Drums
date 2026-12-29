@@ -60,6 +60,8 @@ class OboeAudioOutput final : public oboe::AudioStreamDataCallback,
   // callback free from hidden libatomic locks on 32-bit ARM devices.
   static_assert(std::atomic<std::uint32_t>::is_always_lock_free,
                 "Realtime audio counters must be lock-free");
+  static_assert(std::atomic<std::int32_t>::is_always_lock_free,
+                "Realtime stream configuration counters must be lock-free");
   std::atomic<std::uint32_t> callbackCount_{0};
   std::atomic<std::uint32_t> processedFrames_{0};
   std::atomic<std::uint32_t> silenceFrames_{0};

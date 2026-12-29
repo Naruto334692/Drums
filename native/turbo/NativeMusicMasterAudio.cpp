@@ -14,6 +14,9 @@ NativeMusicMasterAudio::~NativeMusicMasterAudio() { output_.stop(); }
 bool NativeMusicMasterAudio::isRunning(jsi::Runtime&) { return output_.isRunning(); }
 double NativeMusicMasterAudio::sampleRateHz(jsi::Runtime&) { return output_.sampleRateHz(); }
 double NativeMusicMasterAudio::bufferFrames(jsi::Runtime&) { return output_.bufferFrames(); }
+double NativeMusicMasterAudio::requestedBufferFrames(jsi::Runtime&) { return output_.requestedBufferFrames(); }
+double NativeMusicMasterAudio::framesPerBurst(jsi::Runtime&) { return output_.framesPerBurst(); }
+double NativeMusicMasterAudio::bufferCapacityFrames(jsi::Runtime&) { return output_.bufferCapacityFrames(); }
 double NativeMusicMasterAudio::activeVoiceCount(jsi::Runtime&) { return output_.activeVoiceCount(); }
 double NativeMusicMasterAudio::currentFrame(jsi::Runtime&) { return static_cast<double>(output_.currentFrame()); }
 double NativeMusicMasterAudio::estimatedLatencyMs(jsi::Runtime&) { return output_.estimatedLatencyMs(); }
