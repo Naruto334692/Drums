@@ -307,7 +307,7 @@ export interface StereoEffectResult {
 /** Стерео ping-pong delay. mix 0..100 %, time 40..700 мс, feedback 0..80 %. */
 export function applyTrackDelay(
   L: Float32Array, R: Float32Array | null, mix: number,
-  timeMs = 260, feedback = 30, fs = RATE, maxOutputSamples = Math.round(fs * 180),
+  timeMs = 260, feedback = 30, fs = RATE, maxOutputSamples = Number.MAX_SAFE_INTEGER,
 ): StereoEffectResult {
   const amount = Math.max(0, Math.min(100, mix)) / 100;
   if (amount <= 0 || L.length === 0) return { L, R, tailSamples: 0 };
@@ -335,7 +335,7 @@ export function applyTrackDelay(
 /** Schroeder-style reverb: четыре параллельные comb-линии и до 2,5 с затухающего хвоста. */
 export function applyTrackReverb(
   L: Float32Array, R: Float32Array | null, amount: number,
-  fs = RATE, maxOutputSamples = Math.round(fs * 180),
+  fs = RATE, maxOutputSamples = Number.MAX_SAFE_INTEGER,
 ): StereoEffectResult {
   const wet = Math.max(0, Math.min(100, amount)) / 100;
   if (wet <= 0 || L.length === 0) return { L, R, tailSamples: 0 };
@@ -927,7 +927,7 @@ export function normalizeTrackAutomation(input?: Partial<Record<keyof TrackAutom
 export function normalizeAutomationPoints(points: unknown, min: number, max: number): AutomationPoint[] {
   if (!Array.isArray(points)) return [];
   const valid = points.filter((p: any) => p && Number.isFinite(p.time) && Number.isFinite(p.value))
-    .map((p: any) => ({ time: Math.max(0, Math.min(180, p.time)), value: Math.max(min, Math.min(max, p.value)) }))
+    .map((p: any) => ({ time: Math.max(0, p.time), value: Math.max(min, Math.min(max, p.value)) }))
     .sort((a: AutomationPoint, b: AutomationPoint) => a.time - b.time);
   const out: AutomationPoint[] = [];
   for (const p of valid) {
@@ -1425,7 +1425,7 @@ export function slipClipRegion(
   currentOffsetMs: number,
   fs = RATE,
   minOffsetMs = -2000,
-  maxOffsetMs = 180000,
+  maxOffsetMs = Number.MAX_SAFE_INTEGER,
 ): { startSample: number; endSample: number; offsetMs: number; appliedDeltaSamples: number } {
   if (![startSample, endSample, segmentStartSample, segmentEndSample, requestedDeltaSamples].every(Number.isSafeInteger) ||
       ![currentOffsetMs, fs, minOffsetMs, maxOffsetMs].every(Number.isFinite) ||
@@ -1462,7 +1462,7 @@ export function moveTrackOffset(
   currentOffsetMs: number,
   deltaMs: number,
   minOffsetMs = -2000,
-  maxOffsetMs = 180000,
+  maxOffsetMs = Number.MAX_SAFE_INTEGER,
   snapMs = 10,
 ): number {
   if (![currentOffsetMs, deltaMs, minOffsetMs, maxOffsetMs, snapMs].every(Number.isFinite) ||
@@ -1594,7 +1594,7 @@ export function planAdjacentCrossfade(
   requestedFadeMs = 100,
   fs = RATE,
   minOffsetMs = -2000,
-  maxOffsetMs = 180000,
+  maxOffsetMs = Number.MAX_SAFE_INTEGER,
 ): { rightOffsetMs: number; fadeMs: number; overlapSamples: number } {
   if (![currentRightOffsetMs, leftEndMs, rightStartMs, requestedFadeMs, fs, minOffsetMs, maxOffsetMs].every(Number.isFinite) ||
       !Number.isSafeInteger(leftSamples) || !Number.isSafeInteger(rightSamples) ||
