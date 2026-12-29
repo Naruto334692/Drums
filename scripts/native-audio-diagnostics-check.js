@@ -37,6 +37,12 @@ const callbackBody = callbackStart >= 0 && callbackEnd > callbackStart
   ? output.slice(callbackStart, callbackEnd)
   : '';
 
+const tunerStart = output.indexOf('OboeAudioOutput::tuneBufferFromCallback');
+const tunerEnd = output.indexOf('OboeAudioOutput::onAudioReady', tunerStart);
+const tunerBody = tunerStart >= 0 && tunerEnd > tunerStart
+  ? output.slice(tunerStart, tunerEnd)
+  : '';
+
 check('Oboe exposes estimated output latency and xrun diagnostics',
   outputHeader.includes('estimatedLatencyMs()') &&
   outputHeader.includes('xRunCount()') &&
@@ -72,12 +78,6 @@ check('32-bit realtime counters are compile-time guaranteed lock-free and reset 
   output.includes('silenceFrames_.store(0U, std::memory_order_relaxed)') &&
   output.includes('callbackFailureCount_.store(0U, std::memory_order_relaxed)') &&
   output.includes('streamErrorCount_.store(0U, std::memory_order_relaxed)'));
-const tunerStart = output.indexOf('OboeAudioOutput::tuneBufferFromCallback');
-const tunerEnd = output.indexOf('OboeAudioOutput::onAudioReady', tunerStart);
-const tunerBody = tunerStart >= 0 && tunerEnd > tunerStart
-  ? output.slice(tunerStart, tunerEnd)
-  : '';
-
 const errorCallbackStart = output.indexOf('OboeAudioOutput::onErrorAfterClose');
 const errorCallbackBody = errorCallbackStart >= 0 ? output.slice(errorCallbackStart) : '';
 check('stream error callback increments its counter and clears stale voice state',
