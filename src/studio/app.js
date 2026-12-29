@@ -4,7 +4,7 @@
   'use strict';
   var E = window.StudioEngine;
   var RATE = E.RATE;
-  var MAXSEC = 180;
+  var MAX_PROJECT_SECONDS = Math.floor(Number.MAX_SAFE_INTEGER / RATE);
   var MAX_TRACKS = 64;
   var PEAK_PER = Math.round(RATE / 40);
   var $ = function (id) { return document.getElementById(id); };
@@ -255,7 +255,7 @@
   function trackDur(t) {
     var fx = t.fx || {};
     var baseSamples = genKind(t)
-      ? Math.min(MAXSEC * RATE, (t.unit ? t.unit.length : 0) * (t.repeats || 1))
+      ? (t.unit ? t.unit.length : 0) * (t.repeats || 1)
       : clipLengthSamples(t);
     var pitchSemitones = fx.pitchSemitones || 0;
     var pitchedSamples = E.pitchShiftLength(baseSamples, pitchSemitones);
@@ -274,7 +274,7 @@
   }
   function clampRepeats(t) {
     var u = unitSec(t);
-    if (u > 0) t.repeats = clamp(Math.round(t.repeats || 1), 1, Math.max(1, Math.floor(MAXSEC / u)));
+    if (u > 0) t.repeats = clamp(Math.round(t.repeats || 1), 1, Math.max(1, Math.floor(MAX_PROJECT_SECONDS / u)));
   }
   function defaultRepeats(u) {
     var target = Math.max(16, S.tracks.length ? projDur() : 0);
@@ -483,7 +483,7 @@
     var fx = t.fx || {};
     if (genKind(t)) {
       var unit = t.unit || new Float32Array(0);
-      play = Math.min(MAXSEC * RATE, unit.length * t.repeats);
+      play = unit.length * t.repeats;
       if (fx.delayMix > 0 || fx.reverb > 0 || (t.automation && ((t.automation.delay || []).length || (t.automation.reverb || []).length || (t.automation.low || []).length || (t.automation.mid || []).length || (t.automation.high || []).length || (t.automation.comp || []).length))) {
         // Для временных эффектов разворачиваем повтор в один непрерывный PCM-поток.
         L = new Float32Array(play);
@@ -534,11 +534,11 @@
     if (fx.delayMix > 0 || delayPoints.length) {
       if (delayPoints.length) {
         var dryDelayL = L, dryDelayR = R;
-        var fullDelay = E.applyTrackDelay(L, R, 100, fx.delayTimeMs, fx.delayFeedback, RATE, MAXSEC * RATE);
+        var fullDelay = E.applyTrackDelay(L, R, 100, fx.delayTimeMs, fx.delayFeedback, RATE, Number.MAX_SAFE_INTEGER);
         var delayMix = E.mixAutomationEffect(dryDelayL, dryDelayR, fullDelay.L, fullDelay.R, delayPoints, fx.delayMix, trackStartSec(t), RATE);
         L = delayMix.L; R = delayMix.R;
       } else {
-        var delayed = E.applyTrackDelay(L, R, fx.delayMix, fx.delayTimeMs, fx.delayFeedback, RATE, MAXSEC * RATE);
+        var delayed = E.applyTrackDelay(L, R, fx.delayMix, fx.delayTimeMs, fx.delayFeedback, RATE, Number.MAX_SAFE_INTEGER);
         L = delayed.L; R = delayed.R;
       }
       play = L.length;
@@ -547,11 +547,11 @@
     if (fx.reverb > 0 || reverbPoints.length) {
       if (reverbPoints.length) {
         var dryReverbL = L, dryReverbR = R;
-        var fullReverb = E.applyTrackReverb(L, R, 100, RATE, MAXSEC * RATE);
+        var fullReverb = E.applyTrackReverb(L, R, 100, RATE, Number.MAX_SAFE_INTEGER);
         var reverbMix = E.mixAutomationEffect(dryReverbL, dryReverbR, fullReverb.L, fullReverb.R, reverbPoints, fx.reverb, trackStartSec(t), RATE);
         L = reverbMix.L; R = reverbMix.R;
       } else {
-        var reverbed = E.applyTrackReverb(L, R, fx.reverb, RATE, MAXSEC * RATE);
+        var reverbed = E.applyTrackReverb(L, R, fx.reverb, RATE, Number.MAX_SAFE_INTEGER);
         L = reverbed.L; R = reverbed.R;
       }
       play = L.length;
@@ -1104,11 +1104,11 @@
     var data;
     if (r.sr === RATE) {
       // При совпадающей частоте собираем сразу готовый буфер, без полной копии промежуточного PCM.
-      data = E.collectPcmChunks(r.chunks, r.total, startIdx, MAXSEC * RATE);
+      data = E.collectPcmChunks(r.chunks, r.total, startIdx, Number.MAX_SAFE_INTEGER);
     } else {
       // Ресемплинг читает из исходных блоков напрямую и создаёт только итоговый PCM-буфер.
       var targetLength = Math.round((Math.max(0, startIdx < 0 ? r.total - startIdx : r.total - startIdx) * RATE) / r.sr);
-      data = E.resamplePcmChunks(r.chunks, r.total, startIdx, targetLength, MAXSEC * RATE);
+      data = E.resamplePcmChunks(r.chunks, r.total, startIdx, targetLength, Number.MAX_SAFE_INTEGER);
     }
     // Блоки AudioWorklet больше не нужны после сборки итогового буфера.
     r.chunks.length = 0;
@@ -1580,11 +1580,11 @@
       drawCurve();
 
       points.forEach(function (point, index) {
-        var time = h('input', { type: 'number', min: 0, max: 180, step: 0.01, value: point.time.toFixed(2), style: 'width:82px', 'aria-label': lane.title + ', время точки' });
+        var time = h('input', { type: 'number', min: 0, step: 0.01, value: point.time.toFixed(2), style: 'width:82px', 'aria-label': lane.title + ', время точки' });
         var value = h('input', { type: 'number', min: lane.min, max: lane.max, step: lane.step, value: point.value, style: 'width:76px', 'aria-label': lane.title + ', значение точки' });
         var remove = h('button', { class: 'sm danger', type: 'button', text: '✕', 'aria-label': 'Удалить точку ' + (index + 1) });
         function update() {
-          point.time = clamp(parseFloat(time.value) || 0, 0, 180);
+          point.time = Math.max(0, parseFloat(time.value) || 0);
           point.value = clamp(parseFloat(value.value) || 0, lane.min, lane.max);
           t.automation[lane.id] = E.normalizeAutomationPoints(points, lane.min, lane.max);
           changed(true);
@@ -1985,7 +1985,7 @@
               var slip = E.slipClipRegion(
                 sg.startSample, sg.endSample,
                 sg.segmentStartSample, sg.segmentEndSample,
-                requestedSamples, sg.startOffset, RATE, -2000, MAXSEC * 1000
+                requestedSamples, sg.startOffset, RATE, -2000, MAX_PROJECT_SECONDS * 1000
               );
               t.offset = slip.offsetMs;
               setClipRegion(t, slip.startSample, slip.endSample);
@@ -2014,7 +2014,7 @@
             g.startOffset,
             (dx / Math.max(1, g.laneWidth)) * g.projectDuration * 1000,
             -2000,
-            MAXSEC * 1000,
+            MAX_PROJECT_SECONDS * 1000,
             E.timelineSnapMs(S.bpm, $('snapGrid') ? $('snapGrid').value : 'off')
           );
           drawLane(t, cv);
@@ -2121,8 +2121,8 @@
         var snapSeconds = snapMode === 'off' ? 0.01 : E.timelineSnapMs(S.bpm, snapMode) / 1000;
         var x = clamp((ev.clientX - rect.left) / rect.width, 0, 1);
         var y = clamp((ev.clientY - rect.top) / rect.height, 0, 1);
-        var time = clamp(x * duration, 0, MAXSEC);
-        time = clamp(Math.round(time / snapSeconds) * snapSeconds, 0, MAXSEC);
+        var time = Math.max(0, x * duration);
+        time = Math.max(0, Math.round(time / snapSeconds) * snapSeconds);
         var value = definition.max - y * (definition.max - definition.min);
         value = clamp(Math.round(value / definition.step) * definition.step, definition.min, definition.max);
         if (added) {
@@ -2167,8 +2167,8 @@
         var y = clamp((ev.clientY - rect.top) / rect.height, 0, 1);
         var snapMode = $('snapGrid') ? $('snapGrid').value : 'off';
         var snapSeconds = snapMode === 'off' ? 0.01 : E.timelineSnapMs(S.bpm, snapMode) / 1000;
-        var time = clamp(x * gesture.duration, 0, MAXSEC);
-        time = clamp(Math.round(time / snapSeconds) * snapSeconds, 0, MAXSEC);
+        var time = Math.max(0, x * gesture.duration);
+        time = Math.max(0, Math.round(time / snapSeconds) * snapSeconds);
         var value = gesture.max - y * (gesture.max - gesture.min);
         value = clamp(Math.round(value / gesture.step) * gesture.step, gesture.min, gesture.max);
         var point = gesture.points[gesture.pointIndex];
@@ -2489,8 +2489,8 @@
       var endSample = clipEndSample(t);
       var nextOffset = E.duplicateClipOffsetMs(t.offset, startSample, endSample, RATE);
       var duplicateEnd = nextOffset / 1000 + startSample / RATE + trackDur(t);
-      if (!Number.isFinite(duplicateEnd) || duplicateEnd > MAXSEC + 1e-6) {
-        status('Копия выйдет за пределы проекта в 3 минуты. Сократи фрагмент или перемести исходный клип.', true);
+      if (!Number.isFinite(duplicateEnd) || duplicateEnd > MAX_PROJECT_SECONDS + 1e-6) {
+        status('Копия выходит за пределы допустимой числовой точности временной шкалы.', true);
         return;
       }
 
@@ -2717,7 +2717,7 @@
         var plan = E.planAdjacentCrossfade(
           freshRight.offset, freshLeftEnd * 1000, freshRightStart * 1000,
           clipLengthSamples(freshLeft), clipLengthSamples(freshRight),
-          Number(track.crossfadeMs) || 100, RATE, -2000, MAXSEC * 1000
+          Number(track.crossfadeMs) || 100, RATE, -2000, MAX_PROJECT_SECONDS * 1000
         );
         return { left: freshLeft, right: freshRight, active: false, fadeMs: plan.fadeMs, plan: plan };
       } catch (error) {
@@ -2750,7 +2750,7 @@
         var leftEnd = trackStartSec(pair.left) + clipLengthSamples(pair.left) / RATE;
         var nextRightStart = leftEnd - overlapSamples / RATE;
         var nextRightOffset = (nextRightStart - clipStartSample(pair.right) / RATE) * 1000;
-        if (nextRightOffset < -2000 || nextRightOffset > MAXSEC * 1000) {
+        if (nextRightOffset < -2000 || nextRightOffset > MAX_PROJECT_SECONDS * 1000) {
           throw new Error('Переход выходит за границы временной шкалы проекта.');
         }
         plan = { rightOffsetMs: nextRightOffset, fadeMs: actualFadeMs, overlapSamples: overlapSamples };
@@ -2761,7 +2761,7 @@
           trackStartSec(pair.right) * 1000,
           clipLengthSamples(pair.left),
           clipLengthSamples(pair.right),
-          desiredMs, RATE, -2000, MAXSEC * 1000
+          desiredMs, RATE, -2000, MAX_PROJECT_SECONDS * 1000
         );
       }
       pair.right.offset = plan.rightOffsetMs;
