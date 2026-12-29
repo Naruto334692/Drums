@@ -997,7 +997,7 @@
       for (var i = 0; i < d.length; i++) { var a = d[i] < 0 ? -d[i] : d[i]; if (a > p) p = a; }
       r.level = p;
       if (p > r.peak) r.peak = p;
-      if (r.total >= MAXSEC * sr + 4 * sr) setTimeout(stopRec, 0);
+      
     };
     try {
       await ensureWorklet();
@@ -2398,7 +2398,7 @@
       card.appendChild(fxPresetControls(t));
       card.style.setProperty('--tc', k.color);
       if (genKind(t)) {
-        var rep = h('input', { type: 'number', min: 1, max: Math.max(1, Math.floor(MAXSEC / unitSec(t))), value: t.repeats, inputmode: 'numeric', style: 'width:72px', 'aria-label': 'Сколько раз повторить' });
+        var rep = h('input', { type: 'number', min: 1, max: Number.MAX_SAFE_INTEGER, value: t.repeats, inputmode: 'numeric', style: 'width:72px', 'aria-label': 'Сколько раз повторить' });
         rep.addEventListener('change', function () {
           t.repeats = parseInt(rep.value, 10) || 1;
           clampRepeats(t);
@@ -3488,7 +3488,7 @@
       computePeaks(t);
       changed(true, t.id);
       closePanel();
-      status('Файл «' + name + '»' + (metadataArtist ? ' · ' + metadataArtist : '') + (metadataAlbum ? ' · ' + metadataAlbum : '') + ' добавлен' + (cut ? ' (взяты первые 3 минуты)' : '') + '.');
+      status('Файл «' + name + '»' + (metadataArtist ? ' · ' + metadataArtist : '') + (metadataAlbum ? ' · ' + metadataAlbum : '') + ' добавлен' + (cut ? ' (импорт был ограничен доступной памятью)' : '') + '.');
     } catch (e) {
       // Не оставляем большие временные буферы достижимыми после ошибки.
       ab = null;
@@ -3756,7 +3756,7 @@
     try {
       status('Собираю WAV дорожки «' + track.name + '»…');
       var rendered = srcOf(track);
-      // Export every sample in the clip; MAXSEC is only an analysis/recording guard.
+      // Export every sample in the clip; MAX_PROJECT_SECONDS is only an analysis/recording guard.
       var frames = Math.min(Math.floor(rendered.play), rendered.L.length);
       if (!Number.isSafeInteger(frames) || frames < 1) throw new Error('В дорожке нет аудиоданных для экспорта.');
       var exportBytes = 44 + E.wavInfoChunkByteLength({ title: track.name, artist: track.artist, album: track.album }) + frames * 4;
