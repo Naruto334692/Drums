@@ -20,6 +20,7 @@ class NativeMusicMasterAudio final
   double requestedBufferFrames(jsi::Runtime& runtime);
   double framesPerBurst(jsi::Runtime& runtime);
   double bufferCapacityFrames(jsi::Runtime& runtime);
+  bool bufferTunerAvailable(jsi::Runtime& runtime);
   double activeVoiceCount(jsi::Runtime& runtime);
   double currentFrame(jsi::Runtime& runtime);
   double estimatedLatencyMs(jsi::Runtime& runtime);

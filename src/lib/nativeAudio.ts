@@ -20,6 +20,7 @@ export interface NativeAudioDiagnostics {
   requestedBufferFrames: number | null;
   framesPerBurst: number | null;
   bufferCapacityFrames: number | null;
+  bufferTunerAvailable: boolean | null;
 }
 
 export function getNativeAudioDiagnostics(): NativeAudioDiagnostics {

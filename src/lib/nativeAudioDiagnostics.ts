@@ -9,6 +9,7 @@ export interface NativeAudioDiagnosticsPort {
   requestedBufferFrames?(): number;
   framesPerBurst?(): number;
   bufferCapacityFrames?(): number;
+  bufferTunerAvailable?(): boolean;
   callbackCount?(): number;
   processedFrames?(): number;
   silenceFrames?(): number;
@@ -27,6 +28,7 @@ export interface NativeAudioDiagnosticsSnapshot {
   requestedBufferFrames: number | null;
   framesPerBurst: number | null;
   bufferCapacityFrames: number | null;
+  bufferTunerAvailable: boolean | null;
 }
 
 export interface NativeAudioStatusSnapshot {
@@ -65,6 +67,16 @@ function readCounter(read: () => number): number | null {
   }
 }
 
+function readOptionalBoolean(read?: () => boolean): boolean | null {
+  try {
+    if (typeof read !== 'function') return null;
+    const value = read();
+    return typeof value === 'boolean' ? value : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Diagnostic metrics are best-effort: a missing/unsupported native metric must
  * never crash the lesson UI or change the WAV playback path.
@@ -83,6 +95,7 @@ export function readNativeAudioDiagnostics(
     requestedBufferFrames: null,
     framesPerBurst: null,
     bufferCapacityFrames: null,
+    bufferTunerAvailable: null,
   };
   const optionalCounter = (read?: () => number): number | null =>
     typeof read === 'function' ? readCounter(() => read.call(native)) : null;
@@ -97,6 +110,7 @@ export function readNativeAudioDiagnostics(
     requestedBufferFrames: optionalCounter(native.requestedBufferFrames),
     framesPerBurst: optionalCounter(native.framesPerBurst),
     bufferCapacityFrames: optionalCounter(native.bufferCapacityFrames),
+    bufferTunerAvailable: readOptionalBoolean(native.bufferTunerAvailable?.bind(native)),
   };
 }
 
