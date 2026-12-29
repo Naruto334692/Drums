@@ -146,10 +146,10 @@ def read_callback_health(screen_text: str) -> dict[str, int | None]:
 def read_stream_buffer_diagnostics(screen_text: str) -> dict[str, int | None]:
     """Read requested/applied Oboe buffer sizing and stream capacity from the UI."""
     patterns = {
-        "applied_buffer_frames": r"буфер\\s+(\\d+)\\s+кадров",
-        "requested_buffer_frames": r"запрошено\\s+(\\d+)\\s+кадров",
-        "frames_per_burst": r"framesPerBurst\\s+(\\d+)",
-        "buffer_capacity_frames": r"capacity\\s+(\\d+)\\s+кадров",
+        "applied_buffer_frames": r"буфер\s+(\d+)\s+кадров",
+        "requested_buffer_frames": r"запрошено\s+(\d+)\s+кадров",
+        "frames_per_burst": r"framesPerBurst\s+(\d+)",
+        "buffer_capacity_frames": r"capacity\s+(\d+)\s+кадров",
     }
     result: dict[str, int | None] = {}
     for key, pattern in patterns.items():
@@ -556,6 +556,16 @@ def main() -> int:
         final_text, _ = dump_ui()
         details["final_status"] = final_text[-2500:]
         details["buffer_diagnostics"] = read_stream_buffer_diagnostics(final_text)
+        buffer_diagnostics = details["buffer_diagnostics"]
+        required_buffer_metrics = (
+            "applied_buffer_frames", "requested_buffer_frames",
+            "frames_per_burst", "buffer_capacity_frames",
+        )
+        if any(buffer_diagnostics.get(key) is None or buffer_diagnostics[key] <= 0
+               for key in required_buffer_metrics):
+            return fail("Oboe stream buffer sizing metrics are missing or invalid.", details)
+        if buffer_diagnostics["applied_buffer_frames"] > buffer_diagnostics["buffer_capacity_frames"]:
+            return fail("Reported Oboe buffer size exceeds the stream capacity.", details)
         callback_health = read_callback_health(final_text)
         details["callback_health"] = callback_health
         if (
