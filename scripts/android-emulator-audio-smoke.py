@@ -309,6 +309,7 @@ def main() -> int:
                 safe_y_max = min(bottom - 8, safe_touch_bottom - 8)
                 if safe_y_min > safe_y_max:
                     return False
+                parent_center_y = (top + bottom) // 2
                 label = re.fullmatch(
                     r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]",
                     candidate.get("matched_bounds", ""),
@@ -317,13 +318,16 @@ def main() -> int:
                     lx1, ly1, lx2, ly2 = map(int, label.groups())
                     label_center_x = (lx1 + lx2) // 2
                     label_center_y = (ly1 + ly2) // 2
-                    # The target point must be on the actual note label, not
-                    # in empty padding at the top of its clickable parent.
+                    # The accessibility label must belong to this key, while
+                    # the actual point is the clickable parent's center. This
+                    # avoids TextView glyph hit-testing differences between
+                    # natural and sharp note labels.
                     return (
                         left <= label_center_x < right and
-                        safe_y_min <= label_center_y <= safe_y_max
+                        top <= label_center_y < bottom and
+                        safe_y_min <= parent_center_y <= safe_y_max
                     )
-                return safe_y_min <= safe_y_max
+                return safe_y_min <= parent_center_y <= safe_y_max
 
             while (key_node is None or not tap_bounds_are_safe(key_node)) and scroll_attempts < 5:
                 # Short vertical swipe in the center gutter: move the target
@@ -387,23 +391,21 @@ def main() -> int:
                         "screen_height": screen_height,
                     },
                 )
-            # Tap the label itself only after its center has been scrolled
-            # above the system gesture exclusion. Tapping the parent center
-            # can land on Android's gesture indicator; tapping the parent's
-            # upper padding can miss the intended label hit target.
+            # Use the center of the clickable parent after verifying that
+            # this exact point is above Android's gesture-navigation guard.
+            # The label bounds identify the intended key, but tapping the
+            # TextView glyph itself can behave differently for sharp-note
+            # labels across Android accessibility implementations.
             label_bounds = re.fullmatch(
                 r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]",
                 key_node.get("matched_bounds", ""),
             )
+            label_center_y = None
             if label_bounds:
                 lx1, ly1, lx2, ly2 = map(int, label_bounds.groups())
-                label_center_x = (lx1 + lx2) // 2
                 label_center_y = (ly1 + ly2) // 2
-                x = label_center_x if x1 <= label_center_x < x2 else (x1 + x2) // 2
-                y = min(max(label_center_y, safe_y_min), safe_y_max)
-            else:
-                x = (x1 + x2) // 2
-                y = (y1 + y2) // 2
+            x = (x1 + x2) // 2
+            y = min(max((y1 + y2) // 2, safe_y_min), safe_y_max)
 
             press_duration_ms = 30000
             details.setdefault("press_samples", [])
@@ -427,7 +429,8 @@ def main() -> int:
                 "x": x,
                 "y": y,
                 "bounds_center_y": (y1 + y2) // 2,
-                "label_center_y": (label_center_y if label_bounds else None),
+                "label_center_y": label_center_y,
+                "tap_strategy": "clickable_parent_center",
                 "safe_bottom_px": safe_bottom_px,
                 "gesture_exclusion_px": gesture_exclusion_px,
                 "safe_touch_bottom": safe_touch_bottom,
