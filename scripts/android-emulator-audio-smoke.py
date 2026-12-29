@@ -372,28 +372,24 @@ def main() -> int:
                         "screen_height": screen_height,
                     },
                 )
-            # Tap the actual note label inside its clickable ancestor, not
-            # the ancestor's empty top padding. The previous point landed only
-            # 11 px above the label for the bottom row and intermittently missed
-            # C-sharp despite the parent Button being clickable.
+            # Android's centered gesture-navigation indicator overlaps the
+            # C♯4 accessibility label on this AVD (confirmed by the captured
+            # screenshot). Keep X aligned to the note label, but move Y into
+            # the lower safe interior of the clickable parent Button so the
+            # indicator cannot consume the touch. This remains inside the
+            # Pressable bounds and above the system navigation exclusion.
             label_bounds = re.fullmatch(
                 r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]",
                 key_node.get("matched_bounds", ""),
             )
             if label_bounds:
-                lx1, ly1, lx2, ly2 = map(int, label_bounds.groups())
+                lx1, _, lx2, _ = map(int, label_bounds.groups())
                 label_center_x = (lx1 + lx2) // 2
-                label_center_y = (ly1 + ly2) // 2
-                if x1 <= label_center_x < x2 and y1 <= label_center_y < y2:
-                    x = label_center_x
-                    center_y = label_center_y
-                else:
-                    x = (x1 + x2) // 2
-                    center_y = (y1 + y2) // 2
+                x = label_center_x if x1 <= label_center_x < x2 else (x1 + x2) // 2
             else:
                 x = (x1 + x2) // 2
-                center_y = (y1 + y2) // 2
-            y = min(max(center_y, safe_y_min), safe_y_max)
+            parent_center_y = (y1 + y2) // 2
+            y = min(max(parent_center_y, safe_y_min), safe_y_max)
 
             press_duration_ms = 30000
             details.setdefault("press_samples", [])
