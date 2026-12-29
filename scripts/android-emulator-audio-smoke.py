@@ -280,7 +280,10 @@ def main() -> int:
         # navigation zone. Scroll the key container upward before holding
         # any key whose clickable bounds approach that system-owned strip.
         safe_bottom_px = max(72, int(screen_height * 0.04))
-        gesture_exclusion_px = max(200, int(screen_height * 0.12))
+        # Android's gesture strip is much smaller than 12% of the screen.
+        # A 120 px guard (~40 dp on the API 35 AVD) avoids the bottom gesture
+        # zone without pushing the keyboard label itself outside the safe area.
+        gesture_exclusion_px = max(120, int(screen_height * 0.06))
         safe_touch_bottom = screen_height - gesture_exclusion_px
 
         for note in expected_notes:
@@ -369,8 +372,27 @@ def main() -> int:
                         "screen_height": screen_height,
                     },
                 )
-            x = (x1 + x2) // 2
-            center_y = (y1 + y2) // 2
+            # Tap the actual note label inside its clickable ancestor, not
+            # the ancestor's empty top padding. The previous point landed only
+            # 11 px above the label for the bottom row and intermittently missed
+            # C-sharp despite the parent Button being clickable.
+            label_bounds = re.fullmatch(
+                r"\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]",
+                key_node.get("matched_bounds", ""),
+            )
+            if label_bounds:
+                lx1, ly1, lx2, ly2 = map(int, label_bounds.groups())
+                label_center_x = (lx1 + lx2) // 2
+                label_center_y = (ly1 + ly2) // 2
+                if x1 <= label_center_x < x2 and y1 <= label_center_y < y2:
+                    x = label_center_x
+                    center_y = label_center_y
+                else:
+                    x = (x1 + x2) // 2
+                    center_y = (y1 + y2) // 2
+            else:
+                x = (x1 + x2) // 2
+                center_y = (y1 + y2) // 2
             y = min(max(center_y, safe_y_min), safe_y_max)
 
             press_duration_ms = 30000
