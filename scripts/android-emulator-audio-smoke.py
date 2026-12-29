@@ -377,7 +377,7 @@ def main() -> int:
             # 11 px above the label for the bottom row and intermittently missed
             # C-sharp despite the parent Button being clickable.
             label_bounds = re.fullmatch(
-                r"\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]",
+                r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]",
                 key_node.get("matched_bounds", ""),
             )
             if label_bounds:
