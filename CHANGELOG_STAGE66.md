@@ -46,3 +46,11 @@
 - По отчёту Run #487: Oboe 48 kHz, фактический буфер 1,920 кадров / 40 ms, latency estimate 110.8 ms, xrun=0, callback_failures=0, stream_errors=0, silence_frames=0. Это не доказывает ошибку DSP; проблема остаётся в доставке касания или UI-состоянии C♯4.
 - Новый коммит `e50675c496b5b9e9088d5f75bedb5f21d4723228`: после прокрутки тест проверяет безопасность центра кликабельного родителя и использует именно его центр вместо центра TextView подписи. В JSON диагностики добавлено `tap_strategy=clickable_parent_center`.
 - Следующая приёмка: `py_compile`, затем Android API 35 smoke на 12/12 note-on и 12/12 note-off, без зависших голосов. Пока результат не подтверждён.
+
+## Run #489 — диагностика доставки касания в обработчик клавиши (29.12.2026)
+- APK job завершился SUCCESS (67/67 шагов); Android API 35 smoke завершился FAILURE на C♯4.
+- Отчёт: C4 note-on/note-off PASS; C♯4 пять раз selected=false / active_voices=0 при координате касания (541,1507), внутри accessibility-кнопки `[379,1408][703,1607]`. Отклонение от системной навигации исключено геометрически.
+- Oboe: callback_count=3754, processed_frames=1889280, silence_frames=0, callback_failures=0, stream_errors=0; AudioFlinger parsed xrun=1; оценка latency 128.2 ms. Показания относятся к Android API 35 emulator.
+- Сборка прошла все проверки, включая native C++/DSP, WAV уроки, fallback, minute soak и Android package; итоговый workflow FAILURE только из-за emulator smoke. npm audit review и двухчасовой soak пропущены.
+- Коммит `ac83ee6a5b6ca5f7c8eb4e6519472414bebc7f6d`: в smoke mode добавлена видимая/accessible диагностика `Последнее касание клавиши`, обновляемая в самом начале `noteOn()`. Следующий прогон покажет, дошло ли касание C♯4 до JS-обработчика или потерялось на уровне React Native hit testing.
+- Это диагностическое изменение, а не исправление подтверждённой причины. Приёмка 12/12 остаётся невыполненной.
