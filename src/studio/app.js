@@ -259,8 +259,8 @@
       : clipLengthSamples(t);
     var pitchSemitones = fx.pitchSemitones || 0;
     var pitchedSamples = E.pitchShiftLength(baseSamples, pitchSemitones);
-    var base = Math.min(MAXSEC, pitchedSamples / RATE);
-    return Math.min(MAXSEC, base + effectTailSec(t));
+    var base = pitchedSamples / RATE;
+    return base + effectTailSec(t);
   }
   function trackEnd(t) { return trackStartSec(t) + trackDur(t); }
   function projDur() {
@@ -270,7 +270,7 @@
       // Оставляем на таймлайне место под скрытый хвост исходника, чтобы его можно было вернуть.
       if (t.L) m = Math.max(m, t.offset / 1000 + clipSegmentEndSample(t) / RATE);
     });
-    return Math.min(MAXSEC, Math.ceil(m * 10) / 10);
+    return Math.ceil(m * 10) / 10;
   }
   function clampRepeats(t) {
     var u = unitSec(t);
@@ -508,7 +508,7 @@
       var playbackLengthBeforePitch = play;
       var pitched = E.applyPitchShift(L, R, fx.pitchSemitones);
       L = pitched.L; R = pitched.R !== null ? pitched.R : R;
-      play = E.scalePlaybackLength(sourceLengthBeforePitch, playbackLengthBeforePitch, L.length, MAXSEC * RATE);
+      play = E.scalePlaybackLength(sourceLengthBeforePitch, playbackLengthBeforePitch, L.length, Math.floor(0xffffffff / 4));
     }
     // Шумовой гейт — до EQ, чтобы убирать фоновый шум ещё до обработки
     if (fx.gateThreshold != null && fx.gateThreshold > -79) {
