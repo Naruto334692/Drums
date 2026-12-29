@@ -371,7 +371,7 @@ async function main() {
   {
     ok('Перемещение клипа: привязка к шагу 10 мс', moveTrackOffset(120, 25) === 150);
     ok('Перемещение клипа: соблюдает левую границу проекта', moveTrackOffset(-1900, -500) === -2000);
-    ok('Перемещение клипа: ограничивает правую границу проекта', moveTrackOffset(179990, 1000) === 180000);
+    ok('Перемещение клипа: проходит отметку 3 минут без искусственного ограничения', moveTrackOffset(179990, 1000) > 180000);
     const aL = Float32Array.from([0.1, 0.2, 0.3]);
     const aR = Float32Array.from([-0.1, -0.2, -0.3]);
     const bL = Float32Array.from([0.4, 0.5]);
@@ -769,8 +769,8 @@ async function main() {
       scalePlaybackLength(RATE, RATE * 4, RATE / 2, RATE * 180) === RATE * 2);
     ok('Sync: импортированный трек масштабируется вместе с новым PCM',
       scalePlaybackLength(RATE, RATE, RATE * 2, RATE * 180) === RATE * 2);
-    ok('Sync: пересчитанная длительность ограничивается MAXSEC',
-      scalePlaybackLength(RATE, RATE * 180, RATE * 2, RATE * 180) === RATE * 180);
+    ok('Sync: транспонирование сохраняет воспроизведение длиннее 3 минут',
+      scalePlaybackLength(RATE, RATE * 180, RATE * 2, Number.MAX_SAFE_INTEGER) === RATE * 360);
     ok('Sync: четыре цикла сохраняются после понижения на октаву',
       scalePlaybackLength(RATE, RATE * 4, RATE * 2, RATE * 180) === RATE * 8);
     ok('Sync: компактный циклический PCM и полная область воспроизведения масштабируются одинаково',
