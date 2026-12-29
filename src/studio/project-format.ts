@@ -4,10 +4,10 @@
  */
 export const STUDIO_PROJECT_FORMAT = 'music-master-ai-studio-project';
 export const STUDIO_PROJECT_VERSION = 2;
-export const MAX_PROJECT_FILE_BYTES = 100 * 1024 * 1024;
-export const MAX_PROJECT_AUDIO_BYTES = 64 * 1024 * 1024;
+export const MAX_PROJECT_FILE_BYTES = 350 * 1024 * 1024;
+export const MAX_PROJECT_AUDIO_BYTES = 256 * 1024 * 1024;
 export const MAX_PROJECT_TRACKS = 64;
-export const MAX_PROJECT_SECONDS = 180;
+export const MAX_PROJECT_SECONDS = Number.MAX_SAFE_INTEGER / 1000;
 /** Минимальный сдвиг дорожки совпадает с ползунком студии «Сдвиг». */
 export const MIN_PROJECT_OFFSET_MS = -2000;
 export const PROJECT_SAMPLE_RATE = 44100;
@@ -131,7 +131,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 export function parseStudioProjectText(raw: string): ParsedStudioProject {
   if (typeof raw !== 'string' || raw.length < 2 || raw.length > MAX_PROJECT_FILE_BYTES) {
-    return fail('Файл проекта пустой или превышает лимит 100 МБ.');
+    return fail('Файл проекта пустой или превышает безопасный лимит 350 МБ.');
   }
 
   let root: unknown;
@@ -228,10 +228,8 @@ export function parseStudioProjectText(raw: string): ParsedStudioProject {
         if (rightBytes && rightBytes !== leftBytes) return fail(`Стереоканалы исходника «${name}» имеют разную длину.`);
         totalAudioBytes += leftBytes + rightBytes;
         if (totalAudioBytes > MAX_PROJECT_AUDIO_BYTES) {
-          return fail('Суммарный размер исходных аудиоданных превышает безопасный лимит 64 МБ.');
+          return fail('Суммарный размер исходных аудиоданных превышает безопасный лимит 256 МБ.');
         }
-        const maxBytesPerChannel = MAX_PROJECT_SECONDS * PROJECT_SAMPLE_RATE * 4;
-        if (leftBytes > maxBytesPerChannel) return fail(`Исходник «${name}» длиннее 3 минут.`);
         const decoded = {
           L: decodeFloat32(pair.L, `${audioKey}.L`),
           R: rightBytes ? decodeFloat32(pair.R as string, `${audioKey}.R`) : null,
