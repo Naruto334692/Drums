@@ -276,14 +276,12 @@ def main() -> int:
         # Keep scrolling away from Android's left/right edge-back gestures.
         scroll_x = screen_width // 2
 
-        # The bottom keyboard row can extend behind Android's gesture
-        # navigation zone. Scroll the key container upward before holding
-        # any key whose clickable bounds approach that system-owned strip.
+        # The centered Android gesture-navigation indicator can overlap a
+        # keyboard label even when the clickable tile itself extends far above
+        # the bottom edge. Keep the *label center* above a conservative guard;
+        # if it is not, scroll the page upward before sending the touch.
         safe_bottom_px = max(72, int(screen_height * 0.04))
-        # Android's gesture strip is much smaller than 12% of the screen.
-        # A 120 px guard (~40 dp on the API 35 AVD) avoids the bottom gesture
-        # zone without pushing the keyboard label itself outside the safe area.
-        gesture_exclusion_px = max(120, int(screen_height * 0.06))
+        gesture_exclusion_px = max(230, int(screen_height * 0.12))
         safe_touch_bottom = screen_height - gesture_exclusion_px
 
         for note in expected_notes:
@@ -309,14 +307,31 @@ def main() -> int:
                 # row even though its upper half is safely touchable.
                 safe_y_min = top + max(8, int(key_height * 0.15))
                 safe_y_max = min(bottom - 8, safe_touch_bottom - 8)
+                if safe_y_min > safe_y_max:
+                    return False
+                label = re.fullmatch(
+                    r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]",
+                    candidate.get("matched_bounds", ""),
+                )
+                if label:
+                    lx1, ly1, lx2, ly2 = map(int, label.groups())
+                    label_center_x = (lx1 + lx2) // 2
+                    label_center_y = (ly1 + ly2) // 2
+                    # The target point must be on the actual note label, not
+                    # in empty padding at the top of its clickable parent.
+                    return (
+                        x1 <= label_center_x < x2 and
+                        safe_y_min <= label_center_y <= safe_y_max
+                    )
                 return safe_y_min <= safe_y_max
 
             while (key_node is None or not tap_bounds_are_safe(key_node)) and scroll_attempts < 5:
-                # Swipe in the left gutter, away from the clickable keyboard.
+                # Short vertical swipe in the center gutter: move the target
+                # label above the gesture indicator without a large page jump.
                 run([
                     "shell", "input", "swipe",
-                    str(scroll_x), str(int(screen_height * 0.68)),
-                    str(scroll_x), str(int(screen_height * 0.28)), "450",
+                    str(scroll_x), str(int(screen_height * 0.62)),
+                    str(scroll_x), str(int(screen_height * 0.50)), "350",
                 ])
                 time.sleep(0.35)
                 screen_text, nodes = dump_ui()
@@ -372,24 +387,23 @@ def main() -> int:
                         "screen_height": screen_height,
                     },
                 )
-            # Android's centered gesture-navigation indicator overlaps the
-            # C♯4 accessibility label on this AVD (confirmed by the captured
-            # screenshot). Keep X aligned to the note label, but move Y into
-            # the lower safe interior of the clickable parent Button so the
-            # indicator cannot consume the touch. This remains inside the
-            # Pressable bounds and above the system navigation exclusion.
+            # Tap the label itself only after its center has been scrolled
+            # above the system gesture exclusion. Tapping the parent center
+            # can land on Android's gesture indicator; tapping the parent's
+            # upper padding can miss the intended label hit target.
             label_bounds = re.fullmatch(
                 r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]",
                 key_node.get("matched_bounds", ""),
             )
             if label_bounds:
-                lx1, _, lx2, _ = map(int, label_bounds.groups())
+                lx1, ly1, lx2, ly2 = map(int, label_bounds.groups())
                 label_center_x = (lx1 + lx2) // 2
+                label_center_y = (ly1 + ly2) // 2
                 x = label_center_x if x1 <= label_center_x < x2 else (x1 + x2) // 2
+                y = min(max(label_center_y, safe_y_min), safe_y_max)
             else:
                 x = (x1 + x2) // 2
-            parent_center_y = (y1 + y2) // 2
-            y = min(max(parent_center_y, safe_y_min), safe_y_max)
+                y = (y1 + y2) // 2
 
             press_duration_ms = 30000
             details.setdefault("press_samples", [])
@@ -412,7 +426,8 @@ def main() -> int:
                 "description": key_node.get("description"),
                 "x": x,
                 "y": y,
-                "bounds_center_y": parent_center_y,
+                "bounds_center_y": (y1 + y2) // 2,
+                "label_center_y": (label_center_y if label_bounds else None),
                 "safe_bottom_px": safe_bottom_px,
                 "gesture_exclusion_px": gesture_exclusion_px,
                 "safe_touch_bottom": safe_touch_bottom,
