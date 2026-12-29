@@ -145,6 +145,11 @@ check('Импорт отклоняет отрицательную длитель
   rejects(documentWith({ '1': { L: pcm, R: pcm } }, [{ ...baseTrack, fadeInMs: -1 }])));
 check('Импорт отклоняет Fade выше безопасного лимита 3000 мс',
   rejects(documentWith({ '1': { L: pcm, R: pcm } }, [{ ...baseTrack, fadeOutMs: 3001 }])));
+const beyondThreeMinutesProject = parseStudioProjectText(documentWith({ '1': { L: pcm, R: pcm } }, [
+  { ...baseTrack, offset: 181_000 },
+]));
+check('Резервная копия принимает дорожку с позицией позже трёх минут',
+  beyondThreeMinutesProject.meta.tracks[0].offset === 181_000);
 const negativeOffsetProject = parseStudioProjectText(documentWith({ '1': { L: pcm, R: pcm } }, [
   { ...baseTrack, offset: MIN_PROJECT_OFFSET_MS },
 ]));
