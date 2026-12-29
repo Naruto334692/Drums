@@ -297,7 +297,7 @@ def main() -> int:
                 )
                 if not candidate_bounds:
                     return False
-                _, top, _, bottom = map(int, candidate_bounds.groups())
+                left, top, right, bottom = map(int, candidate_bounds.groups())
                 key_height = bottom - top
                 if key_height < 24:
                     return False
@@ -320,7 +320,7 @@ def main() -> int:
                     # The target point must be on the actual note label, not
                     # in empty padding at the top of its clickable parent.
                     return (
-                        x1 <= label_center_x < x2 and
+                        left <= label_center_x < right and
                         safe_y_min <= label_center_y <= safe_y_max
                     )
                 return safe_y_min <= safe_y_max
