@@ -39,3 +39,10 @@
 - Это могло вызвать `UnboundLocalError` перед первой проверкой note-on, независимо от исправленного положения C♯4.
 - Commit `0b371f58f0c010fdf11b6889b03483905d423baf` исправляет область видимости: границы `left/right` теперь читаются непосредственно из `candidate["tap_bounds"]`; проверка центра метки использует эти локальные значения.
 - Следующий CI должен пройти `py_compile`, затем Android Oboe smoke. Приёмка остаётся неизменной: 12/12 note-on, 12/12 note-off, 0 зависших голосов. Результат ещё не подтверждён.
+
+## Run #487 — C♯4 hit-target regression (29.12.2026)
+- Release APK job завершился SUCCESS; GitHub artifacts: `music-master-apk` (26,512,363 bytes) и `music-master-source` (1,191,415 bytes).
+- Android API 35 загрузился; `py_compile` прошёл. В smoke-test C4 подтвердил note-on/note-off, но C♯4 не включила голос; тест остановился до остальных 11 клавиш.
+- По отчёту Run #487: Oboe 48 kHz, фактический буфер 1,920 кадров / 40 ms, latency estimate 110.8 ms, xrun=0, callback_failures=0, stream_errors=0, silence_frames=0. Это не доказывает ошибку DSP; проблема остаётся в доставке касания или UI-состоянии C♯4.
+- Новый коммит `e50675c496b5b9e9088d5f75bedb5f21d4723228`: после прокрутки тест проверяет безопасность центра кликабельного родителя и использует именно его центр вместо центра TextView подписи. В JSON диагностики добавлено `tap_strategy=clickable_parent_center`.
+- Следующая приёмка: `py_compile`, затем Android API 35 smoke на 12/12 note-on и 12/12 note-off, без зависших голосов. Пока результат не подтверждён.
