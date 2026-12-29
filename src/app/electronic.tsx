@@ -38,14 +38,15 @@ export default function ElectronicScreen() {
   const statusRefreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // The smoke test reads accessibility state from UiAutomator. Avoid periodic
-  // telemetry-driven accessibility events in that mode, but refresh the native
-  // voice count once after each note transition.
+  // telemetry-driven accessibility events in that mode, but refresh stream and
+  // callback-health counters once after each note transition.
   const refreshSmokeStatus = () => {
     if (!smokeTestMode) return;
     if (statusRefreshTimer.current !== null) clearTimeout(statusRefreshTimer.current);
     statusRefreshTimer.current = setTimeout(() => {
       statusRefreshTimer.current = null;
       setStatus(getNativeAudioStatus());
+      setDiagnostics(getNativeAudioDiagnostics());
     },350);
   };
 

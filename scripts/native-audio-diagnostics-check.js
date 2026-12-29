@@ -94,9 +94,10 @@ check('invalid native stream status is rejected before it reaches lesson startup
   diagnostics.includes('Number.isSafeInteger(sampleRateHz)') &&
   diagnostics.includes('Number.isSafeInteger(currentFrame)') &&
   diagnostics.includes('return unavailableStatus();'));
-check('electronic keyboard refreshes diagnostics periodically',
+check('electronic keyboard refreshes diagnostics after smoke-test note transitions and periodically in normal mode',
   screen.includes('getNativeAudioDiagnostics()') &&
   screen.includes('setDiagnostics(getNativeAudioDiagnostics())') &&
+  screen.includes('callback-health counters once after each note transition') &&
   screen.includes('Оценка задержки Oboe') &&
   screen.includes('срывов буфера') &&
   screen.includes('обработано кадров') &&

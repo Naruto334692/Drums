@@ -127,6 +127,22 @@ def is_keyboard_screen(screen_text: str) -> bool:
     return has_audio_status and has_key_label
 
 
+def read_callback_health(screen_text: str) -> dict[str, int | None]:
+    """Read software callback counters rendered by the local diagnostics panel."""
+    patterns = {
+        "callback_count": r"callback:\s*(\d+)",
+        "processed_frames": r"обработано кадров:\s*(\d+)",
+        "silence_frames": r"кадров аварийной тишины:\s*(\d+)",
+        "callback_failures": r"ошибок callback:\s*(\d+)",
+        "stream_errors": r"ошибок потока:\s*(\d+)",
+    }
+    result: dict[str, int | None] = {}
+    for key, pattern in patterns.items():
+        match = re.search(pattern, screen_text, re.IGNORECASE)
+        result[key] = int(match.group(1)) if match else None
+    return result
+
+
 def fail(message: str, details: dict) -> int:
     try:
         details["logcat_tail"] = run(["logcat", "-d", "-t", "800"], timeout=20, check=False)[-16000:]
@@ -399,6 +415,7 @@ def main() -> int:
                     "sample": sample_index + 1,
                     "selected": selected,
                     "active_voices": voice_count,
+                    **read_callback_health(on_text),
                     "swipe_process_running": press.poll() is None,
                     "matched_bounds": key_node.get("matched_bounds"),
                     "tap_bounds": key_node.get("tap_bounds"),
@@ -477,6 +494,7 @@ def main() -> int:
                     "sample": release_sample_index + 1,
                     "active_voices": voice_count,
                     "selected": selected_after_up,
+                    **read_callback_health(release_text),
                     "dump_elapsed_ms": release_dump_ms,
                     "press_returncode": press.returncode,
                 })
@@ -519,7 +537,21 @@ def main() -> int:
         if not pid:
             return fail("Приложение завершилось после тестирования клавиш.", details)
         details["pid"] = pid
-        details["final_status"] = dump_ui()[0][-2000:]
+        final_text, _ = dump_ui()
+        details["final_status"] = final_text[-2500:]
+        callback_health = read_callback_health(final_text)
+        details["callback_health"] = callback_health
+        if (
+            callback_health["callback_count"] is None or callback_health["callback_count"] <= 0 or
+            callback_health["processed_frames"] is None or callback_health["processed_frames"] <= 0 or
+            callback_health["silence_frames"] != 0 or
+            callback_health["callback_failures"] != 0 or
+            callback_health["stream_errors"] != 0
+        ):
+            return fail(
+                "Oboe callback health counters are missing or report a callback/stream error.",
+                details,
+            )
         details["result"] = "PASS"
         REPORT.write_text(json.dumps(details, ensure_ascii=False, indent=2), encoding="utf-8")
         print("ANDROID_EMULATOR_AUDIO_SMOKE_RESULT " + json.dumps({

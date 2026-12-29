@@ -14,3 +14,8 @@
 - `silenceFrames` counts only frames explicitly zero-filled after a callback failure; it is not a measurement of ordinary intentional musical silence.
 - `processedFrames` counts successful software rendering/mixing, not proof that the device emitted an audible signal.
 - These counters measure software callback health, not acoustic latency.
+
+## Android emulator verification
+- The smoke-test route now refreshes callback-health counters after each note transition without re-enabling periodic UI polling.
+- The smoke report records callback invocations, successfully processed frames, fallback-silence frames, callback failures, and stream errors.
+- The emulator smoke passes only when callback and processed-frame counters are positive and all silence/error counters remain zero.
