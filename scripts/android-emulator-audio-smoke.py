@@ -318,14 +318,15 @@ def main() -> int:
                     lx1, ly1, lx2, ly2 = map(int, label.groups())
                     label_center_x = (lx1 + lx2) // 2
                     label_center_y = (ly1 + ly2) // 2
-                    # The accessibility label must belong to this key, while
-                    # the actual point is the clickable parent's center. This
-                    # avoids TextView glyph hit-testing differences between
-                    # natural and sharp note labels.
+                    # Android's gesture-navigation pill can overlap the
+                    # clickable parent's geometric center (notably the middle
+                    # C♯ key). Prefer the center of the visible key label,
+                    # which is still inside the clickable parent and above
+                    # the system gesture area.
                     return (
                         left <= label_center_x < right and
                         top <= label_center_y < bottom and
-                        safe_y_min <= parent_center_y <= safe_y_max
+                        safe_y_min <= label_center_y <= safe_y_max
                     )
                 return safe_y_min <= parent_center_y <= safe_y_max
 
@@ -376,8 +377,8 @@ def main() -> int:
                     **details, "tap_bounds": key_node["tap_bounds"],
                 })
 
-            # The full clickable tile has already been scrolled clear of
-            # gesture navigation. Keep the point away from the tile edges.
+            # The visible key label is the safest stable point: it lies inside the
+            # clickable tile while avoiding the gesture-navigation pill.
             safe_y_min = y1 + max(8, int(key_height * 0.15))
             safe_y_max = min(y2 - 8, safe_touch_bottom - 8)
             if safe_y_min > safe_y_max:
@@ -391,21 +392,24 @@ def main() -> int:
                         "screen_height": screen_height,
                     },
                 )
-            # Use the center of the clickable parent after verifying that
-            # this exact point is above Android's gesture-navigation guard.
-            # The label bounds identify the intended key, but tapping the
-            # TextView glyph itself can behave differently for sharp-note
-            # labels across Android accessibility implementations.
+            # Use the center of the visible key label after verifying that it remains
+            # inside the clickable parent and above Android's gesture guard.
             label_bounds = re.fullmatch(
                 r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]",
                 key_node.get("matched_bounds", ""),
             )
+            label_center_x = None
             label_center_y = None
             if label_bounds:
                 lx1, ly1, lx2, ly2 = map(int, label_bounds.groups())
+                label_center_x = (lx1 + lx2) // 2
                 label_center_y = (ly1 + ly2) // 2
-            x = (x1 + x2) // 2
-            y = min(max((y1 + y2) // 2, safe_y_min), safe_y_max)
+            # Keep the touch point on the visible key label, not at the
+            # parent's lower center where Android's navigation pill can steal
+            # the gesture. The label is verified to be inside the parent.
+            x = label_center_x if label_center_x is not None else (x1 + x2) // 2
+            preferred_y = label_center_y if label_center_y is not None else (y1 + y2) // 2
+            y = min(max(preferred_y, safe_y_min), safe_y_max)
 
             press_duration_ms = 30000
             details.setdefault("press_samples", [])
@@ -430,7 +434,7 @@ def main() -> int:
                 "y": y,
                 "bounds_center_y": (y1 + y2) // 2,
                 "label_center_y": label_center_y,
-                "tap_strategy": "clickable_parent_center",
+                "tap_strategy": "visible_key_label_center_inside_clickable_parent",
                 "safe_bottom_px": safe_bottom_px,
                 "gesture_exclusion_px": gesture_exclusion_px,
                 "safe_touch_bottom": safe_touch_bottom,
