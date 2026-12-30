@@ -57,15 +57,17 @@ check('Studio import keeps the complete decoded source duration instead of the 1
 check('Studio track WAV export includes every clip sample without the analysis-duration cap',
   studioImportSource.includes('var frames = Math.min(Math.floor(rendered.play), rendered.L.length);') &&
   !studioImportSource.includes('rendered.L.length, MAXSEC * RATE'));
-check('Studio WAV export rejects RIFF-overflow sizes instead of silently shortening the track',
-  studioImportSource.includes('exportBytes > 0xffffffff') &&
-  studioImportSource.includes('формата WAV/RIFF'));
+check('Studio WAV export switches to RF64 instead of rejecting RIFF-overflow sizes',
+  studioImportSource.includes('var exportLayout = E.wav16Layout(frames, infoBytes);') &&
+  studioImportSource.includes('var exportBytes = exportLayout.totalBytes;') &&
+  !studioImportSource.includes('exportBytes > 0xffffffff'));
 check('Imported studio clips retain their complete duration on the project timeline',
   studioImportSource.includes('var base = pitchedSamples / RATE;') &&
   studioImportSource.includes('return Math.ceil(m * 10) / 10;') &&
   !studioImportSource.includes('return Math.min(MAXSEC, Math.ceil(m * 10) / 10);'));
-check('Pitch-shift duration scaling is bounded by the WAV/RIFF frame limit, not the three-minute analysis cap',
-  studioImportSource.includes('Math.floor(0xffffffff / 4)') &&
+check('Pitch-shift duration scaling is no longer bounded by classic RIFF size',
+  studioImportSource.includes('play = E.scalePlaybackLength(sourceLengthBeforePitch, playbackLengthBeforePitch, L.length, Number.MAX_SAFE_INTEGER)') &&
+  !studioImportSource.includes('Math.floor(0xffffffff / 4)') &&
   !studioImportSource.includes('play = E.scalePlaybackLength(sourceLengthBeforePitch, playbackLengthBeforePitch, L.length, MAXSEC * RATE)'));
 const trackImportSource = fs.readFileSync('src/track/app.js', 'utf8');
 check('Track analysis prefers embedded title metadata and releases the source File',
