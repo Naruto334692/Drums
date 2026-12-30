@@ -285,6 +285,16 @@ def main() -> int:
         safe_touch_bottom = screen_height - gesture_exclusion_px
 
         for note in expected_notes:
+            # Refresh the accessibility tree before every key. Press/release
+            # state updates can move the lower keyboard row as the diagnostics
+            # panel changes height; coordinates from the previous key may then
+            # point above the next key and produce a false Oboe failure.
+            screen_text, nodes = dump_ui()
+            if not is_keyboard_screen(screen_text):
+                return fail(
+                    f"Экран клавиатуры не подтверждён перед нажатием {note}.",
+                    {**details, "screen_text": screen_text[-3000:], "next_note": note},
+                )
             key_node = visible_note_node(note, nodes)
             scroll_attempts = 0
 
