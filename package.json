@@ -55,7 +55,8 @@
       "css-select": "7.0.0"
     },
     "@expo/fingerprint": {
-      "minimatch": "11.0.18"
-    }
+      "minimatch": "11.0.25"
+    },
+    "ua-parser-js": "1.0.42"
   }
 }
