@@ -28,7 +28,12 @@ check('single exact-size block is counted once', (() => {
   assertExportTransfer(EXPORT_TRANSFER_CHUNK_BYTES, 1);
   return expectedExportChunkLength(EXPORT_TRANSFER_CHUNK_BYTES, 0) === EXPORT_TRANSFER_CHUNK_BYTES;
 })());
-check('maximum RIFF-compatible transfer size is accepted', (() => {
+check('RF64-sized file transfers above 4 GiB are accepted', (() => {
+  const size = 0xFFFFFFFF + 4096;
+  assertExportTransfer(size, Math.ceil(size / EXPORT_TRANSFER_CHUNK_BYTES));
+  return true;
+})());
+check('JavaScript safe-integer transfer ceiling is accepted', (() => {
   assertExportTransfer(MAX_EXPORT_TRANSFER_BYTES, Math.ceil(MAX_EXPORT_TRANSFER_BYTES / EXPORT_TRANSFER_CHUNK_BYTES));
   return true;
 })());

@@ -31,7 +31,8 @@ for (const length of [0, 1, 2, 3, 4, 5, 7, 48 * 1024]) {
     Buffer.from(encodeAudioChunk(bytes), 'base64').equals(Buffer.from(bytes)));
 }
 check('audio chunk size is 48 KiB', NATIVE_AUDIO_CHUNK_BYTES === 48 * 1024);
-check('audio file limit is 150 MiB', NATIVE_AUDIO_MAX_BYTES === 150 * 1024 * 1024);
+check('Audio import has no fixed 150 MiB cap',
+  NATIVE_AUDIO_MAX_BYTES === Number.MAX_SAFE_INTEGER);
 check('progress updates are throttled to 512 KiB', NATIVE_AUDIO_PROGRESS_BYTES === 512 * 1024);
 const studioImportSource = fs.readFileSync('src/studio/app.js', 'utf8');
 check('Studio import uses memory-aware PCM preparation instead of unconditional channel copies',
@@ -119,6 +120,79 @@ check('Metadata editor styles remain responsive on narrow mobile screens',
   studioTemplateSource.includes('.track-meta-editor') &&
   studioTemplateSource.includes('@media (max-width:520px) { .track-meta-editor { grid-template-columns:1fr; }'));
 const nativeImportSource = fs.readFileSync('src/lib/nativeAudioImport.ts', 'utf8');
+const studioViewSource = fs.readFileSync('src/studio/StudioView.tsx', 'utf8');
+check('Native project picker streams to EOF and has no 100 MiB cap',
+  studioViewSource.includes('while (size === 0 || read < size)') &&
+  !studioViewSource.includes('100 * 1024 * 1024'));
+check('Studio project transfer serializes PCM to chunks instead of one large Base64 JSON string',
+  studioImportSource.includes('function makeProjectJsonTransfer') &&
+  studioImportSource.includes('function* appendAudioBase64') &&
+  !studioImportSource.includes('rawBytes > 64*1024*1024'));
+check('Project import has no fixed 110 MiB WebView text ceiling',
+  !studioImportSource.includes('110 * 1024 * 1024'));
+check('Studio and Track audio receivers use safe-integer accounting, not 150 MiB caps',
+  studioImportSource.includes('var maxBytes = Number.MAX_SAFE_INTEGER') &&
+  fs.readFileSync('src/track/app.js', 'utf8').includes('var maxBytes = Number.MAX_SAFE_INTEGER'));
+
+const projectExportStart = studioImportSource.indexOf('  function projectAudioSources()');
+const projectExportEnd = studioImportSource.indexOf('  async function exportProject()', projectExportStart);
+const projectExportSource = projectExportStart >= 0 && projectExportEnd > projectExportStart
+  ? studioImportSource.slice(projectExportStart, projectExportEnd)
+  : '';
+let makeProjectJsonTransfer: ((meta: unknown, exportedAt: string) => { size: number; chunks: Generator<Uint8Array> }) | null = null;
+try {
+  const pcmLeft = Float32Array.from({ length: 40000 }, (_, index) => Math.sin(index / 11) * 0.25);
+  const pcmRight = Float32Array.from([0.125, -0.25, 0.5]);
+  const sandbox: Record<string, unknown> = {
+    S: { tracks: [
+      { kind: 'file', sourceId: 11, L: pcmLeft, R: null },
+      { kind: 'voice', sourceId: 12, L: pcmRight, R: pcmRight },
+    ] },
+    genKind: (track: { kind: string }) => ['inst', 'drums', 'sound'].includes(track.kind),
+    audioSourceId: (track: { sourceId: number }) => track.sourceId,
+    b64: (bytes: Uint8Array) => Buffer.from(bytes).toString('base64'),
+    TextEncoder,
+  };
+  vm.runInNewContext(
+    projectExportSource + '\nthis.makeProjectJsonTransfer = makeProjectJsonTransfer;',
+    sandbox,
+    { timeout: 1000 },
+  );
+  makeProjectJsonTransfer = sandbox.makeProjectJsonTransfer as typeof makeProjectJsonTransfer;
+  if (!makeProjectJsonTransfer) throw new Error('Project serializer did not initialize.');
+  const metadata = { v: 1, bpm: 120, tracks: [{ id: 1, name: 'Large session' }] };
+  const transfer = makeProjectJsonTransfer(metadata, '2026-12-30T00:00:00.000Z');
+  const chunks = Array.from(transfer.chunks);
+  const bytes = Buffer.concat(chunks.map((part) => Buffer.from(part)));
+  const serialized = bytes.toString('utf8');
+  const parsed = JSON.parse(serialized) as {
+    format: string;
+    version: number;
+    exportedAt: string;
+    meta: unknown;
+    audio: Record<string, { L: string; R: string | null }>;
+  };
+  const expectedLeft = Buffer.from(new Uint8Array(
+    pcmLeft.buffer, pcmLeft.byteOffset, pcmLeft.byteLength,
+  )).toString('base64');
+  const expectedRight = Buffer.from(new Uint8Array(
+    pcmRight.buffer, pcmRight.byteOffset, pcmRight.byteLength,
+  )).toString('base64');
+  check('Project JSON generator emits exact declared byte count and valid JSON',
+    transfer.size === bytes.length && parsed.format === 'music-master-ai-studio-project' &&
+    parsed.version === 2 && parsed.exportedAt === '2026-12-30T00:00:00.000Z');
+  check('Project JSON generator preserves both PCM channels and mono sources',
+    parsed.audio['11']?.L === expectedLeft && parsed.audio['11']?.R === null &&
+    parsed.audio['12']?.L === expectedRight && parsed.audio['12']?.R === expectedRight);
+  check('Project JSON generator sends full 96 KiB blocks and a bounded final block',
+    chunks.length > 1 && chunks.slice(0, -1).every((part) => part.byteLength === 96 * 1024) &&
+    chunks[chunks.length - 1].byteLength > 0 && chunks[chunks.length - 1].byteLength <= 96 * 1024);
+} catch (error) {
+  check('Project JSON generator serializes a large project correctly',
+    false);
+  console.error(error instanceof Error ? error.message : String(error));
+}
+
 check('native picker emits measured progress and final byte total',
   nativeImportSource.includes("t: 'aud-progress'") &&
   nativeImportSource.includes('NATIVE_AUDIO_PROGRESS_BYTES') &&
@@ -135,9 +209,11 @@ const importSource = fs.readFileSync('src/lib/nativeAudioImport.ts', 'utf8');
 check('zero/unknown picker size is allowed and the file is read to EOF',
   /const reportedSize = source\.size \?\? 0/.test(importSource) &&
   /while \(true\)/.test(importSource));
-check('actual streamed bytes are limited independently of picker metadata',
-  /NATIVE_AUDIO_MAX_BYTES - read \+ 1/.test(importSource) &&
-  /read > NATIVE_AUDIO_MAX_BYTES/.test(importSource));
+check('audio import reads bounded chunks and only guards integer overflow',
+  /NATIVE_AUDIO_MAX_BYTES - read/.test(importSource) &&
+  /remainingSafeBytes/.test(importSource) &&
+  /Number\.isSafeInteger\(read\)/.test(importSource) &&
+  !/150\s*\*\s*1024\s*\*\s*1024/.test(importSource));
 check('native import collects bounded metadata while streaming and sends it with aud-end',
   importSource.includes('new AudioMetadataWindowCollector()') &&
   importSource.includes('metadataWindow.append(bytes)') &&
@@ -287,10 +363,12 @@ for (const page of pages) {
   check(`${page.label}: incomplete files are rejected`,
     incomplete.loaded.length === 0 && incomplete.statuses.some((s) => s.error));
 
-  const oversized = createReceiver(page.html, page.label);
-  oversized.send({ t: 'aud-start', id: 'large', size: NATIVE_AUDIO_MAX_BYTES + 1 });
-  check(`${page.label}: oversized files are rejected`,
-    oversized.loaded.length === 0 && oversized.statuses.some((s) => s.error));
+  const largeDeclaration = createReceiver(page.html, page.label);
+  largeDeclaration.send({ t: 'aud-start', id: 'large', size: 150 * 1024 * 1024 + 1 });
+  check(`${page.label}: a file slightly above 150 MiB is not rejected by a fixed cap`,
+    largeDeclaration.loaded.length === 0 &&
+    !largeDeclaration.statuses.some((s) => s.error) &&
+    largeDeclaration.statuses.some((s) => s.message.includes('Подготовка')));
 
   const fractionalSize = createReceiver(page.html, page.label);
   fractionalSize.send({ t: 'aud-start', id: 'fractional', size: 1.5 });

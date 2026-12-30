@@ -1,4 +1,7 @@
-export const NATIVE_AUDIO_MAX_BYTES = 150 * 1024 * 1024;
+/** No arbitrary import-size cap. The exact-integer ceiling is a JavaScript
+ * protocol boundary, not a product limit; storage and available device memory
+ * determine how large a selected source can be decoded. */
+export const NATIVE_AUDIO_MAX_BYTES = Number.MAX_SAFE_INTEGER;
 export const NATIVE_AUDIO_CHUNK_BYTES = 48 * 1024;
 export const NATIVE_AUDIO_PROGRESS_BYTES = 512 * 1024;
 

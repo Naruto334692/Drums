@@ -172,7 +172,8 @@ check('Отклоняет дорожку без аудио', rejects(documentWit
 check('Отклоняет повреждённый Base64', rejects(documentWith({ '1': { L: '***?', R: null } }, [baseTrack])));
 check('Отклоняет несовпадающую длину L/R', rejects(documentWith({ '1': { L: pcm, R: base64Float32([0]) } }, [baseTrack])));
 check('Отклоняет PCM с NaN', rejects(documentWith({ '1': { L: base64Float32([Number.NaN]), R: null } }, [baseTrack])));
-check('Лимит файла оставляет место для Base64 над 64 МБ PCM', MAX_PROJECT_FILE_BYTES > MAX_PROJECT_AUDIO_BYTES);
+check('Файл проекта не имеет фиксированного 350 MiB предела', MAX_PROJECT_FILE_BYTES === Number.MAX_SAFE_INTEGER);
+check('Исходные PCM-данные не имеют фиксированного 256 MiB предела', MAX_PROJECT_AUDIO_BYTES === Number.MAX_SAFE_INTEGER);
 check('Лимит дорожек не допускает неограниченный импорт', MAX_PROJECT_TRACKS === 64);
 
 console.log(failures ? `\\nПровалено проверок .mmproj: ${failures}` : '\\nВсе проверки .mmproj пройдены');

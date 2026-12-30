@@ -4,8 +4,11 @@
  */
 export const STUDIO_PROJECT_FORMAT = 'music-master-ai-studio-project';
 export const STUDIO_PROJECT_VERSION = 2;
-export const MAX_PROJECT_FILE_BYTES = 350 * 1024 * 1024;
-export const MAX_PROJECT_AUDIO_BYTES = 256 * 1024 * 1024;
+/** No product-level project/audio byte cap. Number.MAX_SAFE_INTEGER is the
+ * largest byte count JavaScript can validate exactly; available RAM and the
+ * platform file system remain the actual resource boundaries. */
+export const MAX_PROJECT_FILE_BYTES = Number.MAX_SAFE_INTEGER;
+export const MAX_PROJECT_AUDIO_BYTES = Number.MAX_SAFE_INTEGER;
 export const MAX_PROJECT_TRACKS = 64;
 export const MAX_PROJECT_SECONDS = Number.MAX_SAFE_INTEGER / 1000;
 /** Минимальный сдвиг дорожки совпадает с ползунком студии «Сдвиг». */
@@ -97,7 +100,7 @@ function base64ByteLength(value: unknown, field: string): number {
   }
   const padding = value.endsWith('==') ? 2 : value.endsWith('=') ? 1 : 0;
   const length = (value.length / 4) * 3 - padding;
-  if (length <= 0 || length % 4 !== 0) return fail(`Некорректная длина PCM (${field}).`);
+  if (!Number.isSafeInteger(length) || length <= 0 || length % 4 !== 0) return fail(`Некорректная длина PCM (${field}).`);
   return length;
 }
 
@@ -131,7 +134,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 export function parseStudioProjectText(raw: string): ParsedStudioProject {
   if (typeof raw !== 'string' || raw.length < 2 || raw.length > MAX_PROJECT_FILE_BYTES) {
-    return fail('Файл проекта пустой или превышает безопасный лимит 350 МБ.');
+    return fail('Файл проекта пустой или превышает точность счётчика JavaScript.');
   }
 
   let root: unknown;
@@ -227,8 +230,8 @@ export function parseStudioProjectText(raw: string): ParsedStudioProject {
         const rightBytes = pair.R === null || pair.R === undefined ? 0 : base64ByteLength(pair.R, `${audioKey}.R`);
         if (rightBytes && rightBytes !== leftBytes) return fail(`Стереоканалы исходника «${name}» имеют разную длину.`);
         totalAudioBytes += leftBytes + rightBytes;
-        if (totalAudioBytes > MAX_PROJECT_AUDIO_BYTES) {
-          return fail('Суммарный размер исходных аудиоданных превышает безопасный лимит 256 МБ.');
+        if (!Number.isSafeInteger(totalAudioBytes) || totalAudioBytes < 0) {
+          return fail('Размер аудиоданных превышает точность счётчика JavaScript.');
         }
         const decoded = {
           L: decodeFloat32(pair.L, `${audioKey}.L`),

@@ -803,7 +803,7 @@
   function bind() {
     window.__nativeAudioReceive = (function () {
   var transfer = null;
-  var maxBytes = 150 * 1024 * 1024;
+  var maxBytes = Number.MAX_SAFE_INTEGER;
   function decodeChunk(value) {
     var binary = atob(value);
     var bytes = new Uint8Array(binary.length);
@@ -882,7 +882,7 @@
         return;
       }
       var nextBytes = transfer.bytes + part.length;
-      if (!part.length || nextBytes > maxBytes ||
+      if (!part.length || !Number.isSafeInteger(nextBytes) || nextBytes > maxBytes ||
           (transfer.size > 0 && nextBytes > transfer.size)) {
         fail('Размер аудиофайла не совпадает.');
         return;

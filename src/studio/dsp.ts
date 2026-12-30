@@ -1907,10 +1907,13 @@ export function* encodeWav16Chunks(
   const layout = wav16Layout(n, infoChunk.length);
   const dataOffset = layout.dataOffset;
   const maxChunkBytes = Math.floor(chunkBytes / 4) * 4;
-  // The initial chunk must contain the complete file header. For RF64 this
-  // header is 36 bytes larger than classic RIFF; all following PCM chunks
-  // remain bounded by chunkBytes.
-  const firstCapacity = Math.max(1, Math.floor((maxChunkBytes - dataOffset) / 4));
+  // The initial chunk must contain the complete file header. RF64 headers
+  // need more room than classic RIFF; reject undersized chunk configurations
+  // rather than silently exceeding the promised per-chunk bound.
+  if (dataOffset > maxChunkBytes) {
+    throw new RangeError('WAV chunk size is too small for the complete file header.');
+  }
+  const firstCapacity = Math.floor((maxChunkBytes - dataOffset) / 4);
   const nextCapacity = Math.floor(maxChunkBytes / 4);
   if (nextCapacity < 1) {
     throw new RangeError('WAV chunk size is too small for PCM frames.');

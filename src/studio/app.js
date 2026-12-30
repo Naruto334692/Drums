@@ -508,7 +508,7 @@
       var playbackLengthBeforePitch = play;
       var pitched = E.applyPitchShift(L, R, fx.pitchSemitones);
       L = pitched.L; R = pitched.R !== null ? pitched.R : R;
-      play = E.scalePlaybackLength(sourceLengthBeforePitch, playbackLengthBeforePitch, L.length, Math.floor(0xffffffff / 4));
+      play = E.scalePlaybackLength(sourceLengthBeforePitch, playbackLengthBeforePitch, L.length, Number.MAX_SAFE_INTEGER);
     }
     // Шумовой гейт — до EQ, чтобы убирать фоновый шум ещё до обработки
     if (fx.gateThreshold != null && fx.gateThreshold > -79) {
@@ -3681,7 +3681,7 @@
     var started = false, completed = false;
     try {
       var CH = 96 * 1024;
-      var MAX_BYTES = 0xFFFFFFFF + 8;
+      var MAX_BYTES = Number.MAX_SAFE_INTEGER;
       var streaming = bytes && typeof bytes.next === 'function';
       var size = Number.isSafeInteger(totalBytes) ? totalBytes : bytes.length;
       var n = Number.isSafeInteger(totalChunks) ? totalChunks : Math.ceil(size / CH);
@@ -3759,10 +3759,10 @@
       // Export every sample in the clip; MAX_PROJECT_SECONDS is only an analysis/recording guard.
       var frames = Math.min(Math.floor(rendered.play), rendered.L.length);
       if (!Number.isSafeInteger(frames) || frames < 1) throw new Error('В дорожке нет аудиоданных для экспорта.');
-      var exportBytes = 44 + E.wavInfoChunkByteLength({ title: track.name, artist: track.artist, album: track.album }) + frames * 4;
-      if (!Number.isSafeInteger(exportBytes) || exportBytes > 0xffffffff) {
-        throw new Error('Дорожка слишком длинная для формата WAV/RIFF. Сохрани её в FLAC или раздели проект.');
-      }
+      var tags = { title: track.name, artist: track.artist, album: track.album };
+      var infoBytes = E.wavInfoChunkByteLength(tags);
+      var exportLayout = E.wav16Layout(frames, infoBytes);
+      var exportBytes = exportLayout.totalBytes;
       var startSec = trackStartSec(track);
       var stereo = E.mixdown([{
         L: rendered.L,
@@ -3775,10 +3775,8 @@
         panAutomation: shiftedAutomation(track.automation && track.automation.pan, startSec)
       }], frames);
       E.guardPeaks(stereo.L, stereo.R);
-      var tags = { title: track.name, artist: track.artist, album: track.album };
       var chunkBytes = 96 * 1024;
-      var infoBytes = E.wavInfoChunkByteLength(tags);
-      var totalBytes = 44 + infoBytes + frames * 4;
+      var totalBytes = exportBytes;
       var totalChunks = Math.ceil(totalBytes / chunkBytes);
       var wavChunks = E.encodeWav16InfoChunks(stereo.L, stereo.R, RATE, chunkBytes, tags);
       var stem = String(track.name || 'audio-track')
@@ -3809,9 +3807,11 @@
     var label = which === 'master' ? 'master' : 'mix';
     var name = 'music-master-' + label + '-' + stamp + '.wav';
     var chunkBytes = 96 * 1024;
-    var firstFrames = Math.floor((chunkBytes - 44) / 4);
+    var layout = E.wav16Layout(L.length, 0);
+    var headerBytes = layout.dataOffset;
+    var firstFrames = Math.max(1, Math.floor((chunkBytes - headerBytes) / 4));
     var nextFrames = Math.floor(chunkBytes / 4);
-    var totalBytes = 44 + L.length * 4;
+    var totalBytes = layout.totalBytes;
     var totalChunks = 1 + Math.ceil(Math.max(0, L.length - firstFrames) / nextFrames);
     var wavChunks = E.encodeWav16Chunks(L, R, RATE, chunkBytes);
     if (window.ReactNativeWebView) {
@@ -3836,38 +3836,99 @@
       })
     };
   }
-  function floatToB64(data) {
-    if (!data) return null;
-    return b64(new Uint8Array(data.buffer,data.byteOffset,data.byteLength));
+  function projectAudioSources() {
+    var sources = [];
+    var seen = Object.create(null);
+    for (var i = 0; i < S.tracks.length; i++) {
+      var track = S.tracks[i];
+      if (genKind(track) || !track.L) continue;
+      var sourceId = audioSourceId(track);
+      if (seen[sourceId]) continue;
+      seen[sourceId] = true;
+      sources.push({ id: sourceId, L: track.L, R: track.R || null });
+    }
+    return sources;
+  }
+  function base64EncodedLength(byteLength) { return Math.ceil(byteLength / 3) * 4; }
+  function makeProjectJsonTransfer(meta, exportedAt) {
+    var CH = 96 * 1024;
+    var RAW_BASE64_CHUNK = 48 * 1024;
+    var encoder = new TextEncoder();
+    var sources = projectAudioSources();
+    var prefix = '{"format":"music-master-ai-studio-project","version":2,"exportedAt":' +
+      JSON.stringify(exportedAt) + ',"meta":' + JSON.stringify(meta) + ',"audio":{';
+    var suffix = '}}';
+    var size = encoder.encode(prefix).length + encoder.encode(suffix).length;
+    var entries = [];
+    for (var i = 0; i < sources.length; i++) {
+      var source = sources[i];
+      var head = (i ? ',' : '') + JSON.stringify(String(source.id)) + ':{"L":"';
+      size += head.length + base64EncodedLength(source.L.byteLength) + 6 +
+        (source.R ? 2 + base64EncodedLength(source.R.byteLength) : 4) + 1;
+      entries.push({ source: source, head: head });
+    }
+    if (!Number.isSafeInteger(size) || size <= 0) {
+      throw new Error('Размер резервной копии превышает точность счётчика JavaScript.');
+    }
+    function* chunks() {
+      var pending = new Uint8Array(CH);
+      var used = 0;
+      function* appendText(value) {
+        var bytes = encoder.encode(value);
+        var offset = 0;
+        while (offset < bytes.length) {
+          var take = Math.min(CH - used, bytes.length - offset);
+          pending.set(bytes.subarray(offset, offset + take), used);
+          used += take;
+          offset += take;
+          if (used === CH) {
+            yield pending;
+            pending = new Uint8Array(CH);
+            used = 0;
+          }
+        }
+      }
+      function* appendAudioBase64(data) {
+        var bytes = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+        for (var offset = 0; offset < bytes.length; offset += RAW_BASE64_CHUNK) {
+          yield* appendText(b64(bytes.subarray(offset, Math.min(bytes.length, offset + RAW_BASE64_CHUNK))));
+        }
+      }
+      yield* appendText(prefix);
+      for (var i = 0; i < entries.length; i++) {
+        var source = entries[i].source;
+        yield* appendText(entries[i].head);
+        yield* appendAudioBase64(source.L);
+        yield* appendText('","R":');
+        if (source.R) {
+          yield* appendText('"');
+          yield* appendAudioBase64(source.R);
+          yield* appendText('"');
+        } else yield* appendText('null');
+        yield* appendText('}');
+      }
+      yield* appendText(suffix);
+      if (used) yield pending.slice(0, used);
+    }
+    return { size: size, chunks: chunks() };
   }
   async function exportProject() {
     if (S.busy || S.rec) { status('Останови запись перед созданием копии проекта.',true); return; }
     if (!S.tracks.length) { status('В проекте пока нет дорожек.',true); return; }
     S.busy = true;
     try {
-      status('Собираю резервную копию проекта…');
+      status('Подготавливаю потоковую резервную копию проекта…');
       await tick();
-      var project = {format:'music-master-ai-studio-project',version:2,exportedAt:new Date().toISOString(),meta:projectMeta(),audio:{}};
-      var rawBytes = 0;
-      var exportedSources = Object.create(null);
-      for (var i=0;i<S.tracks.length;i++) {
-        var track=S.tracks[i];
-        if (genKind(track) || !track.L) continue;
-        var sourceId = audioSourceId(track);
-        if (exportedSources[sourceId]) continue;
-        exportedSources[sourceId] = true;
-        var left=floatToB64(track.L);
-        var right=track.R?floatToB64(track.R):null;
-        rawBytes += track.L.byteLength + (track.R?track.R.byteLength:0);
-        if (rawBytes > 64*1024*1024) throw new Error('Проект больше 64 МБ. Экспортируй отдельные дорожки WAV.');
-        project.audio[String(sourceId)] = {L:left,R:right};
-      }
-      var bytes = new TextEncoder().encode(JSON.stringify(project));
+      var transfer = makeProjectJsonTransfer(projectMeta(), new Date().toISOString());
       var date = new Date();
       var stamp = date.getFullYear()+'-'+String(date.getMonth()+1).padStart(2,'0')+'-'+String(date.getDate()).padStart(2,'0');
       var name='music-master-project-'+stamp+'.mmproj';
-      if (window.ReactNativeWebView) await sendNative(name,bytes,'application/vnd.music-master.project+json','project');
-      else downloadBlob(name,bytes,'application/vnd.music-master.project+json');
+      var chunkCount = Math.ceil(transfer.size / (96 * 1024));
+      if (window.ReactNativeWebView) {
+        await sendNative(name,transfer.chunks,'application/vnd.music-master.project+json','project',transfer.size,chunkCount);
+      } else {
+        downloadBlob(name,Array.from(transfer.chunks),'application/vnd.music-master.project+json');
+      }
     } catch (error) {
       status('Не удалось создать копию проекта: '+(error&&error.message?error.message:error),true);
     }
@@ -4061,7 +4122,7 @@
       nativeImport.parts.push(m.s);
       nativeImport.chars += m.s.length;
       nativeImport.next++;
-      if (nativeImport.chars > 110 * 1024 * 1024) return abortNativeImport('Файл проекта превышает безопасный лимит.');
+      if (!Number.isSafeInteger(nativeImport.chars)) return abortNativeImport('Размер резервной копии превышает точность счётчика JavaScript.');
     } else if (m.t === 'imp-end') {
       if (!nativeImport || nativeImport.id !== String(m.id)) return;
       if (nativeImport.next !== Number(m.chunks)) return abortNativeImport('Не все части проекта были переданы.');
@@ -4377,7 +4438,7 @@
     $('lat').addEventListener('change', function () { S.latencySet = true; S.latency = clamp(parseInt($('lat').value, 10) || 0, 0, 500); $('lat').value = S.latency; saveSoon(); });
     window.__nativeAudioReceive = (function () {
   var transfer = null;
-  var maxBytes = 150 * 1024 * 1024;
+  var maxBytes = Number.MAX_SAFE_INTEGER;
   function decodeChunk(value) {
     var binary = atob(value);
     var bytes = new Uint8Array(binary.length);
@@ -4456,7 +4517,7 @@
         return;
       }
       var nextBytes = transfer.bytes + part.length;
-      if (!part.length || nextBytes > maxBytes ||
+      if (!part.length || !Number.isSafeInteger(nextBytes) || nextBytes > maxBytes ||
           (transfer.size > 0 && nextBytes > transfer.size)) {
         fail('Размер аудиофайла не совпадает.');
         return;
@@ -4526,7 +4587,6 @@
       $('projectFile').value = '';
       if (!file) return;
       if (!/\.mmproj$/i.test(file.name)) { status('Выбери файл с расширением .mmproj.', true); return; }
-      if (file.size > 100 * 1024 * 1024) { status('Файл проекта больше 100 МБ.', true); return; }
       file.text().then(importProjectText).catch(function () { status('Не удалось прочитать выбранный проект.', true); });
     });
     window.addEventListener('resize', function () { S.tracks.forEach(function () { /* перерисуем ниже */ }); renderTracks(); });

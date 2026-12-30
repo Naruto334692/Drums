@@ -2,7 +2,7 @@
 // Сборка и запуск: npx esbuild scripts/studio-check.ts --bundle --platform=node --format=cjs --outfile=/tmp/studio-check.js && node /tmp/studio-check.js
 import {
   RATE, loudness, truePeak, samplePeak, toDb, fromDb, meterPercent, limit, compress, master, MASTER_PRESETS, normalizeMasterSettings, DEFAULT_MASTER_SETTINGS, mixdown, guardPeaks, mixAutomationEffect, noiseGateStereo, applyTrackEq, applyTrackEqAutomation, applyTrackCompressor, applyTrackCompressorAutomation, applyTrackDelay, applyTrackReverb, normalizeTrackFx, copyTrackFx, DEFAULT_TRACK_FX, normalizeAutomationPoints, normalizeTrackAutomation, evaluateAutomation, pitchShiftLength, scalePlaybackLength, applyPitchShift, applyClipFades, evaluateClipFadeGain,
-  fitTo, collectPcmChunks, resamplePcmChunks, prepareImportedAudioChannel, trimPcm, splitPcmAt, normalizeClipRegion, duplicateClipOffsetMs, timelineSnapMs, moveTrackOffset, slipClipRegion, joinPcm, planAdjacentCrossfade, cleanVoice, encodeWav16, encodeWav16Chunks, encodeWav16InfoChunks, wavInfoChunkByteLength, peaksOf, measure,
+  fitTo, collectPcmChunks, resamplePcmChunks, prepareImportedAudioChannel, trimPcm, splitPcmAt, normalizeClipRegion, duplicateClipOffsetMs, timelineSnapMs, moveTrackOffset, slipClipRegion, joinPcm, planAdjacentCrossfade, cleanVoice, encodeWav16, encodeWav16Chunks, encodeWav16InfoChunks, wavInfoChunkByteLength, wav16Layout, createWav16Header, peaksOf, measure,
 } from '../src/studio/dsp';
 import { GROOVES, SOUNDS, renderGroove, renderInstrument, renderSound, pieceInfo, INSTRUMENTS, STEP_RACK_CHANNELS, STEP_RACK_PRESETS, normalizeStepPattern, renderPianoRoll, normalizePianoRollNotes, movePianoRollNote, resizePianoRollNote, quantizePianoRollNotes, copyPianoRollNote, pastePianoRollNote } from '../src/studio/gen';
 
@@ -1167,6 +1167,28 @@ async function main() {
     ok('WAV INFO: текстовые поля ограничены и управляющий NUL заменяется безопасно',
       boundedInfo.length === 44 + boundedInfoSize + 4 && boundedTags.INAM === 'T'.repeat(120) &&
       boundedTags.IART === 'Artist Name' && boundedTags.IPRD === 'Album');
+    const rf64Frames = Math.ceil((0xFFFFFFFF + 1) / 4);
+    const rf64Layout = wav16Layout(rf64Frames, 0);
+    const rf64Header = createWav16Header(rf64Frames, RATE);
+    const rf64View = new DataView(rf64Header.buffer, rf64Header.byteOffset, rf64Header.byteLength);
+    const readU64 = (offset: number) =>
+      rf64View.getUint32(offset, true) + rf64View.getUint32(offset + 4, true) * 0x100000000;
+    ok('RF64: размер проекта больше 4 GiB автоматически переключает контейнер на RF64',
+      rf64Layout.container === 'RF64' && rf64Layout.totalBytes > 0xFFFFFFFF);
+    ok('RF64: заголовок использует RF64 и обязательный ds64 chunk первым',
+      String.fromCharCode(...rf64Header.subarray(0, 4)) === 'RF64' &&
+      String.fromCharCode(...rf64Header.subarray(12, 16)) === 'ds64' &&
+      rf64View.getUint32(16, true) === 28);
+    ok('RF64: ds64 сохраняет 64-битные размеры RIFF, данных и число сэмплов',
+      readU64(20) === rf64Layout.riffSize &&
+      readU64(28) === rf64Layout.dataBytes &&
+      readU64(36) === rf64Frames);
+    ok('RF64: 32-битное поле размера data помечено FFFFFFFF',
+      String.fromCharCode(...rf64Header.subarray(72, 76)) === 'data' &&
+      rf64View.getUint32(76, true) === 0xFFFFFFFF);
+    ok('WAV: небольшой экспорт остаётся совместимым с классическим RIFF',
+      wav16Layout(6, 0).container === 'RIFF' &&
+      String.fromCharCode(...createWav16Header(6, RATE).subarray(0, 4)) === 'RIFF');
   }
 
   console.log(fails ? `\nПровалено проверок: ${fails}` : '\nВсе проверки пройдены');

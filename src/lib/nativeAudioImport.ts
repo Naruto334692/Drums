@@ -25,8 +25,10 @@ export interface NativeAudioMessage {
  * Sends a selected document to the embedded Studio/Track page.
  *
  * Some document providers report size=0 even though the file is readable.
- * Treat zero as "unknown", read until EOF, and enforce the byte limit against
- * the bytes actually read. The final aud-end message carries the measured size.
+ * Treat zero as "unknown" and read until EOF. No fixed 150 MiB cap is applied;
+ * safe-integer accounting catches numeric overflow while the OS/device remains
+ * responsible for storage and memory availability. The final aud-end message
+ * carries the measured size.
  */
 export async function pickNativeAudioFile(
   send: (message: NativeAudioMessage) => void,
@@ -50,7 +52,7 @@ export async function pickNativeAudioFile(
       reportedSize < 0 ||
       reportedSize > NATIVE_AUDIO_MAX_BYTES
     ) {
-      throw new Error('Размер аудиофайла должен быть не больше 150 МБ.');
+      throw new Error('Размер аудиофайла превышает точность счётчика JavaScript.');
     }
 
     reader = source.open(FileMode.ReadOnly);
@@ -67,19 +69,21 @@ export async function pickNativeAudioFile(
     let lastProgress = 0;
     const metadataWindow = new AudioMetadataWindowCollector();
 
-    // Read to EOF instead of trusting provider metadata as the loop boundary.
-    // One extra byte is requested at the limit so oversized files are detected.
+    // Read in bounded chunks. A known provider size is only a stopping hint;
+    // unknown sizes are measured to EOF without an arbitrary product byte cap.
     while (true) {
-      const requested = Math.min(
-        NATIVE_AUDIO_CHUNK_BYTES,
-        NATIVE_AUDIO_MAX_BYTES - read + 1,
-      );
+      if (reportedSize > 0 && read >= reportedSize) break;
+      const remainingSafeBytes = NATIVE_AUDIO_MAX_BYTES - read;
+      if (remainingSafeBytes <= 0) {
+        throw new Error('Размер аудиофайла превышает точность счётчика JavaScript.');
+      }
+      const requested = Math.min(NATIVE_AUDIO_CHUNK_BYTES, remainingSafeBytes);
       const bytes = await reader.readBytes(requested);
       if (bytes.length === 0) break;
 
       read += bytes.length;
-      if (read > NATIVE_AUDIO_MAX_BYTES) {
-        throw new Error('Аудиофайл превышает ограничение 150 МБ.');
+      if (!Number.isSafeInteger(read) || read > NATIVE_AUDIO_MAX_BYTES) {
+        throw new Error('Размер аудиофайла превышает точность счётчика JavaScript.');
       }
       if (reportedSize > 0 && read > reportedSize) {
         throw new Error('Размер аудиофайла изменился во время чтения.');
