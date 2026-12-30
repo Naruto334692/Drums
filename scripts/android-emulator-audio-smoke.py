@@ -122,7 +122,16 @@ def is_keyboard_screen(screen_text: str) -> bool:
     The ScrollView legitimately moves the heading out of the accessibility tree
     when the lower octave row is brought above Android's gesture-navigation zone.
     """
-    has_audio_status = bool(re.search(r"Частота\s+\d+\s*Гц", screen_text))
+    # The audio diagnostics card can scroll off-screen while the keyboard stays visible.
+    # In that case, accept live callback counters as proof that the native stream remains active.
+    has_frequency = bool(re.search(r"Частота\s+\d+\s*Гц", screen_text))
+    has_live_callback = bool(
+        re.search(r"callback:\s*\d+", screen_text, re.IGNORECASE)
+        and re.search(r"обработано кадров:\s*\d+", screen_text, re.IGNORECASE)
+        and re.search(r"ошибок callback:\s*0", screen_text, re.IGNORECASE)
+        and re.search(r"ошибок потока:\s*0", screen_text, re.IGNORECASE)
+    )
+    has_audio_status = has_frequency or has_live_callback
     has_key_label = bool(re.search(r"(?<![A-Z])[A-G](?:♯)?4(?![A-Z0-9])", screen_text))
     return has_audio_status and has_key_label
 
