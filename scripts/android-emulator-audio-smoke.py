@@ -486,7 +486,7 @@ def main() -> int:
                 target_node = visible_note_node(note, on_nodes)
                 selected = bool(target_node and target_node.get("selected") == "true")
                 observed_selected = selected
-                voice_match = re.search(r"активных голосов\\s+(\\d+)", on_text, re.IGNORECASE)
+                voice_match = re.search(r"активных голосов\s+(\d+)", on_text, re.IGNORECASE)
                 voice_count = int(voice_match.group(1)) if voice_match else None
                 details["press_samples"].append({
                     "note": note,
