@@ -141,6 +141,25 @@ jobs:
           npm audit --json > /tmp/npm-audit.json
           audit_status=$?
           set -e
+          node <<'NODE'
+          const fs = require('node:fs');
+          const report = JSON.parse(fs.readFileSync('/tmp/npm-audit.json', 'utf8'));
+          console.log('[npm-audit-diagnostic] metadata:', JSON.stringify(report.metadata?.vulnerabilities ?? {}));
+          for (const [name, issue] of Object.entries(report.vulnerabilities ?? {})) {
+            console.log('[npm-audit-diagnostic] finding:', JSON.stringify({
+              name,
+              severity: issue.severity,
+              isDirect: issue.isDirect,
+              range: issue.range,
+              nodes: issue.nodes,
+              fixAvailable: issue.fixAvailable,
+              via: issue.via
+            }));
+          }
+          NODE
+          npm explain js-yaml || true
+          npm explain ws || true
+          npm ls plist simple-plist bplist-parser js-yaml ws || true
           node scripts/npm-audit-policy-check.js /tmp/npm-audit.json "$audit_status"
 
       - name: Проверить нативное C++-ядро аудио
