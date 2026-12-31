@@ -430,7 +430,10 @@ def main() -> int:
             preferred_y = label_center_y if label_center_y is not None else (y1 + y2) // 2
             y = min(max(preferred_y, safe_y_min), safe_y_max)
 
-            press_duration_ms = 12000
+            # Keep one long hold window, but take only one accessibility snapshot.
+            # Repeated uiautomator dumps during a live touch gesture can stall the
+            # emulator/UI process and make callback telemetry appear frozen.
+            press_duration_ms = 35000
             details.setdefault("press_samples", [])
             press_started = time.monotonic()
             press = subprocess.Popen(
@@ -464,13 +467,9 @@ def main() -> int:
             observed_on = False
             observed_selected = False
             on_text = ""
-            for sample_index in range(5):
-                # Allow Pressable onPressIn and the 500 ms diagnostics refresh
-                # to run before dumping the accessibility tree. A 30 s hold
-                # covers slow accessibility dumps that may take 12+ seconds.
-                time.sleep(0.75)
-                if press.poll() is not None:
-                    break
+            # Give Pressable onPressIn and the diagnostics refresh time to run.
+            time.sleep(1.0)
+            if press.poll() is None:
                 on_text, on_nodes = dump_ui()
                 if not is_keyboard_screen(on_text):
                     return fail(
@@ -486,12 +485,12 @@ def main() -> int:
                     )
                 target_node = visible_note_node(note, on_nodes)
                 selected = bool(target_node and target_node.get("selected") == "true")
-                observed_selected = observed_selected or selected
-                voice_match = re.search(r"активных голосов\s+(\d+)", on_text, re.IGNORECASE)
+                observed_selected = selected
+                voice_match = re.search(r"активных голосов\\s+(\\d+)", on_text, re.IGNORECASE)
                 voice_count = int(voice_match.group(1)) if voice_match else None
                 details["press_samples"].append({
                     "note": note,
-                    "sample": sample_index + 1,
+                    "sample": 1,
                     "selected": selected,
                     "active_voices": voice_count,
                     **read_callback_health(on_text),
@@ -509,7 +508,7 @@ def main() -> int:
                     "touch_y": y,
                     "elapsed_ms": round((time.monotonic() - press_started) * 1000),
                 })
-                if note == "C4" and sample_index == 0:
+                if note == "C4":
                     try:
                         with SCREENSHOT.open("wb") as screenshot:
                             subprocess.run(
@@ -520,11 +519,9 @@ def main() -> int:
                         details["press_screenshot"] = str(SCREENSHOT)
                     except Exception as screen_error:
                         details["press_screenshot_error"] = str(screen_error)
-                if voice_count is not None and voice_count >= 1:
-                    observed_on = True
-                    break
+                observed_on = voice_count is not None and voice_count >= 1
             try:
-                press.wait(timeout=20)
+                press.wait(timeout=40)
             except subprocess.TimeoutExpired:
                 press.kill()
                 return fail(f"Зависло нажатие клавиши {note}.", {
