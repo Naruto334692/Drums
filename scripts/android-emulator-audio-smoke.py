@@ -430,7 +430,7 @@ def main() -> int:
             preferred_y = label_center_y if label_center_y is not None else (y1 + y2) // 2
             y = min(max(preferred_y, safe_y_min), safe_y_max)
 
-            press_duration_ms = 30000
+            press_duration_ms = 12000
             details.setdefault("press_samples", [])
             press_started = time.monotonic()
             press = subprocess.Popen(
@@ -524,7 +524,7 @@ def main() -> int:
                     observed_on = True
                     break
             try:
-                press.wait(timeout=35)
+                press.wait(timeout=20)
             except subprocess.TimeoutExpired:
                 press.kill()
                 return fail(f"Зависло нажатие клавиши {note}.", {
