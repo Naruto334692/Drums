@@ -275,6 +275,21 @@ def main() -> int:
             ))
             return candidates[0]
 
+        def read_active_voice_count(screen_text: str, key_node: dict | None = None) -> int | None:
+            # The diagnostics card scrolls out of view for the lower keyboard rows.
+            # Smoke mode mirrors the native voice count into each key's accessible label,
+            # so the live voice count remains measurable without scrolling during a hold.
+            text_parts = [screen_text]
+            if key_node is not None:
+                text_parts.extend((key_node.get("text", ""), key_node.get("description", "")))
+                text_parts.extend(
+                    ancestor.get("description", "")
+                    for ancestor in key_node.get("ancestors", [])
+                )
+            voice_text = " | ".join(part for part in text_parts if part)
+            match = re.search(r"активных голосов\\s+(\\d+)", voice_text, re.IGNORECASE)
+            return int(match.group(1)) if match else None
+
         size_text = run(["shell", "wm", "size"]).strip()
         size_match = re.search(r"(\d+)x(\d+)", size_text)
         if not size_match:
@@ -486,8 +501,7 @@ def main() -> int:
                 target_node = visible_note_node(note, on_nodes)
                 selected = bool(target_node and target_node.get("selected") == "true")
                 observed_selected = selected
-                voice_match = re.search(r"активных голосов\s+(\d+)", on_text, re.IGNORECASE)
-                voice_count = int(voice_match.group(1)) if voice_match else None
+                voice_count = read_active_voice_count(on_text, target_node)
                 details["press_samples"].append({
                     "note": note,
                     "sample": 1,
@@ -561,8 +575,7 @@ def main() -> int:
                         },
                     )
                 release_key = visible_note_node(note, release_nodes)
-                count_match = re.search(r"активных голосов\s+(\d+)", release_text, re.IGNORECASE)
-                voice_count = int(count_match.group(1)) if count_match else None
+                voice_count = read_active_voice_count(release_text, release_key)
                 selected_after_up = bool(
                     release_key and release_key.get("selected") == "true")
                 release_samples.append({
