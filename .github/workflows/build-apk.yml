@@ -577,7 +577,9 @@ jobs:
           timeout --foreground --signal=TERM --kill-after=5s 15s adb shell settings put global animator_duration_scale 0
 
       - name: Validate Android Oboe smoke test script
-        run: python3 -m py_compile scripts/android-emulator-audio-smoke.py
+        run: |
+          python3 -m py_compile scripts/android-emulator-audio-smoke.py scripts/android-emulator-audio-smoke-check.py
+          python3 scripts/android-emulator-audio-smoke-check.py
 
       - name: Test native Oboe stream and all 12 keyboard notes
         shell: bash
