@@ -171,6 +171,34 @@ def read_stream_buffer_diagnostics(screen_text: str) -> dict[str, int | bool | N
     return result
 
 
+def has_complete_stream_diagnostics(
+    buffer_diagnostics: dict[str, int | bool | None],
+    callback_health: dict[str, int | None],
+) -> bool:
+    """Return true only when the current UI snapshot contains every required metric."""
+    required_buffer_metrics = (
+        "applied_buffer_frames", "requested_buffer_frames",
+        "frames_per_burst", "buffer_capacity_frames",
+    )
+    if any(
+        buffer_diagnostics.get(key) is None or buffer_diagnostics[key] <= 0
+        for key in required_buffer_metrics
+    ):
+        return False
+    if buffer_diagnostics["applied_buffer_frames"] > buffer_diagnostics["buffer_capacity_frames"]:
+        return False
+
+    return (
+        callback_health.get("callback_count") is not None
+        and callback_health["callback_count"] > 0
+        and callback_health.get("processed_frames") is not None
+        and callback_health["processed_frames"] > 0
+        and callback_health.get("silence_frames") == 0
+        and callback_health.get("callback_failures") == 0
+        and callback_health.get("stream_errors") == 0
+    )
+
+
 def fail(message: str, details: dict) -> int:
     try:
         details["logcat_tail"] = run(["logcat", "-d", "-t", "800"], timeout=20, check=False)[-16000:]
@@ -626,30 +654,46 @@ def main() -> int:
         if not pid:
             return fail("Приложение завершилось после тестирования клавиш.", details)
         details["pid"] = pid
-        final_text, _ = dump_ui()
-        details["final_status"] = final_text[-2500:]
-        details["buffer_diagnostics"] = read_stream_buffer_diagnostics(final_text)
-        buffer_diagnostics = details["buffer_diagnostics"]
-        required_buffer_metrics = (
-            "applied_buffer_frames", "requested_buffer_frames",
-            "frames_per_burst", "buffer_capacity_frames",
-        )
-        if any(buffer_diagnostics.get(key) is None or buffer_diagnostics[key] <= 0
-               for key in required_buffer_metrics):
-            return fail("Oboe stream buffer sizing metrics are missing or invalid.", details)
-        if buffer_diagnostics["applied_buffer_frames"] > buffer_diagnostics["buffer_capacity_frames"]:
-            return fail("Reported Oboe buffer size exceeds the stream capacity.", details)
-        callback_health = read_callback_health(final_text)
+        # The keyboard checks scroll the ScrollView down. The final Oboe buffer
+        # line sits near the top of the diagnostics card, while callback counters
+        # can remain visible lower down. Capture one complete, fresh snapshot after
+        # returning the page to the top instead of failing on a partial viewport.
+        final_text = ""
+        buffer_diagnostics: dict[str, int | bool | None] = {}
+        callback_health: dict[str, int | None] = {}
+        final_capture_attempts: list[dict] = []
+        complete_snapshot = False
+        for attempt in range(1, 7):
+            if attempt > 1:
+                run([
+                    "shell", "input", "swipe",
+                    str(scroll_x), str(int(screen_height * 0.40)),
+                    str(scroll_x), str(int(screen_height * 0.80)), "350",
+                ])
+                time.sleep(0.35)
+
+            final_text, _ = dump_ui()
+            buffer_diagnostics = read_stream_buffer_diagnostics(final_text)
+            callback_health = read_callback_health(final_text)
+            complete_snapshot = has_complete_stream_diagnostics(
+                buffer_diagnostics, callback_health
+            )
+            final_capture_attempts.append({
+                "attempt": attempt,
+                "buffer_diagnostics": buffer_diagnostics,
+                "callback_health": callback_health,
+                "complete": complete_snapshot,
+            })
+            if complete_snapshot:
+                break
+
+        details["final_status"] = final_text[-4000:]
+        details["buffer_diagnostics"] = buffer_diagnostics
         details["callback_health"] = callback_health
-        if (
-            callback_health["callback_count"] is None or callback_health["callback_count"] <= 0 or
-            callback_health["processed_frames"] is None or callback_health["processed_frames"] <= 0 or
-            callback_health["silence_frames"] != 0 or
-            callback_health["callback_failures"] != 0 or
-            callback_health["stream_errors"] != 0
-        ):
+        details["final_capture_attempts"] = final_capture_attempts
+        if not complete_snapshot:
             return fail(
-                "Oboe callback health counters are missing or report a callback/stream error.",
+                "Не удалось получить полный снимок диагностики Oboe после возврата к верхней части экрана.",
                 details,
             )
         details["result"] = "PASS"
