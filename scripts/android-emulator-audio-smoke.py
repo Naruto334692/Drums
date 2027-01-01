@@ -287,7 +287,7 @@ def main() -> int:
                     for ancestor in key_node.get("ancestors", [])
                 )
             voice_text = " | ".join(part for part in text_parts if part)
-            match = re.search(r"активных голосов\\s+(\\d+)", voice_text, re.IGNORECASE)
+            match = re.search(r"активных голосов\s+(\d+)", voice_text, re.IGNORECASE)
             return int(match.group(1)) if match else None
 
         size_text = run(["shell", "wm", "size"]).strip()
