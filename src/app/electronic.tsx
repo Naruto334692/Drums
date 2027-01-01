@@ -276,7 +276,9 @@ export default function ElectronicScreen() {
             return <Pressable key={note.midi} onPressIn={()=>noteOn(note.midi)}
               onPressOut={()=>noteOff(note.midi)} disabled={!status.running}
               accessibilityRole="button"
-              accessibilityLabel={`Нота ${note.name}, ${note.label}`}
+              accessibilityLabel={smokeTestMode
+                ? `Нота ${note.name}, ${note.label}, активных голосов ${status.activeVoices}`
+                : `Нота ${note.name}, ${note.label}`}
               accessibilityState={{selected:active,disabled:!status.running}}
               style={({pressed})=>({
                 flexBasis:'30%',flexGrow:1,minHeight:76,
