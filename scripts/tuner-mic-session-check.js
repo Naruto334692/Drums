@@ -21,9 +21,11 @@ async function main() {
   assert.match(appSource, /micSession\.start\(/, 'tuner must use cancellable mic lifecycle');
   assert.match(appSource, /if \(!micSession\.isStarting\(\)\) return null;/,
     'do not open getUserMedia after pending startup was cancelled');
-  assert.match(appSource, /pause:\s*function\s*\(\)\s*\{\s*stopTone\(\);[\s\S]*?stopMic\(\);/,
+  const pauseBlock = appSource.match(/pause:\s*function\s*\(\)\s*\{([\s\S]*?)\n\s*\},/);
+  assert.ok(pauseBlock, 'TunerApp.pause must exist');
+  assert.match(pauseBlock[1], /stopTone\(\);[\s\S]*?stopMic\(\);/,
     'leaving the tuner must cancel a pending or active microphone session');
-  assert.doesNotMatch(appSource, /if \(S\.running\) stopMic\(\)/,
+  assert.doesNotMatch(pauseBlock[1], /if \(S\.running\) stopMic\(\)/,
     'pause must not ignore a pending permission request');
   assert.match(template, /\/\*__MIC_SESSION__\*\//,
     'tuner template must include the mic lifecycle helper');
