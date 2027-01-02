@@ -461,10 +461,34 @@ jobs:
           workspace="$(find ios -maxdepth 1 -name '*.xcworkspace' -print -quit)"
           test -n "$workspace"
           xcodebuild -list -json -workspace "$workspace" > /tmp/music-master-xcode-list.json
-          scheme="$(python3 -c "import json; d=json.load(open('/tmp/music-master-xcode-list.json')); print(d['workspace']['schemes'][0])")"
+          scheme="$(python3 - <<'PY'
+          import json
+          with open('/tmp/music-master-xcode-list.json', encoding='utf-8') as stream:
+              schemes = json.load(stream)['workspace']['schemes']
+          expected = 'MusicMaster'
+          if expected not in schemes:
+              raise SystemExit(
+                  f"App scheme {expected!r} not found. Available schemes: {schemes}"
+              )
+          print(expected)
+          PY
+          )"
+          build_settings="$(xcodebuild -workspace "$workspace" -scheme "$scheme" \
+            -configuration Debug -sdk iphonesimulator -showBuildSettings)"
+          if ! grep -q 'PRODUCT_TYPE = com.apple.product-type.application' <<< "$build_settings"; then
+            echo "Selected Xcode scheme is not an iOS application target: $scheme" >&2
+            exit 1
+          fi
           xcodebuild -workspace "$workspace" -scheme "$scheme" -configuration Debug \
             -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
             CODE_SIGNING_ALLOWED=NO build | tee /tmp/music-master-ios-build.log
+          derived_data="$HOME/Library/Developer/Xcode/DerivedData"
+          for object in AudioUnitAudioOutput.o NativeMusicMasterAudio.o NativeMusicMasterAudioProvider.o; do
+            if ! find "$derived_data" -name "$object" -print -quit | grep -q .; then
+              echo "Expected app native object was not compiled: $object" >&2
+              exit 1
+            fi
+          done
       - name: Сохранить лог сборки iOS
         if: always()
         uses: actions/upload-artifact@v7.0.2
