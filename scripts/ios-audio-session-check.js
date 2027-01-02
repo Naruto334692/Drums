@@ -51,7 +51,7 @@ check('observers are armed only for a started output and removed with the owner'
 check('render callback writes silence after invalidation without locking or allocating',
   render.includes('sessionInvalidated_->load(std::memory_order_acquire)') &&
   render.includes('std::fill_n(dst') &&
-  !/\\b(new|malloc|calloc|realloc|free|mutex|sleep|printf|fprintf|cout|ofstream|ifstream|fopen|fread|fwrite)\\b/.test(render));
+  !['new ', 'malloc(', 'calloc(', 'realloc(', 'free(', 'mutex', 'sleep(', 'printf(', 'fprintf(', 'std::cout', 'ofstream', 'ifstream', 'fopen(', 'fread(', 'fwrite('].some((token) => render.includes(token)));
 check('status polling consumes invalidation and tears down the stale AudioUnit off the realtime thread',
   running.includes('sessionInvalidated_->exchange(false, std::memory_order_acq_rel)') &&
   running.includes('streamErrorCount_.fetch_add(1') &&
@@ -67,7 +67,7 @@ check('electronic keyboard clears stuck note UI and asks the user to reconnect a
   screen.includes("setActiveNotes(new Set())") &&
   screen.includes('Повторить подключение аудио'));
 check('Expo plugin registers native Xcode sources in exactly one mod pass',
-  (plugin.match(/withXcodeProject\\(config/g) || []).length === 1);
+  plugin.split('withXcodeProject(config').length - 1 === 1);
 
 if (failures > 0) {
   process.exitCode = 1;
