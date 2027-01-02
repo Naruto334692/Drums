@@ -8,7 +8,57 @@ namespace music_master::ios_audio {
 namespace {
 constexpr std::int32_t kMinRate=8000,kMaxRate=192000,kMinFrames=16;
 }
-AudioUnitAudioOutput::~AudioUnitAudioOutput(){stop();}
+struct AudioUnitAudioOutput::SessionObservers {
+  id interruption{nil};
+  id routeChange{nil};
+  ~SessionObservers() {
+    NSNotificationCenter* center = [NSNotificationCenter defaultCenter];
+    if (interruption) [center removeObserver:interruption];
+    if (routeChange) [center removeObserver:routeChange];
+  }
+};
+
+AudioUnitAudioOutput::AudioUnitAudioOutput() = default;
+AudioUnitAudioOutput::~AudioUnitAudioOutput() {
+  stop();
+  sessionObservers_.reset();
+}
+
+bool AudioUnitAudioOutput::installSessionObservers() noexcept {
+  if (sessionObservers_) return true;
+  try {
+    auto observers = std::make_unique<SessionObservers>();
+    NSNotificationCenter* center = [NSNotificationCenter defaultCenter];
+    const auto invalidated = sessionInvalidated_;
+    const auto armed = sessionObserverArmed_;
+    observers->interruption = [center
+        addObserverForName:AVAudioSessionInterruptionNotification
+                    object:[AVAudioSession sharedInstance]
+                     queue:[NSOperationQueue mainQueue]
+                usingBlock:^(NSNotification* notification) {
+      const auto type = static_cast<AVAudioSessionInterruptionType>(
+          [notification.userInfo[AVAudioSessionInterruptionTypeKey] unsignedIntegerValue]);
+      if (type == AVAudioSessionInterruptionTypeBegan &&
+          armed->load(std::memory_order_acquire)) {
+        invalidated->store(true, std::memory_order_release);
+      }
+    }];
+    observers->routeChange = [center
+        addObserverForName:AVAudioSessionRouteChangeNotification
+                    object:[AVAudioSession sharedInstance]
+                     queue:[NSOperationQueue mainQueue]
+                usingBlock:^(NSNotification*) {
+      if (armed->load(std::memory_order_acquire)) {
+        invalidated->store(true, std::memory_order_release);
+      }
+    }];
+    if (!observers->interruption || !observers->routeChange) return false;
+    sessionObservers_ = std::move(observers);
+    return true;
+  } catch (...) {
+    return false;
+  }
+}
 bool AudioUnitAudioOutput::prepare(std::int32_t rate,std::int32_t frames) noexcept {
   stop();
   callbackCount_.store(0);processedFrames_.store(0);silenceFrames_.store(0);
@@ -18,12 +68,13 @@ bool AudioUnitAudioOutput::prepare(std::int32_t rate,std::int32_t frames) noexce
     AVAudioSession* session=[AVAudioSession sharedInstance];
     NSError* error=nil;
     AVAudioSessionCategoryOptions options=AVAudioSessionCategoryOptionDefaultToSpeaker|AVAudioSessionCategoryOptionAllowBluetooth;
-    if(![session setCategory:AVAudioSessionCategoryPlayAndRecord mode:AVAudioSessionModeMeasurement options:options error:&error])return false;
+    if(![session setCategory:AVAudioSessionCategoryPlayAndRecord mode:AVAudioSessionModeMeasurement options:options error:&error]){stop();return false;}
     (void)[session setPreferredSampleRate:rate error:nil];
     (void)[session setPreferredIOBufferDuration:static_cast<double>(frames)/rate error:nil];
-    if(![session setActive:YES error:&error])return false;
+    if(![session setActive:YES error:&error]){stop();return false;}
+    if(!installSessionObservers()){stop();return false;}
     const double actualRate=session.sampleRate;
-    if(!std::isfinite(actualRate)||actualRate<kMinRate||actualRate>kMaxRate)return false;
+    if(!std::isfinite(actualRate)||actualRate<kMinRate||actualRate>kMaxRate){stop();return false;}
     sampleRateHz_.store(static_cast<std::int32_t>(std::llround(actualRate)));
     estimatedLatencyMs_=(session.outputLatency+session.IOBufferDuration)*1000.0;
   }
@@ -32,7 +83,7 @@ bool AudioUnitAudioOutput::prepare(std::int32_t rate,std::int32_t frames) noexce
   description.componentSubType=kAudioUnitSubType_RemoteIO;
   description.componentManufacturer=kAudioUnitManufacturer_Apple;
   AudioComponent component=AudioComponentFindNext(nullptr,&description);
-  if(!component||AudioComponentInstanceNew(component,&unit_)!=noErr){unit_=nullptr;return false;}
+  if(!component||AudioComponentInstanceNew(component,&unit_)!=noErr){stop();return false;}
   AudioStreamBasicDescription format{};
   format.mSampleRate=sampleRateHz_.load();
   format.mFormatID=kAudioFormatLinearPCM;
@@ -48,10 +99,13 @@ bool AudioUnitAudioOutput::prepare(std::int32_t rate,std::int32_t frames) noexce
   engine_=std::make_unique<audio::RealtimePluckedStringEngine>(static_cast<float>(format.mSampleRate));
   synth_=std::make_unique<audio::RealtimeElectronicSynth>(static_cast<float>(format.mSampleRate));
   if(!engine_->isValid()||!synth_->isValid()||AudioUnitInitialize(unit_)!=noErr){stop();return false;}
+  if(sessionInvalidated_->load(std::memory_order_acquire)){stop();return false;}
+  sessionObserverArmed_->store(true,std::memory_order_release);
   if(AudioOutputUnitStart(unit_)!=noErr){stop();return false;}
   requestedBufferFrames_.store(frames);
   bufferFrames_.store(frames);
   running_.store(true,std::memory_order_release);
+  if(sessionInvalidated_->load(std::memory_order_acquire)){stop();return false;}
   return true;
 }
 bool AudioUnitAudioOutput::schedulePluck(std::uint64_t f,float hz,float g,float p,std::uint32_t seed,std::uint32_t id) noexcept{return running_.load(std::memory_order_acquire)&&engine_&&engine_->schedulePluck(f,hz,g,p,seed,id);}
@@ -60,6 +114,8 @@ bool AudioUnitAudioOutput::canSchedulePlucks(std::size_t n) const noexcept{retur
 bool AudioUnitAudioOutput::scheduleTone(std::uint64_t f,std::uint32_t id,float hz,float g,float p,audio::SynthWaveform w) noexcept{return running_.load(std::memory_order_acquire)&&synth_&&synth_->scheduleNoteOn(f,id,hz,g,p,w);}
 bool AudioUnitAudioOutput::releaseTone(std::uint64_t f,std::uint32_t id) noexcept{return running_.load(std::memory_order_acquire)&&synth_&&synth_->scheduleNoteOff(f,id);}
 void AudioUnitAudioOutput::stop() noexcept{
+  sessionObserverArmed_->store(false,std::memory_order_release);
+  sessionInvalidated_->store(false,std::memory_order_release);
   running_.store(false,std::memory_order_release);
   if(unit_){(void)AudioOutputUnitStop(unit_);(void)AudioUnitUninitialize(unit_);(void)AudioComponentInstanceDispose(unit_);unit_=nullptr;}
   engine_.reset();synth_.reset();sampleRateHz_.store(0);bufferFrames_.store(0);requestedBufferFrames_.store(0);activeVoiceCount_.store(0);
@@ -73,6 +129,12 @@ OSStatus AudioUnitAudioOutput::render(AudioBufferList* output,UInt32 frames) noe
   if(!output||output->mNumberBuffers<1||!output->mBuffers[0].mData||frames==0||frames>kMaxCallbackFrames||\n     output->mBuffers[0].mDataByteSize<frames*sizeof(float)*2){callbackFailureCount_.fetch_add(1);return noErr;}
   auto* dst=static_cast<float*>(output->mBuffers[0].mData);
   const auto silence=[&](){std::fill_n(dst,static_cast<std::size_t>(frames)*2,0.0F);silenceFrames_.fetch_add(frames);callbackFailureCount_.fetch_add(1);activeVoiceCount_.store(0);};
+  if(sessionInvalidated_->load(std::memory_order_acquire)){
+    std::fill_n(dst,static_cast<std::size_t>(frames)*2,0.0F);
+    silenceFrames_.fetch_add(frames,std::memory_order_relaxed);
+    activeVoiceCount_.store(0,std::memory_order_release);
+    return noErr;
+  }
   if(!engine_||!synth_){silence();return noErr;}
   audio::RealtimeEngineStats a{};audio::RealtimeSynthStats b{};
   if(!engine_->renderBlock(frames,left_.data(),right_.data(),&a)||!synth_->renderBlock(frames,synthLeft_.data(),synthRight_.data(),&b)||
@@ -81,7 +143,14 @@ OSStatus AudioUnitAudioOutput::render(AudioBufferList* output,UInt32 frames) noe
   processedFrames_.fetch_add(frames,std::memory_order_relaxed);
   return noErr;
 }
-bool AudioUnitAudioOutput::isRunning()const noexcept{return running_.load(std::memory_order_acquire);}
+bool AudioUnitAudioOutput::isRunning() noexcept{
+  if(sessionInvalidated_->exchange(false,std::memory_order_acq_rel)){
+    streamErrorCount_.fetch_add(1,std::memory_order_relaxed);
+    stop();
+    return false;
+  }
+  return running_.load(std::memory_order_acquire);
+}
 std::int32_t AudioUnitAudioOutput::sampleRateHz()const noexcept{return sampleRateHz_.load();}
 std::int32_t AudioUnitAudioOutput::bufferFrames()const noexcept{return bufferFrames_.load();}
 std::int32_t AudioUnitAudioOutput::requestedBufferFrames()const noexcept{return requestedBufferFrames_.load();}
