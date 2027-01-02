@@ -2,7 +2,11 @@
 
 #include <MusicMasterAudioSpecJSI.h>
 
-#include "OboeAudioOutput.h"
+#if defined(__APPLE__)
+#include "../ios-audio/AudioUnitAudioOutput.h"
+#else
+#include "../android-audio/OboeAudioOutput.h"
+#endif
 
 #include <memory>
 
@@ -58,7 +62,11 @@ class NativeMusicMasterAudio final
   void stop(jsi::Runtime& runtime);
 
  private:
+#if defined(__APPLE__)
+  music_master::ios_audio::AudioUnitAudioOutput output_;
+#else
   music_master::android_audio::OboeAudioOutput output_;
+#endif
 };
 
 }  // namespace facebook::react
