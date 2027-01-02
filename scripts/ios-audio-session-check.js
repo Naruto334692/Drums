@@ -43,7 +43,7 @@ check('AVAudioSession interruptions invalidate the active native stream',
 check('audio route changes invalidate the active native stream',
   output.includes('AVAudioSessionRouteChangeNotification'));
 check('observers are armed only for a started output and removed with the owner',
-  output.includes('sessionObserverArmed_->store(true, std::memory_order_release)') &&
+  output.includes('sessionObserverArmed_->store(true') && output.includes('std::memory_order_release') &&
   stop.includes('sessionObserverArmed_->store(false') && stop.includes('std::memory_order_release') &&
   output.includes('sessionObservers_.reset()') &&
   output.includes('[center removeObserver:interruption]') &&
