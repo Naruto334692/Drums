@@ -3,6 +3,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cmath>
 
 namespace music_master::audio {
 
@@ -125,5 +126,41 @@ bool renderStereo(
     float* outputLeft,
     float* outputRight,
     RenderStats* stats = nullptr) noexcept;
+
+
+/**
+ * Apply the shared bounded soft-limiter used by both native audio backends.
+ * This is inline so the realtime path adds no allocation or cross-library call.
+ */
+inline float softLimitSample(float sample) noexcept {
+  if (!std::isfinite(sample)) return 0.0F;
+  const float magnitude = std::abs(sample);
+  if (magnitude >= 3.0F) return std::copysign(1.0F, sample);
+  const float squared = sample * sample;
+  return sample * (27.0F + squared) / (27.0F + 9.0F * squared);
+}
+
+/**
+ * Sum two stereo float buffers and write an interleaved, soft-limited result.
+ * Inputs remain untouched; invalid pointers and size-overflow are rejected.
+ */
+inline bool mixStereoWithSoftLimit(
+    const float* leftA,
+    const float* rightA,
+    const float* leftB,
+    const float* rightB,
+    std::size_t frameCount,
+    float* interleavedOutput) noexcept {
+  if (frameCount == 0) return true;
+  if (!leftA || !rightA || !leftB || !rightB || !interleavedOutput ||
+      frameCount > (static_cast<std::size_t>(-1) / 2U)) {
+    return false;
+  }
+  for (std::size_t frame = 0; frame < frameCount; ++frame) {
+    interleavedOutput[frame * 2U] = softLimitSample(leftA[frame] + leftB[frame]);
+    interleavedOutput[frame * 2U + 1U] = softLimitSample(rightA[frame] + rightB[frame]);
+  }
+  return true;
+}
 
 }  // namespace music_master::audio
