@@ -158,10 +158,6 @@ void OboeAudioOutput::onErrorAfterClose(oboe::AudioStream*,oboe::Result) noexcep
   running_.store(false,std::memory_order_release);
 }
 float OboeAudioOutput::softLimit(float sample) noexcept {
-  if (!std::isfinite(sample)) return 0.0F;
-  const float magnitude=std::abs(sample);
-  if (magnitude>=3.0F) return std::copysign(1.0F,sample);
-  const float squared=sample*sample;
-  return sample*(27.0F+squared)/(27.0F+9.0F*squared);
+  return audio::softLimitSample(sample);
 }
 }  // namespace music_master::android_audio

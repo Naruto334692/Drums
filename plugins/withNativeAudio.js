@@ -3,6 +3,7 @@ const path = require('path');
 const {
   withAppBuildGradle,
   withDangerousMod,
+  withXcodeProject,
 } = require('@expo/config-plugins');
 
 const OBOE_VERSION = '1.11.0';
@@ -124,6 +125,31 @@ function withNativeMusicMasterAudio(config) {
     mod.modResults.contents = contents;
     return mod;
   });
+
+  config = withXcodeProject(config, (mod) => {
+    const project = mod.modResults;
+    const target = project.getFirstTarget().uuid;
+    const sources = [
+      '../native/audio-core/src/audio_core.cpp',
+      '../native/audio-core/src/realtime_engine.cpp',
+      '../native/audio-core/src/realtime_synth.cpp',
+      '../native/ios-audio/AudioUnitAudioOutput.mm',
+      '../native/turbo/NativeMusicMasterAudio.cpp',
+      '../native/ios-audio/NativeMusicMasterAudioProvider.mm',
+    ];
+    for (const source of sources) {
+      if (!project.hasFile(source)) {
+        project.addSourceFile(source, {target});
+      }
+    }
+    project.addToHeaderSearchPaths('../native/audio-core/include');
+    for (const framework of ['AudioToolbox.framework', 'AVFoundation.framework']) {
+      if (!project.hasFile(framework)) project.addFramework(framework, {target});
+    }
+    return mod;
+  });
+
+
 
   return withDangerousMod(config, [
     'android',

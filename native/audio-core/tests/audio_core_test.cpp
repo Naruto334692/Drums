@@ -201,6 +201,34 @@ int main() {
     check("reuses a retired bank slot", triggerPluckedString(bank, 330.0F, sampleRate, 0.2F, 0.0F, 100U) && bank.ages[0] == 18U);
   }
 
+
+  // Shared stereo mixer uses the same limiter formula on Android and iOS.
+  {
+    const float leftA[] = {0.25F, 2.0F, -2.0F, std::numeric_limits<float>::quiet_NaN()};
+    const float rightA[] = {0.25F, -2.0F, 2.0F, std::numeric_limits<float>::infinity()};
+    const float leftB[] = {0.25F, 2.0F, -2.0F, 0.0F};
+    const float rightB[] = {0.25F, -2.0F, 2.0F, 0.0F};
+    float interleaved[8]{};
+    const bool mixed = music_master::audio::mixStereoWithSoftLimit(
+        leftA, rightA, leftB, rightB, 4, interleaved);
+    check("shared stereo mixer accepts valid buffers", mixed);
+    check("shared limiter bounds positive overload",
+          interleaved[2] == 1.0F && interleaved[4] == -1.0F);
+    check("shared limiter bounds negative overload",
+          interleaved[3] == -1.0F && interleaved[5] == 1.0F);
+    check("shared limiter maps non-finite samples to silence",
+          interleaved[6] == 0.0F && interleaved[7] == 0.0F);
+    check("shared limiter is symmetric",
+          music_master::audio::softLimitSample(0.75F) ==
+              -music_master::audio::softLimitSample(-0.75F));
+    check("shared mixer rejects missing input buffers",
+          !music_master::audio::mixStereoWithSoftLimit(
+              nullptr, rightA, leftB, rightB, 4, interleaved));
+    check("shared mixer accepts an empty block",
+          music_master::audio::mixStereoWithSoftLimit(
+              nullptr, nullptr, nullptr, nullptr, 0, nullptr));
+  }
+
   std::cout << (failures == 0 ? "All native audio core checks passed.\n" : "Native audio core checks failed: " + std::to_string(failures) + "\n");
   return failures == 0 ? 0 : 1;
 }

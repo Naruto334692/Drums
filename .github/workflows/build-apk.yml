@@ -117,6 +117,9 @@ jobs:
       - name: Установить пакеты
         run: npm ci
 
+      - name: Проверить iOS AudioSession interruption и route change
+        run: node scripts/ios-audio-session-check.js
+
       - name: Проверить версии зависимостей, SVG-адаптер и npm audit
         run: |
           npm ls cross-spawn css-select css-what minimatch node-forge terser
@@ -396,7 +399,7 @@ jobs:
           --notes "APK и ZIP исходного кода для этой версии. APK подписан отладочным ключом; для Google Play нужна сборка со своим ключом."
 
   audio-two-hour-soak:
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && (github.event.action == 'opened' || github.event.action == 'reopened'))
     name: Двухчасовой soak аудиосистемы
     runs-on: ubuntu-latest
     timeout-minutes: 130
@@ -429,3 +432,81 @@ jobs:
             audio-two-hour-soak.log
           if-no-files-found: warn
           retention-days: 30
+
+  ios-simulator-build:
+    name: iOS Simulator — AudioUnit and TurboModule
+    runs-on: macos-26
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Проверить toolchain Xcode и Swift 6.2+
+        shell: bash
+        run: |
+          xcodebuild -version
+          swift_version="$(swift --version)"
+          echo "$swift_version"
+          python3 - "$swift_version" <<'PY'
+          import re
+          import sys
+          match = re.search(r"Swift version (\d+)\.(\d+)", sys.argv[1])
+          if not match or (int(match.group(1)), int(match.group(2))) < (6, 2):
+              raise SystemExit("Swift 6.2 or newer is required by the Apple package dependency.")
+          PY
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+      - name: Установить зависимости JavaScript
+        run: npm ci
+      - name: Проверить iOS AudioSession interruption и route change
+        run: node scripts/ios-audio-session-check.js
+      - name: Создать iOS-проект Expo
+        run: npx expo prebuild --platform ios --no-install
+      - name: Установить CocoaPods и выполнить Codegen
+        working-directory: ios
+        env:
+          RCT_NEW_ARCH_ENABLED: '1'
+        run: pod install
+      - name: Собрать приложение для iOS Simulator
+        shell: bash
+        run: |
+          set -euo pipefail
+          workspace="$(find ios -maxdepth 1 -name '*.xcworkspace' -print -quit)"
+          test -n "$workspace"
+          xcodebuild -list -json -workspace "$workspace" > /tmp/music-master-xcode-list.json
+          scheme="$(python3 - <<'PY'
+          import json
+          with open('/tmp/music-master-xcode-list.json', encoding='utf-8') as stream:
+              schemes = json.load(stream)['workspace']['schemes']
+          expected = 'MusicMaster'
+          if expected not in schemes:
+              raise SystemExit(
+                  f"App scheme {expected!r} not found. Available schemes: {schemes}"
+              )
+          print(expected)
+          PY
+          )"
+          build_settings="$(xcodebuild -workspace "$workspace" -scheme "$scheme" \
+            -configuration Debug -sdk iphonesimulator -showBuildSettings)"
+          if ! grep -q 'PRODUCT_TYPE = com.apple.product-type.application' <<< "$build_settings"; then
+            echo "Selected Xcode scheme is not an iOS application target: $scheme" >&2
+            exit 1
+          fi
+          xcodebuild -workspace "$workspace" -scheme "$scheme" -configuration Debug \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            CODE_SIGNING_ALLOWED=NO build | tee /tmp/music-master-ios-build.log
+          derived_data="$HOME/Library/Developer/Xcode/DerivedData"
+          for object in AudioUnitAudioOutput.o NativeMusicMasterAudio.o NativeMusicMasterAudioProvider.o; do
+            if ! find "$derived_data" -name "$object" -print -quit | grep -q .; then
+              echo "Expected app native object was not compiled: $object" >&2
+              exit 1
+            fi
+          done
+      - name: Сохранить лог сборки iOS
+        if: always()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: music-master-ios-build-log
+          path: /tmp/music-master-ios-build.log
+          if-no-files-found: warn
+          retention-days: 14

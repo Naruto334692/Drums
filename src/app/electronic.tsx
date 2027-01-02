@@ -31,11 +31,13 @@ export default function ElectronicScreen() {
   const [activeNotes,setActiveNotes] = useState<Set<number>>(()=>new Set());
   const [message,setMessage] = useState('');
   const activeIds = useRef(new Map<number,number>());
+  const wasRunning = useRef(status.running);
   const nextVoiceId = useRef(1);
 
   const retryAudio = () => {
     const prepared = prepareNativeAudio({sampleRateHz:48000,bufferFrames:128});
     const current = getNativeAudioStatus();
+    wasRunning.current = current.running;
     setStatus(current);
     setMessage(!current.available
       ? 'Нативный аудиомодуль недоступен в этой сборке.'
@@ -49,11 +51,12 @@ export default function ElectronicScreen() {
     const start = () => {
       const prepared = prepareNativeAudio({sampleRateHz:48000,bufferFrames:128});
       const current = getNativeAudioStatus();
+      wasRunning.current = current.running;
       if (alive) {
         setStatus(current);
         setMessage(!current.available
           ? (Platform.OS === 'ios'
-              ? 'AudioUnit для iOS ещё не реализован. Уроки доступны через обычный Expo Audio.'
+              ? 'Нативный аудиомодуль iOS недоступен в этой сборке. Уроки доступны через обычный Expo Audio.'
               : 'Нативный аудиомодуль отсутствует в этой сборке.')
           : !prepared || !current.running
             ? 'Не удалось открыть аудиопоток. Повтори вход в раздел или проверь вывод звука.'
@@ -65,6 +68,7 @@ export default function ElectronicScreen() {
       if (state !== 'active') {
         stopNativeAudio();
         activeIds.current.clear();
+        wasRunning.current = false;
         if (alive) {
           setActiveNotes(new Set());
           setStatus(getNativeAudioStatus());
@@ -74,7 +78,15 @@ export default function ElectronicScreen() {
       }
     });
     const timer = setInterval(() => {
-      if (alive) setStatus(getNativeAudioStatus());
+      if (!alive) return;
+      const current = getNativeAudioStatus();
+      if (wasRunning.current && !current.running) {
+        activeIds.current.clear();
+        setActiveNotes(new Set());
+        setMessage('Аудиосессия прервана или изменился аудиовыход. Нажми «Повторить подключение аудио».');
+      }
+      wasRunning.current = current.running;
+      setStatus(current);
     },500);
     const diagnosticsTimer = setInterval(() => {
       if (alive) setDiagnostics(getNativeAudioDiagnostics());
@@ -100,6 +112,7 @@ export default function ElectronicScreen() {
     if (previousId !== undefined &&
         !releaseNativeTone({startFrame,voiceId:previousId})) {
       stopNativeAudio();
+      wasRunning.current = false;
       activeIds.current.clear();
       setActiveNotes(new Set());
       setStatus(getNativeAudioStatus());
@@ -169,7 +182,7 @@ export default function ElectronicScreen() {
         {status.running ? <T v="small" muted>Длительность блока не равна измеренной задержке до динамика.</T> : null}
         {status.running ? <T v="small" muted>
           {diagnostics.estimatedLatencyMs !== null
-            ? `Оценка задержки Oboe: ${diagnostics.estimatedLatencyMs.toFixed(1)} мс`
+            ? `Оценка задержки нативного аудио: ${diagnostics.estimatedLatencyMs.toFixed(1)} мс`
             : 'Оценка задержки Oboe недоступна на этом устройстве'}
           {' · '}
           {diagnostics.xRunCount !== null

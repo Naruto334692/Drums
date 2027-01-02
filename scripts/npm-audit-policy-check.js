@@ -52,6 +52,11 @@ if (!installedBplistParser || installedBplistParser.version !== '0.3.1') {
   fail('Expected the separate bplist-parser 0.3.1 binary parser; review before allowing this exception.');
 }
 
+const installedNodeForge = packages['node_modules/node-forge'];
+if (!installedNodeForge || installedNodeForge.version !== '1.5.0') {
+  fail('Expected node-forge 1.5.0; older pinned releases are affected by recent upstream security advisories.');
+}
+
 let leafAdvisoryCount = 0;
 function advisoryOnlyChain(name, active) {
   const issue = vulnerabilities[name];
