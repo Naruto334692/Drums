@@ -45,6 +45,11 @@
     "jsSrcsDir": "specs",
     "android": {
       "javaPackageName": "com.musicmaster.audio.specs"
+    },
+    "ios": {
+      "modulesProvider": {
+        "NativeMusicMasterAudio": "NativeMusicMasterAudioProvider"
+      }
     }
   },
   "overrides": {
