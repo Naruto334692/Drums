@@ -336,6 +336,8 @@
     micSession.start(
       function () {
         return ensureCtx().then(function () {
+          /* Не открываем системный запрос, если вкладка уже потеряла фокус. */
+          if (!micSession.isStarting()) return null;
           return navigator.mediaDevices.getUserMedia({
             audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 },
           });
