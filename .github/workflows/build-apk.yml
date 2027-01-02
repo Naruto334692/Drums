@@ -448,7 +448,7 @@ jobs:
           python3 - "$swift_version" <<'PY'
           import re
           import sys
-          match = re.search(r"Swift version (\\d+)\\.(\\d+)", sys.argv[1])
+          match = re.search(r"Swift version (\d+)\.(\d+)", sys.argv[1])
           if not match or (int(match.group(1)), int(match.group(2))) < (6, 2):
               raise SystemExit("Swift 6.2 or newer is required by the Apple package dependency.")
           PY
