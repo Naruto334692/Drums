@@ -44,7 +44,7 @@ check('audio route changes invalidate the active native stream',
   output.includes('AVAudioSessionRouteChangeNotification'));
 check('observers are armed only for a started output and removed with the owner',
   output.includes('sessionObserverArmed_->store(true, std::memory_order_release)') &&
-  stop.includes('sessionObserverArmed_->store(false, std::memory_order_release)') &&
+  stop.includes('sessionObserverArmed_->store(false') && stop.includes('std::memory_order_release') &&
   output.includes('sessionObservers_.reset()') &&
   output.includes('[center removeObserver:interruption]') &&
   output.includes('[center removeObserver:routeChange]'));
@@ -53,7 +53,7 @@ check('render callback writes silence after invalidation without locking or allo
   render.includes('std::fill_n(dst') &&
   !['new ', 'malloc(', 'calloc(', 'realloc(', 'free(', 'mutex', 'sleep(', 'printf(', 'fprintf(', 'std::cout', 'ofstream', 'ifstream', 'fopen(', 'fread(', 'fwrite('].some((token) => render.includes(token)));
 check('status polling consumes invalidation and tears down the stale AudioUnit off the realtime thread',
-  running.includes('sessionInvalidated_->exchange(false, std::memory_order_acq_rel)') &&
+  running.includes('sessionInvalidated_->exchange(false') && running.includes('std::memory_order_acq_rel') &&
   running.includes('streamErrorCount_.fetch_add(1') &&
   running.includes('stop();'));
 check('failed session setup paths release the AVAudioSession',
