@@ -70,7 +70,7 @@ OSStatus AudioUnitAudioOutput::renderCallback(void* context,AudioUnitRenderActio
 }
 OSStatus AudioUnitAudioOutput::render(AudioBufferList* output,UInt32 frames) noexcept{
   callbackCount_.fetch_add(1,std::memory_order_relaxed);
-  if(!output||output->mNumberBuffers<1||!output->mBuffers[0].mData||frames==0||frames>kMaxCallbackFrames){callbackFailureCount_.fetch_add(1);return noErr;}
+  if(!output||output->mNumberBuffers<1||!output->mBuffers[0].mData||frames==0||frames>kMaxCallbackFrames||\n     output->mBuffers[0].mDataByteSize<frames*sizeof(float)*2){callbackFailureCount_.fetch_add(1);return noErr;}
   auto* dst=static_cast<float*>(output->mBuffers[0].mData);
   const auto silence=[&](){std::fill_n(dst,static_cast<std::size_t>(frames)*2,0.0F);silenceFrames_.fetch_add(frames);callbackFailureCount_.fetch_add(1);activeVoiceCount_.store(0);};
   if(!engine_||!synth_){silence();return noErr;}
