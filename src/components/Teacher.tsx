@@ -138,16 +138,16 @@ export function AppHeader({ options, route, back, navigation }: HeaderProps) {
     router.push('/quick');
   };
   return (
-    <View style={{ backgroundColor: c.surface, paddingTop: insets.top, borderBottomWidth: 2, borderBottomColor: c.ink }}>
+    <View style={{ backgroundColor: c.surface, paddingTop: insets.top, borderBottomWidth: 1, borderBottomColor: c.BD, shadowColor: c.BD, shadowOpacity: c.darkMode ? 0.16 : 0.04, shadowRadius: 10, shadowOffset: { width: 0, height: 3 }, elevation: 7 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', minHeight: 48, paddingHorizontal: 10, gap: 8 }}>
         {back ? (
           <Pressable onPress={navigation.goBack} accessibilityRole="button" accessibilityLabel="Назад" hitSlop={8} style={{ width: 36, height: 36, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: c.line }}>
             <Icon name="back" color={c.ink} size={22} />
           </Pressable>
         ) : (
-          <View accessibilityElementsHidden style={{ width: 10, height: 24, backgroundColor: c.ink }} />
+          <View accessibilityElementsHidden style={{ width: 6, height: 26, backgroundColor: c.BD, transform: [{ skewX: '-18deg' }], shadowColor: c.BD, shadowOpacity: 0.5, shadowRadius: 7, elevation: 2 }} />
         )}
-        <Text numberOfLines={1} accessibilityRole="header" style={{ flex: 1, color: c.ink, fontFamily: UI_FONT, fontWeight: '700', fontSize: 15, letterSpacing: 0.35 }}>
+        <Text numberOfLines={1} accessibilityRole="header" style={{ flex: 1, color: c.ink, fontFamily: UI_FONT, fontWeight: '800', fontSize: 14, letterSpacing: 0.75, textTransform: 'uppercase', textShadowColor: c.accent, textShadowOffset: { width: 0, height: 1 }, textShadowRadius: c.darkMode ? 7 : 0 }}>
           {title}
         </Text>
         <Pressable
@@ -158,11 +158,16 @@ export function AppHeader({ options, route, back, navigation }: HeaderProps) {
           style={({ pressed }) => ({
             width: 36,
             height: 36,
+            borderRadius: 10,
             alignItems: 'center',
             justifyContent: 'center',
             borderWidth: 1,
-            borderColor: pathname === '/quick' ? c.ink : c.line,
-            backgroundColor: pathname === '/quick' ? c.band : 'transparent',
+            borderColor: pathname === '/quick' ? c.accent : c.line,
+            backgroundColor: pathname === '/quick' ? c.hl : 'transparent',
+            shadowColor: c.BD,
+            shadowOpacity: pathname === '/quick' && c.darkMode ? 0.35 : 0,
+            shadowRadius: 7,
+            elevation: pathname === '/quick' ? 2 : 0,
             opacity: pressed ? 0.7 : 1,
           })}
         >
