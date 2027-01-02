@@ -142,6 +142,7 @@ function withNativeMusicMasterAudio(config) {
         project.addSourceFile(source, {target});
       }
     }
+    project.addToHeaderSearchPaths('../native/audio-core/include');
     for (const framework of ['AudioToolbox.framework', 'AVFoundation.framework']) {
       if (!project.hasFile(framework)) project.addFramework(framework, {target});
     }
