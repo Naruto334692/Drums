@@ -1,14 +1,20 @@
 #include "music_master/realtime_engine.hpp"
+#include "music_master/realtime_synth.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <iostream>
+#include <limits>
 #include <string>
 #include <vector>
 
 using music_master::audio::RealtimeEngineStats;
 using music_master::audio::RealtimePluckedStringEngine;
+using music_master::audio::RealtimeElectronicSynth;
+using music_master::audio::RealtimeSynthStats;
+using music_master::audio::SynthWaveform;
+using music_master::audio::mixStereoWithSoftLimit;
 
 namespace {
 int failures = 0;
@@ -217,6 +223,90 @@ int main() {
     }
     check("reuses SPSC ring slots across multiple cycles", cyclesOk);
     check("ring reuse keeps frame cursor monotonic", engine.currentFrame() == 768U);
+  }
+
+  // Guitar plucks and electronic keys share one allocation-free stereo output.
+  {
+    RealtimePluckedStringEngine guitar(sampleRate);
+    RealtimeElectronicSynth keys(sampleRate);
+    constexpr std::size_t firstBlockFrames = 2048U;
+    std::vector<float> guitarLeft(firstBlockFrames), guitarRight(firstBlockFrames);
+    std::vector<float> keysLeft(firstBlockFrames), keysRight(firstBlockFrames);
+    std::vector<float> mixed(firstBlockFrames * 2U);
+    RealtimeEngineStats guitarStats{};
+    RealtimeSynthStats keysStats{};
+
+    check("queues a guitar pluck and keyboard tone at the same frame",
+          guitar.schedulePluck(0U, 220.0F, 1.8F, -0.35F, 123U, 501U) &&
+          keys.scheduleNoteOn(0U, 502U, 440.0F, 1.8F, 0.35F, SynthWaveform::Sine));
+    check("renders the guitar source", guitar.renderBlock(
+        firstBlockFrames, guitarLeft.data(), guitarRight.data(), &guitarStats));
+    check("renders the keyboard source", keys.renderBlock(
+        firstBlockFrames, keysLeft.data(), keysRight.data(), &keysStats));
+    check("both instruments are active in the same audio block",
+          guitarStats.activeVoices == 1U && keysStats.activeVoices == 1U);
+    check("guitar and keyboard independently produce audio",
+          energy(guitarLeft, 0U, firstBlockFrames) > 0.001 &&
+          energy(keysLeft, 0U, firstBlockFrames) > 0.001);
+    check("mixes guitar and keyboard into one interleaved stereo buffer",
+          mixStereoWithSoftLimit(guitarLeft.data(), guitarRight.data(),
+                                 keysLeft.data(), keysRight.data(),
+                                 firstBlockFrames, mixed.data()));
+    check("shared mix remains finite and bounded",
+          std::all_of(mixed.begin(), mixed.end(), [](float value) {
+            return std::isfinite(value) && std::abs(value) <= 1.0F;
+          }));
+    check("soft limiter handles a combined source peak",
+          std::any_of(mixed.begin(), mixed.end(), [](float value) {
+            return std::abs(value) > 0.90F;
+          }));
+
+    check("releases only the guitar voice",
+          guitar.schedulePluckRelease(guitar.currentFrame(), 501U, 128U));
+    std::vector<float> guitarReleaseLeft(256U), guitarReleaseRight(256U);
+    std::vector<float> keysHeldLeft(256U), keysHeldRight(256U);
+    std::vector<float> releaseMix(512U);
+    check("renders guitar release independently", guitar.renderBlock(
+        256U, guitarReleaseLeft.data(), guitarReleaseRight.data(), &guitarStats));
+    check("keyboard continues while guitar is released", keys.renderBlock(
+        256U, keysHeldLeft.data(), keysHeldRight.data(), &keysStats));
+    check("guitar retires while keyboard remains active",
+          guitarStats.activeVoices == 0U && keysStats.activeVoices == 1U &&
+          allZero(guitarReleaseLeft, 128U, guitarReleaseLeft.size()) &&
+          allZero(guitarReleaseRight, 128U, guitarReleaseRight.size()));
+    check("remaining keyboard still produces audible output",
+          energy(keysHeldLeft, 0U, keysHeldLeft.size()) > 0.001);
+    check("mixed output remains available after guitar release",
+          mixStereoWithSoftLimit(guitarReleaseLeft.data(), guitarReleaseRight.data(),
+                                 keysHeldLeft.data(), keysHeldRight.data(),
+                                 256U, releaseMix.data()));
+
+    check("releases keyboard independently", keys.scheduleNoteOff(keys.currentFrame(), 502U));
+    std::vector<float> keysReleaseLeft(4096U), keysReleaseRight(4096U);
+    check("renders the keyboard release tail", keys.renderBlock(
+        keysReleaseLeft.size(), keysReleaseLeft.data(), keysReleaseRight.data(), &keysStats));
+    check("both instruments are silent after their own release",
+          guitarStats.activeVoices == 0U && keysStats.activeVoices == 0U &&
+          allZero(keysReleaseLeft, 3360U, keysReleaseLeft.size()) &&
+          allZero(keysReleaseRight, 3360U, keysReleaseRight.size()));
+  }
+
+  // Mixer rejects incomplete buffers and safely ignores non-finite samples.
+  {
+    float output[2] = {1.0F, 1.0F};
+    check("rejects a missing non-empty mixer input",
+          !mixStereoWithSoftLimit(nullptr, output, output, output, 1U, output));
+    check("accepts a zero-frame mixer call",
+          mixStereoWithSoftLimit(nullptr, nullptr, nullptr, nullptr, 0U, output));
+    check("rejects output frame-count overflow",
+          !mixStereoWithSoftLimit(nullptr, nullptr, nullptr, nullptr,
+                                  std::numeric_limits<std::size_t>::max() / 2U + 1U,
+                                  output));
+    const float nanInput[1] = {std::numeric_limits<float>::quiet_NaN()};
+    const float finiteInput[1] = {0.25F};
+    check("converts non-finite mixed samples to silence",
+          mixStereoWithSoftLimit(nanInput, finiteInput, finiteInput, finiteInput, 1U, output) &&
+          output[0] == 0.0F && std::isfinite(output[1]));
   }
 
   // Invalid engine configuration and buffer arguments fail explicitly.

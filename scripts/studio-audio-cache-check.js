@@ -67,8 +67,8 @@ check('History and project replacement clear cached PCM before replacing track o
   app.includes('trackAudioCache.clear();\n      S.tracks = pending.tracks;') &&
   app.includes('trackAudioCache.clear();\n      S.tracks = staged;'));
 check('Voice recording uses direct chunk collection and chunk resampling',
-  app.includes('E.collectPcmChunks(r.chunks, r.total, startIdx, MAXSEC * RATE)') &&
-  app.includes('E.resamplePcmChunks(r.chunks, r.total, startIdx, targetLength, MAXSEC * RATE)') &&
+  app.includes('E.collectPcmChunks(r.chunks, r.total, startIdx, Number.MAX_SAFE_INTEGER)') &&
+  app.includes('E.resamplePcmChunks(r.chunks, r.total, startIdx, targetLength, Number.MAX_SAFE_INTEGER)') &&
   app.includes('r.chunks.length = 0;'));
 
 if (createTrackAudioCache) {

@@ -4,10 +4,13 @@
  */
 export const STUDIO_PROJECT_FORMAT = 'music-master-ai-studio-project';
 export const STUDIO_PROJECT_VERSION = 2;
-export const MAX_PROJECT_FILE_BYTES = 100 * 1024 * 1024;
-export const MAX_PROJECT_AUDIO_BYTES = 64 * 1024 * 1024;
+/** No product-level project/audio byte cap. Number.MAX_SAFE_INTEGER is the
+ * largest byte count JavaScript can validate exactly; available RAM and the
+ * platform file system remain the actual resource boundaries. */
+export const MAX_PROJECT_FILE_BYTES = Number.MAX_SAFE_INTEGER;
+export const MAX_PROJECT_AUDIO_BYTES = Number.MAX_SAFE_INTEGER;
 export const MAX_PROJECT_TRACKS = 64;
-export const MAX_PROJECT_SECONDS = 180;
+export const MAX_PROJECT_SECONDS = Number.MAX_SAFE_INTEGER / 1000;
 /** Минимальный сдвиг дорожки совпадает с ползунком студии «Сдвиг». */
 export const MIN_PROJECT_OFFSET_MS = -2000;
 export const PROJECT_SAMPLE_RATE = 44100;
@@ -22,6 +25,9 @@ export interface ProjectTrack {
   id: number;
   kind: 'voice' | 'file' | 'inst' | 'drums' | 'sound';
   name: string;
+  /** Optional metadata read from the imported audio file. */
+  artist?: string;
+  album?: string;
   gainDb: number;
   pan: number;
   mute: boolean;
@@ -73,6 +79,20 @@ function finiteNumber(value: unknown, fallback: number, min: number, max: number
   return value;
 }
 
+function optionalMetadataText(value: unknown, field: string): string | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== 'string') return fail(`В проекте некорректное текстовое поле «${field}».`);
+  const normalized = value.trim().slice(0, 120);
+  return normalized || undefined;
+}
+
+/** Normalizes an editable track tag before it is stored in the local project. */
+export function normalizeTrackMetadataField(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const normalized = value.trim().slice(0, 120);
+  return normalized || undefined;
+}
+
 function base64ByteLength(value: unknown, field: string): number {
   if (typeof value !== 'string' || value.length === 0 || value.length % 4 !== 0 ||
       !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value)) {
@@ -80,7 +100,7 @@ function base64ByteLength(value: unknown, field: string): number {
   }
   const padding = value.endsWith('==') ? 2 : value.endsWith('=') ? 1 : 0;
   const length = (value.length / 4) * 3 - padding;
-  if (length <= 0 || length % 4 !== 0) return fail(`Некорректная длина PCM (${field}).`);
+  if (!Number.isSafeInteger(length) || length <= 0 || length % 4 !== 0) return fail(`Некорректная длина PCM (${field}).`);
   return length;
 }
 
@@ -114,7 +134,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 export function parseStudioProjectText(raw: string): ParsedStudioProject {
   if (typeof raw !== 'string' || raw.length < 2 || raw.length > MAX_PROJECT_FILE_BYTES) {
-    return fail('Файл проекта пустой или превышает лимит 100 МБ.');
+    return fail('Файл проекта пустой или превышает точность счётчика JavaScript.');
   }
 
   let root: unknown;
@@ -163,6 +183,8 @@ export function parseStudioProjectText(raw: string): ParsedStudioProject {
       return fail(`Тип дорожки №${index + 1} не поддерживается.`);
     }
     const name = typeof source.name === 'string' && source.name.trim() ? source.name.slice(0, 120) : `Дорожка ${id}`;
+    const artist = optionalMetadataText(source.artist, 'artist');
+    const album = optionalMetadataText(source.album, 'album');
     const params = isRecord(source.params) ? source.params : null;
     if ((kind === 'inst' || kind === 'drums' || kind === 'sound') && !params) {
       return fail(`У сгенерированной дорожки «${name}» нет параметров.`);
@@ -172,6 +194,8 @@ export function parseStudioProjectText(raw: string): ParsedStudioProject {
       id,
       kind,
       name,
+      artist,
+      album,
       gainDb: finiteNumber(source.gainDb, 0, -120, 24, 'gainDb'),
       pan: finiteNumber(source.pan, 0, -1, 1, 'pan'),
       mute: source.mute === true,
@@ -206,11 +230,9 @@ export function parseStudioProjectText(raw: string): ParsedStudioProject {
         const rightBytes = pair.R === null || pair.R === undefined ? 0 : base64ByteLength(pair.R, `${audioKey}.R`);
         if (rightBytes && rightBytes !== leftBytes) return fail(`Стереоканалы исходника «${name}» имеют разную длину.`);
         totalAudioBytes += leftBytes + rightBytes;
-        if (totalAudioBytes > MAX_PROJECT_AUDIO_BYTES) {
-          return fail('Суммарный размер исходных аудиоданных превышает безопасный лимит 64 МБ.');
+        if (!Number.isSafeInteger(totalAudioBytes) || totalAudioBytes < 0) {
+          return fail('Размер аудиоданных превышает точность счётчика JavaScript.');
         }
-        const maxBytesPerChannel = MAX_PROJECT_SECONDS * PROJECT_SAMPLE_RATE * 4;
-        if (leftBytes > maxBytesPerChannel) return fail(`Исходник «${name}» длиннее 3 минут.`);
         const decoded = {
           L: decodeFloat32(pair.L, `${audioKey}.L`),
           R: rightBytes ? decodeFloat32(pair.R as string, `${audioKey}.R`) : null,

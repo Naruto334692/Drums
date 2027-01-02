@@ -242,8 +242,8 @@ export function StudioView() {
         throw new Error('Выбери файл Music Master AI с расширением .mmproj.');
       }
       const size = source.size ?? 0;
-      if (!Number.isFinite(size) || size <= 0 || size > 100 * 1024 * 1024) {
-        throw new Error('Размер файла должен быть от 1 байта до 100 МБ.');
+      if (!Number.isSafeInteger(size) || size < 0) {
+        throw new Error('Проводник вернул некорректный размер файла.');
       }
 
       reader = source.open(FileMode.ReadOnly);
@@ -252,17 +252,23 @@ export function StudioView() {
       let read = 0;
       let index = 0;
       ref.current?.postMessage(JSON.stringify({ t: 'imp-start', id: transferId, size }));
-      while (read < size) {
-        const bytes = await reader.readBytes(Math.min(chunkBytes, size - read));
+      // A reported size of zero means "unknown" on some document providers.
+      // Read to EOF in bounded chunks; there is no 100 MiB project-file cap.
+      while (size === 0 || read < size) {
+        const requestBytes = size > 0 ? Math.min(chunkBytes, size - read) : chunkBytes;
+        const bytes = await reader.readBytes(requestBytes);
         if (!bytes.length) break;
         read += bytes.length;
+        if (!Number.isSafeInteger(read) || (size > 0 && read > size)) {
+          throw new Error('Размер файла изменился во время чтения.');
+        }
         const decoded = decoder.decode(bytes, { stream: true });
         ref.current?.postMessage(JSON.stringify({ t: 'imp-chunk', id: transferId, i: index++, s: decoded }));
         await new Promise<void>((resolve) => setTimeout(resolve, 0));
       }
       const tail = decoder.decode();
       if (tail) ref.current?.postMessage(JSON.stringify({ t: 'imp-chunk', id: transferId, i: index++, s: tail }));
-      if (read !== size) throw new Error('Файл прочитан не полностью.');
+      if (read === 0 || (size > 0 && read !== size)) throw new Error('Файл прочитан не полностью.');
       ref.current?.postMessage(JSON.stringify({ t: 'imp-end', id: transferId, chunks: index }));
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Не удалось прочитать файл проекта.';

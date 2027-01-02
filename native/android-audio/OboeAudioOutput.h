@@ -2,6 +2,7 @@
 #include "music_master/realtime_engine.hpp"
 #include "music_master/realtime_synth.hpp"
 #include <oboe/Oboe.h>
+#include <oboe/LatencyTuner.h>
 #include <array>
 #include <atomic>
 #include <cstddef>
@@ -30,8 +31,18 @@ class OboeAudioOutput final : public oboe::AudioStreamDataCallback,
   bool isRunning() const noexcept;
   std::int32_t sampleRateHz() const noexcept;
   std::int32_t bufferFrames() const noexcept;
+  std::int32_t requestedBufferFrames() const noexcept;
+  std::int32_t framesPerBurst() const noexcept;
+  std::int32_t bufferCapacityFrames() const noexcept;
+  bool bufferTunerAvailable() const noexcept;
   std::uint32_t activeVoiceCount() const noexcept;
   std::uint64_t currentFrame() const noexcept;
+  // Lock-free callback-health counters. Values reset on the next prepare().
+  std::uint32_t callbackCount() const noexcept;
+  std::uint32_t processedFrames() const noexcept;
+  std::uint32_t silenceFrames() const noexcept;
+  std::uint32_t callbackFailureCount() const noexcept;
+  std::uint32_t streamErrorCount() const noexcept;
   // Control-thread diagnostics; never call these from the realtime callback.
   double estimatedLatencyMs() noexcept;
   std::int32_t xRunCount() noexcept;
@@ -39,8 +50,9 @@ class OboeAudioOutput final : public oboe::AudioStreamDataCallback,
                                         std::int32_t) noexcept override;
   void onErrorAfterClose(oboe::AudioStream*, oboe::Result) noexcept override;
  private:
-  static float softLimit(float sample) noexcept;
+  void tuneBufferFromCallback(oboe::AudioStream* audioStream) noexcept;
   std::shared_ptr<oboe::AudioStream> stream_;
+  std::unique_ptr<oboe::LatencyTuner> latencyTuner_;
   std::unique_ptr<audio::RealtimePluckedStringEngine> engine_;
   std::unique_ptr<audio::RealtimeElectronicSynth> synth_;
   std::array<float, kMaxCallbackFrames> left_{};
@@ -50,6 +62,19 @@ class OboeAudioOutput final : public oboe::AudioStreamDataCallback,
   std::atomic<bool> running_{false};
   std::atomic<std::int32_t> sampleRateHz_{0};
   std::atomic<std::int32_t> bufferFrames_{0};
+  std::atomic<std::int32_t> requestedBufferFrames_{0};
+  std::atomic<std::int32_t> framesPerBurst_{0};
+  std::atomic<std::int32_t> bufferCapacityFrames_{0};
+  std::atomic<bool> bufferTunerAvailable_{false};
   std::atomic<std::uint32_t> activeVoiceCount_{0};
+  // 32-bit atomics are lock-free on supported Android ABIs; keep the Oboe
+  // callback free from hidden libatomic locks on 32-bit ARM devices.
+  static_assert(std::atomic<std::uint32_t>::is_always_lock_free,
+                "Realtime audio counters must be lock-free");
+  std::atomic<std::uint32_t> callbackCount_{0};
+  std::atomic<std::uint32_t> processedFrames_{0};
+  std::atomic<std::uint32_t> silenceFrames_{0};
+  std::atomic<std::uint32_t> callbackFailureCount_{0};
+  std::atomic<std::uint32_t> streamErrorCount_{0};
 };
 }  // namespace music_master::android_audio

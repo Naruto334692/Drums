@@ -74,7 +74,40 @@ float envelope(const NoteEvent& event, std::uint64_t localFrame) noexcept {
   return static_cast<float>(std::min(attack, release));
 }
 
+float softLimit(float sample) noexcept {
+  if (!std::isfinite(sample)) {
+    return 0.0F;
+  }
+  const float magnitude = std::abs(sample);
+  if (magnitude >= 3.0F) {
+    return std::copysign(1.0F, sample);
+  }
+  const float squared = sample * sample;
+  return sample * (27.0F + squared) / (27.0F + 9.0F * squared);
+}
+
 }  // namespace
+
+bool mixStereoWithSoftLimit(
+    const float* firstLeft,
+    const float* firstRight,
+    const float* secondLeft,
+    const float* secondRight,
+    std::size_t frameCount,
+    float* interleavedOutput) noexcept {
+  if (interleavedOutput == nullptr ||
+      frameCount > std::numeric_limits<std::size_t>::max() / 2U ||
+      (frameCount > 0U && (firstLeft == nullptr || firstRight == nullptr ||
+                           secondLeft == nullptr || secondRight == nullptr))) {
+    return false;
+  }
+
+  for (std::size_t frame = 0; frame < frameCount; ++frame) {
+    interleavedOutput[frame * 2U] = softLimit(firstLeft[frame] + secondLeft[frame]);
+    interleavedOutput[frame * 2U + 1U] = softLimit(firstRight[frame] + secondRight[frame]);
+  }
+  return true;
+}
 
 bool renderStereo(
     const NoteEvent* events,

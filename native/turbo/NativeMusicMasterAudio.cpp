@@ -14,10 +14,19 @@ NativeMusicMasterAudio::~NativeMusicMasterAudio() { output_.stop(); }
 bool NativeMusicMasterAudio::isRunning(jsi::Runtime&) { return output_.isRunning(); }
 double NativeMusicMasterAudio::sampleRateHz(jsi::Runtime&) { return output_.sampleRateHz(); }
 double NativeMusicMasterAudio::bufferFrames(jsi::Runtime&) { return output_.bufferFrames(); }
-double NativeMusicMasterAudio::activeVoiceCount(jsi::Runtime&) { return output_.activeVoiceCount(); }
+double NativeMusicMasterAudio::requestedBufferFrames(jsi::Runtime&) { return output_.requestedBufferFrames(); }
+double NativeMusicMasterAudio::framesPerBurst(jsi::Runtime&) { return output_.framesPerBurst(); }
+double NativeMusicMasterAudio::bufferCapacityFrames(jsi::Runtime&) { return output_.bufferCapacityFrames(); }
+bool NativeMusicMasterAudio::bufferTunerAvailable(jsi::Runtime&) { return output_.bufferTunerAvailable(); }
+double NativeMusicMasterAudio::activeVoiceCount(jsi::Runtime&) { return output_.activeVoiceCount();}
 double NativeMusicMasterAudio::currentFrame(jsi::Runtime&) { return static_cast<double>(output_.currentFrame()); }
 double NativeMusicMasterAudio::estimatedLatencyMs(jsi::Runtime&) { return output_.estimatedLatencyMs(); }
 double NativeMusicMasterAudio::xRunCount(jsi::Runtime&) { return static_cast<double>(output_.xRunCount()); }
+double NativeMusicMasterAudio::callbackCount(jsi::Runtime&) { return output_.callbackCount(); }
+double NativeMusicMasterAudio::processedFrames(jsi::Runtime&) { return output_.processedFrames(); }
+double NativeMusicMasterAudio::silenceFrames(jsi::Runtime&) { return output_.silenceFrames(); }
+double NativeMusicMasterAudio::callbackFailureCount(jsi::Runtime&) { return output_.callbackFailureCount(); }
+double NativeMusicMasterAudio::streamErrorCount(jsi::Runtime&) { return output_.streamErrorCount(); }
 bool NativeMusicMasterAudio::prepare(jsi::Runtime&,double rate,double frames) {
   if (!isIntegerInRange(rate,8000,192000) || !isIntegerInRange(frames,16,4096)) return false;
   return output_.prepare(static_cast<std::int32_t>(rate),static_cast<std::int32_t>(frames));

@@ -107,6 +107,19 @@ struct RenderStats {
 };
 
 /**
+ * Mix two stereo sources into an interleaved output buffer with a bounded
+ * soft limiter. Uses caller-owned buffers only and performs no allocation.
+ * A zero-frame call is valid; non-zero calls require all five buffers.
+ */
+bool mixStereoWithSoftLimit(
+    const float* firstLeft,
+    const float* firstRight,
+    const float* secondLeft,
+    const float* secondRight,
+    std::size_t frameCount,
+    float* interleavedOutput) noexcept;
+
+/**
  * Render one stereo block into caller-owned buffers.
  *
  * - Event positions are absolute frames, not wall-clock milliseconds.

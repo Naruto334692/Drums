@@ -1,4 +1,5 @@
 import {useEffect, useRef, useState} from 'react';
+import {useLocalSearchParams} from 'expo-router';
 import {AppState, Platform, Pressable, View} from 'react-native';
 import {Btn, Chip, Screen, T} from '../components/ui';
 import {midiFreq} from '../music/core';
@@ -6,6 +7,7 @@ import {
   getNativeAudioDiagnostics, getNativeAudioStatus, prepareNativeAudio, releaseNativeTone,
   scheduleNativeTone, stopNativeAudio, type NativeAudioDiagnostics, type NativeAudioStatus,
 } from '../lib/nativeAudio';
+import {getNativeAudioBufferConstraint} from '../lib/nativeAudioDiagnostics';
 import {useTheme} from '../lib/theme';
 
 const KEYS = [
@@ -25,13 +27,30 @@ const WAVEFORMS = [
 
 export default function ElectronicScreen() {
   const c = useTheme();
+  const {smokeTest} = useLocalSearchParams<{smokeTest?: string}>();
+  const smokeTestMode = smokeTest === '1';
   const [status,setStatus] = useState<NativeAudioStatus>(()=>getNativeAudioStatus());
   const [diagnostics,setDiagnostics] = useState<NativeAudioDiagnostics>(()=>getNativeAudioDiagnostics());
   const [waveform,setWaveform] = useState<(typeof WAVEFORMS)[number]['id']>(0);
   const [activeNotes,setActiveNotes] = useState<Set<number>>(()=>new Set());
   const [message,setMessage] = useState('');
+  const [lastTouchedNote,setLastTouchedNote] = useState('нет');
   const activeIds = useRef(new Map<number,number>());
   const nextVoiceId = useRef(1);
+  const statusRefreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // The smoke test reads accessibility state from UiAutomator. Avoid periodic
+  // telemetry-driven accessibility events in that mode, but refresh stream and
+  // callback-health counters once after each note transition.
+  const refreshSmokeStatus = () => {
+    if (!smokeTestMode) return;
+    if (statusRefreshTimer.current !== null) clearTimeout(statusRefreshTimer.current);
+    statusRefreshTimer.current = setTimeout(() => {
+      statusRefreshTimer.current = null;
+      setStatus(getNativeAudioStatus());
+      setDiagnostics(getNativeAudioDiagnostics());
+    },350);
+  };
 
   const retryAudio = () => {
     const prepared = prepareNativeAudio({sampleRateHz:48000,bufferFrames:128});
@@ -73,23 +92,29 @@ export default function ElectronicScreen() {
         start();
       }
     });
-    const timer = setInterval(() => {
+    const timer = smokeTestMode ? null : setInterval(() => {
       if (alive) setStatus(getNativeAudioStatus());
     },500);
-    const diagnosticsTimer = setInterval(() => {
+    const diagnosticsTimer = smokeTestMode ? null : setInterval(() => {
       if (alive) setDiagnostics(getNativeAudioDiagnostics());
     },1000);
     return () => {
       alive = false;
-      clearInterval(timer);
-      clearInterval(diagnosticsTimer);
+      if (timer !== null) clearInterval(timer);
+      if (diagnosticsTimer !== null) clearInterval(diagnosticsTimer);
+      if (statusRefreshTimer.current !== null) {
+        clearTimeout(statusRefreshTimer.current);
+        statusRefreshTimer.current = null;
+      }
       subscription.remove();
       activeIds.current.clear();
       stopNativeAudio();
     };
-  },[]);
+  },[smokeTestMode]);
 
   const noteOn = (midi:number) => {
+    const touched = KEYS.find((note)=>note.midi===midi);
+    if (touched) setLastTouchedNote(touched.label);
     const current = getNativeAudioStatus();
     if (!current.running || !current.sampleRateHz) {
       setMessage('Аудиодвижок не запущен. Повтори вход в раздел или проверь вывод звука.');
@@ -121,6 +146,7 @@ export default function ElectronicScreen() {
       next.add(midi);
       return next;
     });
+    refreshSmokeStatus();
   };
 
   const noteOff = (midi:number) => {
@@ -136,6 +162,7 @@ export default function ElectronicScreen() {
       next.delete(midi);
       return next;
     });
+    if (accepted) refreshSmokeStatus();
     if (!accepted) {
       stopNativeAudio();
       activeIds.current.clear();
@@ -147,6 +174,7 @@ export default function ElectronicScreen() {
 
   const blockMs = status.running && status.sampleRateHz > 0
     ? status.bufferFrames / status.sampleRateHz * 1000 : 0;
+  const bufferConstraint = getNativeAudioBufferConstraint(status.sampleRateHz, diagnostics);
 
   return (
     <Screen>
@@ -166,6 +194,7 @@ export default function ElectronicScreen() {
             ? `Частота ${status.sampleRateHz} Гц · активных голосов ${status.activeVoices} · буфер ${status.bufferFrames} кадров (${blockMs.toFixed(1)} мс)`
             : message}
         </T>
+        {smokeTestMode ? <T v="small" muted accessibilityLabel={`Последнее касание клавиши: ${lastTouchedNote}`}>Последнее касание клавиши: {lastTouchedNote}</T> : null}
         {status.running ? <T v="small" muted>Длительность блока не равна измеренной задержке до динамика.</T> : null}
         {status.running ? <T v="small" muted>
           {diagnostics.estimatedLatencyMs !== null
@@ -175,6 +204,56 @@ export default function ElectronicScreen() {
           {diagnostics.xRunCount !== null
             ? `срывов буфера: ${diagnostics.xRunCount}`
             : 'счётчик срывов недоступен'}
+          {' · '}
+          {diagnostics.requestedBufferFrames !== null
+            ? `запрошено ${diagnostics.requestedBufferFrames} кадров`
+            : 'запрошенный буфер: н/д'}
+          {' · '}
+          {diagnostics.framesPerBurst !== null
+            ? `framesPerBurst ${diagnostics.framesPerBurst}`
+            : 'framesPerBurst н/д'}
+          {' · '}
+          {diagnostics.bufferCapacityFrames !== null
+            ? `capacity ${diagnostics.bufferCapacityFrames} кадров`
+            : 'capacity н/д'}
+          {' · '}
+          {diagnostics.bufferTunerAvailable === true
+            ? 'адаптация буфера AAudio: доступна'
+            : diagnostics.bufferTunerAvailable === false
+              ? 'адаптация буфера AAudio: недоступна'
+              : 'адаптация буфера AAudio: н/д'}
+        </T> : null}
+        {status.running && bufferConstraint.latencyTunerMinimumBufferFrames !== null ? (
+          <T v="small" muted>
+            {'Минимум LatencyTuner: 2 burst = ' +
+              bufferConstraint.latencyTunerMinimumBufferFrames + ' кадров (' +
+              bufferConstraint.latencyTunerMinimumBufferMs?.toFixed(1) + ' мс). '}
+            {bufferConstraint.requestedBufferBelowTunerMinimum === true
+              ? 'Запрошенная цель ниже этой границы и не является фактическим размером выходного буфера.'
+              : 'Это нижняя граница тюнера; активный размер потока показан выше.'}
+          </T>
+        ) : null}
+        {status.running ? <T v="small" muted>
+          {diagnostics.callbackCount !== null
+            ? `callback: ${diagnostics.callbackCount}`
+            : 'callback: недоступно'}
+          {' · '}
+          {diagnostics.processedFrames !== null
+            ? `обработано кадров: ${diagnostics.processedFrames}`
+            : 'обработанные кадры: недоступны'}
+        </T> : null}
+        {status.running ? <T v="small" muted>
+          {diagnostics.silenceFrames !== null
+            ? `кадров аварийной тишины: ${diagnostics.silenceFrames}`
+            : 'аварийная тишина: недоступно'}
+          {' · '}
+          {diagnostics.callbackFailureCount !== null
+            ? `ошибок callback: ${diagnostics.callbackFailureCount}`
+            : 'ошибки callback: недоступны'}
+          {' · '}
+          {diagnostics.streamErrorCount !== null
+            ? `ошибок потока: ${diagnostics.streamErrorCount}`
+            : 'ошибки потока: недоступны'}
         </T> : null}
       </View>
       {status.available && !status.running ? (
@@ -197,7 +276,9 @@ export default function ElectronicScreen() {
             return <Pressable key={note.midi} onPressIn={()=>noteOn(note.midi)}
               onPressOut={()=>noteOff(note.midi)} disabled={!status.running}
               accessibilityRole="button"
-              accessibilityLabel={`Нота ${note.name}, ${note.label}`}
+              accessibilityLabel={smokeTestMode
+                ? `Нота ${note.name}, ${note.label}, активных голосов ${status.activeVoices}`
+                : `Нота ${note.name}, ${note.label}`}
               accessibilityState={{selected:active,disabled:!status.running}}
               style={({pressed})=>({
                 flexBasis:'30%',flexGrow:1,minHeight:76,

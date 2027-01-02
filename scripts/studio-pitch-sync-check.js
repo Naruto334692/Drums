@@ -34,7 +34,7 @@ const pitchBody = pitchStart >= 0 && pitchEnd > pitchStart
 check('Pitch processing rescales full playback length and preserves generated repeats',
   pitchBody.includes('var sourceLengthBeforePitch = L.length') &&
   pitchBody.includes('var playbackLengthBeforePitch = play') &&
-  pitchBody.includes('E.scalePlaybackLength(sourceLengthBeforePitch, playbackLengthBeforePitch, L.length, MAXSEC * RATE)'));
+  pitchBody.includes('E.scalePlaybackLength(sourceLengthBeforePitch, playbackLengthBeforePitch, L.length, Number.MAX_SAFE_INTEGER)'));
 check('Pitch scaling runs before the post-pitch effects chain',
   pitchStart >= 0 && pitchEnd > pitchStart &&
   pitchStart < sourceBody.indexOf('E.applyGate(') &&

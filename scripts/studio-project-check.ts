@@ -1,4 +1,4 @@
-import { MAX_PROJECT_AUDIO_BYTES, MAX_PROJECT_FILE_BYTES, MAX_PROJECT_TRACKS, MIN_PROJECT_OFFSET_MS, parseStudioProjectText, summarizeStudioProject } from '../src/studio/project-format';
+import { MAX_PROJECT_AUDIO_BYTES, MAX_PROJECT_FILE_BYTES, MAX_PROJECT_TRACKS, MIN_PROJECT_OFFSET_MS, normalizeTrackMetadataField, parseStudioProjectText, summarizeStudioProject } from '../src/studio/project-format';
 
 let failures = 0;
 function check(name: string, condition: boolean, detail = '') {
@@ -27,10 +27,33 @@ function documentWith(audio: unknown = { '1': { L: pcm, R: pcm } }, tracks: unkn
 function rejects(raw: string): boolean {
   try { parseStudioProjectText(raw); return false; } catch { return true; }
 }
+check('Ручное редактирование метаданных обрезает пробелы по краям',
+  normalizeTrackMetadataField('  Artist Name  ') === 'Artist Name');
+check('Ручное редактирование метаданных сохраняет пустые поля как undefined',
+  normalizeTrackMetadataField('   ') === undefined && normalizeTrackMetadataField('') === undefined);
+check('Ручное редактирование метаданных ограничивает поле 120 символами',
+  normalizeTrackMetadataField('A'.repeat(140)) === 'A'.repeat(120));
+check('Ручное редактирование игнорирует нестроковые значения',
+  normalizeTrackMetadataField(null) === undefined && normalizeTrackMetadataField(42) === undefined);
 
 const legacyVersion1Project = parseStudioProjectText(documentWith());
 check('Совместимость: старые резервные копии версии 1 продолжают открываться',
   legacyVersion1Project.meta.tracks.length === 1);
+check('Совместимость: проекты без ARTIST/ALBUM по-прежнему открываются без метаданных',
+  legacyVersion1Project.meta.tracks[0].artist === undefined && legacyVersion1Project.meta.tracks[0].album === undefined);
+const taggedProject = parseStudioProjectText(documentWith({ '1': { L: pcm, R: pcm } }, [
+  { ...baseTrack, artist: 'Music Master', album: 'Practice Session' },
+], {}, 2));
+check('Метаданные ARTIST и ALBUM проходят через парсер резервной копии',
+  taggedProject.meta.tracks[0].artist === 'Music Master' && taggedProject.meta.tracks[0].album === 'Practice Session');
+const boundedTagProject = parseStudioProjectText(documentWith({ '1': { L: pcm, R: pcm } }, [
+  { ...baseTrack, artist: 'A'.repeat(140), album: 'B'.repeat(140) },
+], {}, 2));
+check('ARTIST и ALBUM ограничиваются 120 символами при открытии проекта',
+  boundedTagProject.meta.tracks[0].artist?.length === 120 && boundedTagProject.meta.tracks[0].album?.length === 120);
+check('Повреждённые типы ARTIST/ALBUM отклоняются',
+  rejects(documentWith({ '1': { L: pcm, R: pcm } }, [{ ...baseTrack, artist: 42 }], {}, 2)) &&
+  rejects(documentWith({ '1': { L: pcm, R: pcm } }, [{ ...baseTrack, album: {} }], {}, 2)));
 const version2Project = parseStudioProjectText(documentWith({ '1': { L: pcm, R: pcm } }, [baseTrack], {}, 2));
 check('Формат версии 2 принимается для проектов с общими исходниками',
   version2Project.meta.tracks.length === 1 && version2Project.meta.tracks[0].sourceId === 1);
@@ -122,6 +145,11 @@ check('Импорт отклоняет отрицательную длитель
   rejects(documentWith({ '1': { L: pcm, R: pcm } }, [{ ...baseTrack, fadeInMs: -1 }])));
 check('Импорт отклоняет Fade выше безопасного лимита 3000 мс',
   rejects(documentWith({ '1': { L: pcm, R: pcm } }, [{ ...baseTrack, fadeOutMs: 3001 }])));
+const beyondThreeMinutesProject = parseStudioProjectText(documentWith({ '1': { L: pcm, R: pcm } }, [
+  { ...baseTrack, offset: 181_000 },
+]));
+check('Резервная копия принимает дорожку с позицией позже трёх минут',
+  beyondThreeMinutesProject.meta.tracks[0].offset === 181_000);
 const negativeOffsetProject = parseStudioProjectText(documentWith({ '1': { L: pcm, R: pcm } }, [
   { ...baseTrack, offset: MIN_PROJECT_OFFSET_MS },
 ]));
@@ -144,7 +172,8 @@ check('Отклоняет дорожку без аудио', rejects(documentWit
 check('Отклоняет повреждённый Base64', rejects(documentWith({ '1': { L: '***?', R: null } }, [baseTrack])));
 check('Отклоняет несовпадающую длину L/R', rejects(documentWith({ '1': { L: pcm, R: base64Float32([0]) } }, [baseTrack])));
 check('Отклоняет PCM с NaN', rejects(documentWith({ '1': { L: base64Float32([Number.NaN]), R: null } }, [baseTrack])));
-check('Лимит файла оставляет место для Base64 над 64 МБ PCM', MAX_PROJECT_FILE_BYTES > MAX_PROJECT_AUDIO_BYTES);
+check('Файл проекта не имеет фиксированного 350 MiB предела', MAX_PROJECT_FILE_BYTES === Number.MAX_SAFE_INTEGER);
+check('Исходные PCM-данные не имеют фиксированного 256 MiB предела', MAX_PROJECT_AUDIO_BYTES === Number.MAX_SAFE_INTEGER);
 check('Лимит дорожек не допускает неограниченный импорт', MAX_PROJECT_TRACKS === 64);
 
 console.log(failures ? `\\nПровалено проверок .mmproj: ${failures}` : '\\nВсе проверки .mmproj пройдены');

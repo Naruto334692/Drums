@@ -307,7 +307,7 @@ export interface StereoEffectResult {
 /** Стерео ping-pong delay. mix 0..100 %, time 40..700 мс, feedback 0..80 %. */
 export function applyTrackDelay(
   L: Float32Array, R: Float32Array | null, mix: number,
-  timeMs = 260, feedback = 30, fs = RATE, maxOutputSamples = Math.round(fs * 180),
+  timeMs = 260, feedback = 30, fs = RATE, maxOutputSamples = Number.MAX_SAFE_INTEGER,
 ): StereoEffectResult {
   const amount = Math.max(0, Math.min(100, mix)) / 100;
   if (amount <= 0 || L.length === 0) return { L, R, tailSamples: 0 };
@@ -335,7 +335,7 @@ export function applyTrackDelay(
 /** Schroeder-style reverb: четыре параллельные comb-линии и до 2,5 с затухающего хвоста. */
 export function applyTrackReverb(
   L: Float32Array, R: Float32Array | null, amount: number,
-  fs = RATE, maxOutputSamples = Math.round(fs * 180),
+  fs = RATE, maxOutputSamples = Number.MAX_SAFE_INTEGER,
 ): StereoEffectResult {
   const wet = Math.max(0, Math.min(100, amount)) / 100;
   if (wet <= 0 || L.length === 0) return { L, R, tailSamples: 0 };
@@ -927,7 +927,7 @@ export function normalizeTrackAutomation(input?: Partial<Record<keyof TrackAutom
 export function normalizeAutomationPoints(points: unknown, min: number, max: number): AutomationPoint[] {
   if (!Array.isArray(points)) return [];
   const valid = points.filter((p: any) => p && Number.isFinite(p.time) && Number.isFinite(p.value))
-    .map((p: any) => ({ time: Math.max(0, Math.min(180, p.time)), value: Math.max(min, Math.min(max, p.value)) }))
+    .map((p: any) => ({ time: Math.max(0, p.time), value: Math.max(min, Math.min(max, p.value)) }))
     .sort((a: AutomationPoint, b: AutomationPoint) => a.time - b.time);
   const out: AutomationPoint[] = [];
   for (const p of valid) {
@@ -1425,7 +1425,7 @@ export function slipClipRegion(
   currentOffsetMs: number,
   fs = RATE,
   minOffsetMs = -2000,
-  maxOffsetMs = 180000,
+  maxOffsetMs = Number.MAX_SAFE_INTEGER,
 ): { startSample: number; endSample: number; offsetMs: number; appliedDeltaSamples: number } {
   if (![startSample, endSample, segmentStartSample, segmentEndSample, requestedDeltaSamples].every(Number.isSafeInteger) ||
       ![currentOffsetMs, fs, minOffsetMs, maxOffsetMs].every(Number.isFinite) ||
@@ -1462,7 +1462,7 @@ export function moveTrackOffset(
   currentOffsetMs: number,
   deltaMs: number,
   minOffsetMs = -2000,
-  maxOffsetMs = 180000,
+  maxOffsetMs = Number.MAX_SAFE_INTEGER,
   snapMs = 10,
 ): number {
   if (![currentOffsetMs, deltaMs, minOffsetMs, maxOffsetMs, snapMs].every(Number.isFinite) ||
@@ -1594,7 +1594,7 @@ export function planAdjacentCrossfade(
   requestedFadeMs = 100,
   fs = RATE,
   minOffsetMs = -2000,
-  maxOffsetMs = 180000,
+  maxOffsetMs = Number.MAX_SAFE_INTEGER,
 ): { rightOffsetMs: number; fadeMs: number; overlapSamples: number } {
   if (![currentRightOffsetMs, leftEndMs, rightStartMs, requestedFadeMs, fs, minOffsetMs, maxOffsetMs].every(Number.isFinite) ||
       !Number.isSafeInteger(leftSamples) || !Number.isSafeInteger(rightSamples) ||
@@ -1716,51 +1716,207 @@ const rnd = () => {
   return (seed >>> 0) / 4294967296;
 };
 
-/** Создаёт RIFF/WAVE PCM 16-bit stereo порциями, не выделяя весь файл одним буфером. */
+export interface WavInfoMetadata {
+  title?: string;
+  artist?: string;
+  album?: string;
+}
+
+/** RIFF LIST/INFO metadata chunk: INAM=title, IART=artist, IPRD=album. */
+function buildWavInfoChunk(metadata?: WavInfoMetadata): Uint8Array {
+  if (!metadata) return new Uint8Array(0);
+  const encoder = new TextEncoder();
+  const fields: Array<{ id: string; value: unknown }> = [
+    { id: 'INAM', value: metadata.title },
+    { id: 'IART', value: metadata.artist },
+    { id: 'IPRD', value: metadata.album },
+  ];
+  const entries = fields.flatMap(({ id, value }) => {
+    if (typeof value !== 'string') return [];
+    const normalized = value.replace(/\0/g, ' ').trim().slice(0, 120);
+    if (!normalized) return [];
+    const bytes = encoder.encode(normalized + '\0');
+    return [{ id, bytes, paddedLength: bytes.length + (bytes.length & 1) }];
+  });
+  if (!entries.length) return new Uint8Array(0);
+
+  const listPayloadBytes = 4 + entries.reduce((sum, entry) => sum + 8 + entry.paddedLength, 0);
+  const chunk = new Uint8Array(8 + listPayloadBytes);
+  const view = new DataView(chunk.buffer);
+  const ascii = (offset: number, value: string) => {
+    for (let i = 0; i < value.length; i++) view.setUint8(offset + i, value.charCodeAt(i));
+  };
+  ascii(0, 'LIST');
+  view.setUint32(4, listPayloadBytes, true);
+  ascii(8, 'INFO');
+  let offset = 12;
+  for (const entry of entries) {
+    ascii(offset, entry.id);
+    view.setUint32(offset + 4, entry.bytes.length, true);
+    chunk.set(entry.bytes, offset + 8);
+    offset += 8 + entry.paddedLength;
+  }
+  return chunk;
+}
+
+/** Returns the byte length of the optional RIFF LIST/INFO chunk. */
+export function wavInfoChunkByteLength(metadata?: WavInfoMetadata): number {
+  return buildWavInfoChunk(metadata).length;
+}
+
+/** 64-bit-safe layout for PCM16 stereo RIFF/WAVE or RF64/WAVE containers. */
+export interface Wav16Layout {
+  container: 'RIFF' | 'RF64';
+  frameCount: number;
+  dataBytes: number;
+  infoBytes: number;
+  headerBytes: number;
+  dataOffset: number;
+  riffSize: number;
+  totalBytes: number;
+}
+
+/**
+ * Computes a WAV container layout without allocating audio data.
+ * Classic RIFF is kept for files it can represent; larger files switch to RF64.
+ */
+export function wav16Layout(frameCount: number, infoBytes = 0): Wav16Layout {
+  if (!Number.isSafeInteger(frameCount) || frameCount < 0 ||
+      !Number.isSafeInteger(infoBytes) || infoBytes < 0) {
+    throw new RangeError('WAV sizes must be non-negative safe integers.');
+  }
+  const dataBytes = frameCount * 4;
+  const riffPayloadBytes = 36 + infoBytes + dataBytes;
+  if (!Number.isSafeInteger(dataBytes) || !Number.isSafeInteger(riffPayloadBytes)) {
+    throw new RangeError('WAV size exceeds JavaScript safe integer precision.');
+  }
+  const container: Wav16Layout['container'] =
+    riffPayloadBytes > 0xFFFFFFFF ? 'RF64' : 'RIFF';
+  const headerBytes = container === 'RF64' ? 80 : 44;
+  const dataOffset = headerBytes + infoBytes;
+  const totalBytes = dataOffset + dataBytes;
+  const riffSize = totalBytes - 8;
+  if (!Number.isSafeInteger(dataOffset) || !Number.isSafeInteger(totalBytes) ||
+      !Number.isSafeInteger(riffSize)) {
+    throw new RangeError('WAV size exceeds JavaScript safe integer precision.');
+  }
+  return { container, frameCount, dataBytes, infoBytes, headerBytes, dataOffset, riffSize, totalBytes };
+}
+
+function writeUint64(view: DataView, offset: number, value: number): void {
+  if (!Number.isSafeInteger(value) || value < 0) {
+    throw new RangeError('RF64 size is outside JavaScript safe integer precision.');
+  }
+  view.setUint32(offset, value % 0x100000000, true);
+  view.setUint32(offset + 4, Math.floor(value / 0x100000000), true);
+}
+
+function writeWav16Header(
+  target: Uint8Array,
+  fs: number,
+  infoChunk: Uint8Array,
+  layout: Wav16Layout,
+): void {
+  const view = new DataView(target.buffer, target.byteOffset, target.byteLength);
+  const ascii = (offset: number, value: string) => {
+    for (let i = 0; i < value.length; i++) view.setUint8(offset + i, value.charCodeAt(i));
+  };
+
+  let fmtOffset: number;
+  let infoOffset: number;
+  let dataHeaderOffset: number;
+  if (layout.container === 'RF64') {
+    ascii(0, 'RF64');
+    view.setUint32(4, 0xFFFFFFFF, true);
+    ascii(8, 'WAVE');
+    ascii(12, 'ds64');
+    view.setUint32(16, 28, true);
+    writeUint64(view, 20, layout.riffSize);
+    writeUint64(view, 28, layout.dataBytes);
+    writeUint64(view, 36, layout.frameCount);
+    view.setUint32(44, 0, true);
+    fmtOffset = 48;
+    infoOffset = 72;
+    dataHeaderOffset = infoOffset + infoChunk.length;
+  } else {
+    ascii(0, 'RIFF');
+    view.setUint32(4, layout.riffSize, true);
+    ascii(8, 'WAVE');
+    fmtOffset = 12;
+    infoOffset = 36;
+    dataHeaderOffset = infoOffset + infoChunk.length;
+  }
+
+  ascii(fmtOffset, 'fmt ');
+  view.setUint32(fmtOffset + 4, 16, true);
+  view.setUint16(fmtOffset + 8, 1, true);
+  view.setUint16(fmtOffset + 10, 2, true);
+  view.setUint32(fmtOffset + 12, fs, true);
+  view.setUint32(fmtOffset + 16, fs * 4, true);
+  view.setUint16(fmtOffset + 20, 4, true);
+  view.setUint16(fmtOffset + 22, 16, true);
+
+  if (infoChunk.length) target.set(infoChunk, infoOffset);
+  ascii(dataHeaderOffset, 'data');
+  view.setUint32(
+    dataHeaderOffset + 4,
+    layout.container === 'RF64' ? 0xFFFFFFFF : layout.dataBytes,
+    true,
+  );
+}
+
+/**
+ * Returns only the PCM16 WAV/RF64 header. Useful for validating very large
+ * RF64 lengths without allocating the corresponding audio payload.
+ */
+export function createWav16Header(
+  frameCount: number,
+  fs = RATE,
+  metadata?: WavInfoMetadata,
+): Uint8Array {
+  if (!Number.isSafeInteger(fs) || fs < 1 || fs > Math.floor(0xFFFFFFFF / 4)) {
+    throw new RangeError('WAV sample rate is outside the PCM header range.');
+  }
+  const infoChunk = buildWavInfoChunk(metadata);
+  const layout = wav16Layout(frameCount, infoChunk.length);
+  const header = new Uint8Array(layout.dataOffset);
+  writeWav16Header(header, fs, infoChunk, layout);
+  return header;
+}
+
+/**
+ * Creates PCM16 stereo in bounded chunks. Files above the classic RIFF size
+ * are written as RF64 with a mandatory ds64 chunk instead of being truncated.
+ */
 export function* encodeWav16Chunks(
   L: Float32Array,
   R: Float32Array,
   fs = RATE,
   chunkBytes = 96 * 1024,
+  metadata?: WavInfoMetadata,
 ): Generator<Uint8Array, void, void> {
   const n = L.length;
   if (R.length !== n) throw new RangeError('Stereo PCM channels must have equal lengths.');
-  if (!Number.isSafeInteger(fs) || fs < 1 || fs > Math.floor(0xffffffff / 4)) {
+  if (!Number.isSafeInteger(fs) || fs < 1 || fs > Math.floor(0xFFFFFFFF / 4)) {
     throw new RangeError('WAV sample rate is outside the PCM header range.');
   }
   if (!Number.isSafeInteger(chunkBytes) || chunkBytes < 64) {
     throw new RangeError('WAV chunk size must be an integer of at least 64 bytes.');
   }
-  const payloadBytes = n * 4;
-  if (!Number.isSafeInteger(payloadBytes) || payloadBytes > 0xffffffff - 36) {
-    throw new RangeError('WAV exceeds the RIFF 32-bit file-size limit.');
-  }
-
+  const infoChunk = buildWavInfoChunk(metadata);
+  const layout = wav16Layout(n, infoChunk.length);
+  const dataOffset = layout.dataOffset;
   const maxChunkBytes = Math.floor(chunkBytes / 4) * 4;
-  const firstCapacity = Math.floor((maxChunkBytes - 44) / 4);
-  const nextCapacity = Math.floor(maxChunkBytes / 4);
-  if (firstCapacity < 1 || nextCapacity < 1) {
-    throw new RangeError('WAV chunk size is too small for PCM frames.');
+  // The initial chunk must contain the complete file header. RF64 headers
+  // need more room than classic RIFF; reject undersized chunk configurations
+  // rather than silently exceeding the promised per-chunk bound.
+  if (dataOffset > maxChunkBytes) {
+    throw new RangeError('WAV chunk size is too small for the complete file header.');
   }
-
-  function writeHeader(target: Uint8Array): void {
-    const view = new DataView(target.buffer, target.byteOffset, target.byteLength);
-    const ascii = (offset: number, value: string) => {
-      for (let i = 0; i < value.length; i++) view.setUint8(offset + i, value.charCodeAt(i));
-    };
-    ascii(0, 'RIFF');
-    view.setUint32(4, 36 + payloadBytes, true);
-    ascii(8, 'WAVE');
-    ascii(12, 'fmt ');
-    view.setUint32(16, 16, true);
-    view.setUint16(20, 1, true);
-    view.setUint16(22, 2, true);
-    view.setUint32(24, fs, true);
-    view.setUint32(28, fs * 4, true);
-    view.setUint16(32, 4, true);
-    view.setUint16(34, 16, true);
-    ascii(36, 'data');
-    view.setUint32(40, payloadBytes, true);
+  const firstCapacity = Math.floor((maxChunkBytes - dataOffset) / 4);
+  const nextCapacity = Math.floor(maxChunkBytes / 4);
+  if (nextCapacity < 1) {
+    throw new RangeError('WAV chunk size is too small for PCM frames.');
   }
 
   function writeFrames(target: Uint8Array, startFrame: number, frameCount: number, byteOffset: number): void {
@@ -1778,9 +1934,9 @@ export function* encodeWav16Chunks(
   }
 
   const firstFrames = Math.min(n, firstCapacity);
-  const first = new Uint8Array(44 + firstFrames * 4);
-  writeHeader(first);
-  writeFrames(first, 0, firstFrames, 44);
+  const first = new Uint8Array(dataOffset + firstFrames * 4);
+  writeWav16Header(first, fs, infoChunk, layout);
+  writeFrames(first, 0, firstFrames, dataOffset);
   yield first;
 
   for (let start = firstFrames; start < n; start += nextCapacity) {
@@ -1791,15 +1947,43 @@ export function* encodeWav16Chunks(
   }
 }
 
-/** WAV 16 бит, стерео. Совместимый вариант, собирающий порции в один Uint8Array. */
-export function encodeWav16(L: Float32Array, R: Float32Array, fs = RATE): Uint8Array {
-  const totalBytes = 44 + L.length * 4;
-  if (!Number.isSafeInteger(totalBytes) || totalBytes > 0xffffffff) {
-    throw new RangeError('WAV exceeds the RIFF 32-bit file-size limit.');
+/** Re-packs RIFF/RF64 chunks to the fixed transfer size expected by the native bridge. */
+export function* encodeWav16InfoChunks(
+  L: Float32Array,
+  R: Float32Array,
+  fs: number,
+  chunkBytes: number,
+  metadata: WavInfoMetadata,
+): Generator<Uint8Array, void, void> {
+  if (!Number.isSafeInteger(chunkBytes) || chunkBytes < 64) {
+    throw new RangeError('WAV chunk size must be an integer of at least 64 bytes.');
   }
+  let pending = new Uint8Array(chunkBytes);
+  let used = 0;
+  for (const source of encodeWav16Chunks(L, R, fs, chunkBytes, metadata)) {
+    let sourceOffset = 0;
+    while (sourceOffset < source.length) {
+      const take = Math.min(chunkBytes - used, source.length - sourceOffset);
+      pending.set(source.subarray(sourceOffset, sourceOffset + take), used);
+      used += take;
+      sourceOffset += take;
+      if (used === chunkBytes) {
+        yield pending;
+        pending = new Uint8Array(chunkBytes);
+        used = 0;
+      }
+    }
+  }
+  if (used) yield pending.slice(0, used);
+}
+
+/** Materializes a small PCM16 stereo WAV/RF64 file into one Uint8Array. */
+export function encodeWav16(L: Float32Array, R: Float32Array, fs = RATE, metadata?: WavInfoMetadata): Uint8Array {
+  if (R.length !== L.length) throw new RangeError('Stereo PCM channels must have equal lengths.');
+  const totalBytes = wav16Layout(L.length, wavInfoChunkByteLength(metadata)).totalBytes;
   const output = new Uint8Array(totalBytes);
   let offset = 0;
-  for (const chunk of encodeWav16Chunks(L, R, fs)) {
+  for (const chunk of encodeWav16Chunks(L, R, fs, 96 * 1024, metadata)) {
     output.set(chunk, offset);
     offset += chunk.length;
   }

@@ -8,6 +8,7 @@ const jni = path.join(android, 'app', 'src', 'main', 'jni');
 const cmakePath = path.join(jni, 'CMakeLists.txt');
 const onLoadPath = path.join(jni, 'OnLoad.cpp');
 const outputPath = path.join(root, 'native', 'android-audio', 'OboeAudioOutput.cpp');
+const audioCorePath = path.join(root, 'native', 'audio-core', 'src', 'audio_core.cpp');
 const electronicPath = path.join(root, 'src', 'app', 'electronic.tsx');
 const piecePlayerPath = path.join(root, 'src', 'lib', 'piecePlayer.ts');
 const turboHeaderPath = path.join(root, 'native', 'turbo', 'NativeMusicMasterAudio.h');
@@ -27,6 +28,7 @@ const gradle = read(gradlePath);
 const cmake = read(cmakePath);
 const onLoad = read(onLoadPath);
 const output = read(outputPath);
+const audioCore = read(audioCorePath);
 const electronic = read(electronicPath);
 const piecePlayer = read(piecePlayerPath);
 const turboHeader = read(turboHeaderPath);
@@ -47,10 +49,15 @@ check('React Native OnLoad registers MusicMasterAudio',
   onLoad.includes('NativeMusicMasterAudio::kModuleName'));
 check('C++ Turbo Module implementation is included',
   cmake.includes('NativeMusicMasterAudio.cpp'));
-check('Oboe output owns the electronic synth and renders its buffer',
-  output.includes('RealtimeElectronicSynth') &&
+check('Oboe output renders both instrument engines and sends their stereo buffers to the shared limiter',
+  output.includes('engine_->renderBlock') &&
   output.includes('synth_->renderBlock') &&
-  /left_\s*\[\s*index\s*\]\s*\+\s*synthLeft_\s*\[\s*index\s*\]/.test(output));
+  output.includes('audio::mixStereoWithSoftLimit(') &&
+  output.includes('left_.data(), right_.data(), synthLeft_.data(), synthRight_.data()') &&
+  output.includes('frames, output)'));
+check('Android CMake compiles the shared stereo mixer implementation',
+  cmake.includes('native/audio-core/src/audio_core.cpp') &&
+  audioCore.includes('bool mixStereoWithSoftLimit('));
 check('Oboe requests Android game usage for interactive low-latency audio',
   output.includes('builder.setUsage(oboe::Usage::Game);'));
 check('Oboe keeps a two-burst buffer target with device-capacity clamping',

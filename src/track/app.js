@@ -460,13 +460,16 @@
     });
   }
 
-  async function loadFile(file) {
+  async function loadFile(file, metadata) {
     if (S.busy) return;
     S.busy = true;
     pause();
     $('pick').disabled = true;
     try {
-      var fileName = file.name || 'Трек';
+      var metadataTitle = metadata && typeof metadata.title === 'string' ? metadata.title.trim().slice(0, 160) : '';
+      var metadataArtist = metadata && typeof metadata.artist === 'string' ? metadata.artist.trim().slice(0, 120) : '';
+      var metadataAlbum = metadata && typeof metadata.album === 'string' ? metadata.album.trim().slice(0, 120) : '';
+      var fileName = metadataTitle || file.name || 'Трек';
       setStatus('Читаю файл…');
       setProgress(0.02);
       var ab = await file.arrayBuffer();
@@ -518,7 +521,7 @@
       $('trackname').textContent = S.name;
       var long = buf.duration > MAX_ANALYSE_SEC;
       setStatus(
-        'Готово: ' + fmtTime(buf.duration) + (long ? '. Барабаны найдены в первых 15 минутах.' : '') + (res.tempo ? '' : ' Темп найти не удалось, поставь его вручную.'),
+        'Готово: ' + fmtTime(buf.duration) + (metadataArtist ? ' · ' + metadataArtist : '') + (metadataAlbum ? ' · ' + metadataAlbum : '') + (long ? '. Барабаны найдены в первых 15 минутах.' : '') + (res.tempo ? '' : ' Темп найти не удалось, поставь его вручную.'),
         false
       );
       setProgress(null);
@@ -800,7 +803,7 @@
   function bind() {
     window.__nativeAudioReceive = (function () {
   var transfer = null;
-  var maxBytes = 150 * 1024 * 1024;
+  var maxBytes = Number.MAX_SAFE_INTEGER;
   function decodeChunk(value) {
     var binary = atob(value);
     var bytes = new Uint8Array(binary.length);
@@ -879,7 +882,7 @@
         return;
       }
       var nextBytes = transfer.bytes + part.length;
-      if (!part.length || nextBytes > maxBytes ||
+      if (!part.length || !Number.isSafeInteger(nextBytes) || nextBytes > maxBytes ||
           (transfer.size > 0 && nextBytes > transfer.size)) {
         fail('Размер аудиофайла не совпадает.');
         return;
@@ -904,7 +907,7 @@
         setStatus('Файл передан не полностью.', true);
         return;
       }
-      loadFile(new File(current.chunks, current.name, { type: current.mime }));
+      loadFile(new File(current.chunks, current.name, { type: current.mime }), message.metadata);
     }
   };
 })();

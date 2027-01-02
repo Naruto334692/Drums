@@ -155,6 +155,105 @@ select { font: 600 15px ui-monospace, Menlo, Consolas, monospace; min-height: 38
   </section>
 </main>
 <script>
+/* Управление запросом микрофона: отмена pending-разрешения и освобождение запоздавшего MediaStream. */
+(function (root) {
+  'use strict';
+
+  function stopTracks(stream) {
+    if (!stream || typeof stream.getTracks !== 'function') return;
+    try {
+      stream.getTracks().forEach(function (track) {
+        try {
+          if (track && typeof track.stop === 'function') track.stop();
+        } catch (e) {
+          /* один сломанный track не должен мешать остановке остальных */
+        }
+      });
+    } catch (e) {
+      /* MediaStream мог быть уже освобождён платформой */
+    }
+  }
+
+  function create() {
+    var generation = 0;
+    var pending = false;
+    var active = null;
+
+    function notifyError(callback, error) {
+      if (typeof callback !== 'function') return;
+      try {
+        callback(error);
+      } catch (e) {
+        /* обработчик интерфейса не должен превращать отказ микрофона в unhandled rejection */
+      }
+    }
+
+    function start(acquire, onReady, onError) {
+      if (pending || active) return Promise.resolve(false);
+      if (typeof acquire !== 'function') {
+        return Promise.reject(new TypeError('Не задан источник микрофона.'));
+      }
+
+      var ticket = ++generation;
+      pending = true;
+
+      return Promise.resolve()
+        .then(acquire)
+        .then(function (stream) {
+          /* Вкладка могла потерять фокус, пока ОС показывала диалог разрешения. */
+          if (ticket !== generation) {
+            stopTracks(stream);
+            return false;
+          }
+          if (!stream || typeof stream.getTracks !== 'function') {
+            throw new TypeError('Микрофон не вернул корректный MediaStream.');
+          }
+
+          pending = false;
+          active = stream;
+          try {
+            if (typeof onReady === 'function') onReady(stream);
+            return active === stream;
+          } catch (error) {
+            if (active === stream) active = null;
+            stopTracks(stream);
+            notifyError(onError, error);
+            return false;
+          }
+        })
+        .catch(function (error) {
+          if (ticket === generation) {
+            pending = false;
+            notifyError(onError, error);
+          }
+          return false;
+        });
+    }
+
+    function stop() {
+      generation += 1;
+      pending = false;
+      var previous = active;
+      active = null;
+      stopTracks(previous);
+    }
+
+    return {
+      start: start,
+      stop: stop,
+      isStarting: function () { return pending; },
+      isActive: function () { return active !== null; },
+      isCurrent: function (stream) { return active === stream; },
+    };
+  }
+
+  var api = { create: create };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else root.TunerMicSession = api;
+})(typeof window !== 'undefined' ? window : this);
+
+</script>
+<script>
 /*
  * Определение высоты звука (метод YIN) для тюнера. Чистые вычисления без обращения к странице:
  * сначала грубый поиск периода на прореженном сигнале (быстро), потом уточнение на полной частоте дискретизации.
@@ -296,7 +395,8 @@ select { font: 600 15px ui-monospace, Menlo, Consolas, monospace; min-height: 38
   var $ = function (id) {
     return document.getElementById(id);
   };
-  var S = { inst: 'gt', tun: { gt: 0, bs: 0 }, chromatic: false, a4: 440, locked: null, done: {}, running: false };
+  var S = { inst: 'gt', tun: { gt: 0, bs: 0 }, chromatic: false, a4: 440, locked: null, done: {}, running: false, requesting: false };
+  var micSession = window.TunerMicSession.create();
   var ctx = null;
   var stream = null;
   var analyser = null;
@@ -567,57 +667,100 @@ select { font: 600 15px ui-monospace, Menlo, Consolas, monospace; min-height: 38
   function stopMic() {
     if (timer) clearInterval(timer);
     timer = null;
-    if (stream) {
-      stream.getTracks().forEach(function (t) {
-        t.stop();
-      });
-    }
+    /* Инвалидация выполняется даже во время системного диалога разрешения. */
+    micSession.stop();
     stream = null;
     analyser = null;
+    buf = null;
+    S.requesting = false;
     S.running = false;
+    $('mic').disabled = false;
     $('mic').textContent = 'Включить микрофон';
     $('mic').classList.add('primary');
     $('lvl').style.width = '0';
     idle();
   }
 
+  function microphoneError(err) {
+    var name = err && err.name;
+    if (name === 'NotAllowedError' || name === 'SecurityError' || name === 'PermissionDeniedError') {
+      setStatus('Нет доступа к микрофону. Разреши его для приложения в настройках телефона и нажми кнопку ещё раз.', true);
+    } else if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
+      setStatus('Микрофон не найден.', true);
+    } else {
+      setStatus('Не удалось включить микрофон' + (err && err.message ? ': ' + err.message : '.'), true);
+    }
+  }
+
   function startMic() {
+    if (micSession.isStarting() || micSession.isActive()) return;
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       setStatus('Микрофон здесь недоступен: система или окно не разрешают доступ к нему.', true);
       return;
     }
+
+    S.requesting = true;
+    $('mic').disabled = true;
+    $('mic').textContent = 'Запрашиваю доступ…';
     setStatus('Запрашиваю доступ к микрофону…', false);
-    ensureCtx()
-      .then(function () {
-        return navigator.mediaDevices.getUserMedia({
-          audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 },
+
+    micSession.start(
+      function () {
+        return ensureCtx().then(function () {
+          /* Не открываем системный запрос, если вкладка уже потеряла фокус. */
+          if (!micSession.isStarting()) return null;
+          return navigator.mediaDevices.getUserMedia({
+            audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 },
+          });
         });
-      })
-      .then(function (s) {
+      },
+      function (s) {
         stream = s;
-        var src = ctx.createMediaStreamSource(s);
-        analyser = ctx.createAnalyser();
-        analyser.fftSize = 8192;
-        analyser.smoothingTimeConstant = 0;
-        src.connect(analyser);
-        buf = new Float32Array(analyser.fftSize);
+        try {
+          var src = ctx.createMediaStreamSource(s);
+          analyser = ctx.createAnalyser();
+          analyser.fftSize = 8192;
+          analyser.smoothingTimeConstant = 0;
+          src.connect(analyser);
+          buf = new Float32Array(analyser.fftSize);
+        } catch (error) {
+          stream = null;
+          analyser = null;
+          buf = null;
+          throw error;
+        }
+
+        S.requesting = false;
         S.running = true;
+        $('mic').disabled = false;
         setStatus('', false);
         $('mic').textContent = 'Выключить микрофон';
         $('mic').classList.remove('primary');
         idle();
         timer = setInterval(tick, 50);
-      })
-      .catch(function (err) {
-        var name = err && err.name;
-        if (name === 'NotAllowedError' || name === 'SecurityError' || name === 'PermissionDeniedError') {
-          setStatus('Нет доступа к микрофону. Разреши его для приложения в настройках телефона и нажми кнопку ещё раз.', true);
-        } else if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
-          setStatus('Микрофон не найден.', true);
-        } else {
-          setStatus('Не удалось включить микрофон' + (err && err.message ? ': ' + err.message : '.'), true);
+
+        if (typeof s.getAudioTracks === 'function') {
+          s.getAudioTracks().forEach(function (track) {
+            if (typeof track.addEventListener === 'function') {
+              track.addEventListener('ended', function () {
+                if (stream === s) {
+                  stopMic();
+                  setStatus('Система отключила микрофон. Нажми кнопку, чтобы подключить его снова.', true);
+                }
+              }, { once: true });
+            }
+          });
         }
-      });
+      },
+      function (err) {
+        S.requesting = false;
+        S.running = false;
+        $('mic').disabled = false;
+        $('mic').textContent = 'Включить микрофон';
+        $('mic').classList.add('primary');
+        microphoneError(err);
+      },
+    );
   }
 
   // ---------------------------------------------------------------------------------------------------------
@@ -753,7 +896,8 @@ select { font: 600 15px ui-monospace, Menlo, Consolas, monospace; min-height: 38
     /** Ушли с экрана: выключить микрофон и звук */
     pause: function () {
       stopTone();
-      if (S.running) stopMic();
+      /* Отменяем и pending getUserMedia, иначе разрешение может прийти уже после ухода со вкладки. */
+      stopMic();
     },
     state: S,
   };
