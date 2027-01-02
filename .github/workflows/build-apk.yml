@@ -168,6 +168,11 @@ jobs:
           cmake --build /tmp/music-master-native-audio-core --parallel 2
           ctest --test-dir /tmp/music-master-native-audio-core --output-on-failure
 
+      - name: Собрать тюнер и проверить жизненный цикл микрофона
+        run: |
+          node scripts/build-tuner.js
+          node scripts/tuner-mic-session-check.js
+
       - name: Собрать встроенную страницу студии
         run: node scripts/build-studio.js
 
