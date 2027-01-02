@@ -149,25 +149,7 @@ function withNativeMusicMasterAudio(config) {
     return mod;
   });
 
-  config = withXcodeProject(config, (mod) => {
-    const project = mod.modResults;
-    const target = project.getFirstTarget().uuid;
-    const nativeSources = [
-      '../native/audio-core/src/audio_core.cpp',
-      '../native/audio-core/src/realtime_engine.cpp',
-      '../native/audio-core/src/realtime_synth.cpp',
-      '../native/ios-audio/AudioUnitAudioOutput.mm',
-      '../native/turbo/NativeMusicMasterAudio.cpp',
-      '../native/ios-audio/NativeMusicMasterAudioProvider.mm',
-    ];
-    for (const source of nativeSources) {
-      if (!project.hasFile(source)) project.addSourceFile(source, {target});
-    }
-    for (const framework of ['AudioToolbox.framework', 'AVFoundation.framework']) {
-      if (!project.hasFile(framework)) project.addFramework(framework);
-    }
-    return mod;
-  });
+
 
   return withDangerousMod(config, [
     'android',
