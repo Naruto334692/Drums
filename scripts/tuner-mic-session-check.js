@@ -2,6 +2,8 @@
 'use strict';
 
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 const { create } = require('../src/tuner/mic-session');
 
 function makeStream() {
@@ -14,6 +16,17 @@ function makeStream() {
 }
 
 async function main() {
+  const appSource = fs.readFileSync(path.join(__dirname, '../src/tuner/app.js'), 'utf8');
+  const template = fs.readFileSync(path.join(__dirname, '../src/tuner/template.html'), 'utf8');
+  assert.match(appSource, /micSession\.start\(/, 'tuner must use cancellable mic lifecycle');
+  assert.match(appSource, /if \(!micSession\.isStarting\(\)\) return null;/,
+    'do not open getUserMedia after pending startup was cancelled');
+  assert.match(appSource, /pause:\s*function\s*\(\)\s*\{\s*stopTone\(\);[\s\S]*?stopMic\(\);/,
+    'leaving the tuner must cancel a pending or active microphone session');
+  assert.doesNotMatch(appSource, /if \(S\.running\) stopMic\(\)/,
+    'pause must not ignore a pending permission request');
+  assert.match(template, /\/\*__MIC_SESSION__\*\//,
+    'tuner template must include the mic lifecycle helper');
   // A late permission grant after leaving the tuner must release the stream.
   {
     const session = create();
