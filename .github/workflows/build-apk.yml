@@ -117,6 +117,9 @@ jobs:
       - name: Установить пакеты
         run: npm ci
 
+      - name: Проверить iOS AudioSession interruption и route change
+        run: node scripts/ios-audio-session-check.js
+
       - name: Проверить версии зависимостей, SVG-адаптер и npm audit
         run: |
           npm ls cross-spawn css-select css-what minimatch node-forge terser
@@ -442,6 +445,8 @@ jobs:
           cache: npm
       - name: Установить зависимости JavaScript
         run: npm ci
+      - name: Проверить iOS AudioSession interruption и route change
+        run: node scripts/ios-audio-session-check.js
       - name: Создать iOS-проект Expo
         run: npx expo prebuild --platform ios --no-install
       - name: Установить CocoaPods и выполнить Codegen
