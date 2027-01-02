@@ -3,7 +3,7 @@ import { View } from 'react-native';
 import { nextSteps } from '../../ai/teacher';
 import { Icon, type IconName } from '../../components/Icon';
 import { useTeacher } from '../../components/Teacher';
-import { Btn, Card, Screen, T } from '../../components/ui';
+import { BrandTitle, Btn, Card, Screen, T } from '../../components/ui';
 import { patterns } from '../../data/course';
 import { learnedInLibrary, LIB_SIZE } from '../../data/library';
 import { useStore } from '../../lib/store';
@@ -21,11 +21,11 @@ const ABOUT: Record<InstId, string> = {
 const fmt = (n: number) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
 
 const TILES: { icon: IconName; title: string; text: string; route: string }[] = [
-  { icon: 'studio', title: 'Студия', text: 'Запись голоса, дорожки, мастеринг', route: '/studio' },
-  { icon: 'search', title: 'Поиск', text: 'Упражнения, звуки, плагины, ноты', route: '/search' },
-  { icon: 'tuner', title: 'Тюнер', text: 'Настройка гитары и баса', route: '/tuner' },
-  { icon: 'track', title: 'Свой трек', text: 'Играй под песню с метрономом', route: '/track' },
-  { icon: 'track', title: 'Аудиотриммер', text: 'Обрезка и сохранение фрагментов', route: '/trim' },
+  { icon: 'studio', title: 'Студия', text: 'Запись, микшер и обработка звука', route: '/studio' },
+  { icon: 'search', title: 'Поиск', text: 'Упражнения, ноты и аудиоматериалы', route: '/search' },
+  { icon: 'tuner', title: 'Тюнер', text: 'Точная настройка гитары и баса', route: '/tuner' },
+  { icon: 'track', title: 'Свой трек', text: 'Играй под музыку с метрономом', route: '/track' },
+  { icon: 'track', title: 'Аудиотриммер', text: 'Обрезай и сохраняй нужные фрагменты', route: '/trim' },
 ];
 
 export default function HomeScreen() {
@@ -34,12 +34,12 @@ export default function HomeScreen() {
   const { open } = useTeacher();
   const { learned, teacher, setTeacher } = useStore();
   const menuGlow = {
-    borderColor: c.accent,
-    shadowColor: c.accent,
-    shadowOpacity: 0.16,
-    shadowRadius: 9,
-    shadowOffset: { width: 0, height: 0 },
-    elevation: 4,
+    borderColor: c.line,
+    shadowColor: c.BD,
+    shadowOpacity: c.darkMode ? 0.12 : 0.045,
+    shadowRadius: 11,
+    shadowOffset: { width: 0, height: 3 },
+    elevation: 3,
   };
   const openCatalog = (inst: string) => router.push({ pathname: '/library', params: { inst, t: String(Date.now()) } });
   const courseDone = patterns.filter((p) => learned.has(p.id)).length;
@@ -47,16 +47,7 @@ export default function HomeScreen() {
 
   return (
     <Screen lightningBackground>
-      <View style={{ gap: 8, paddingTop: 2 }}>
-        <T v="eyebrow">Школа музыки в телефоне</T>
-        <T v="h1" accessibilityRole="header" style={{ fontSize: 34, lineHeight: 38 }}>
-          Music Master
-        </T>
-        <T>
-          Пять инструментов: барабаны, гитара, электрогитара, бас-гитара и синтезатор. Каждое упражнение показано нотами (у струнных ещё и
-          табулатурой), играет со звуком и метрономом и подсвечивает ноту, которая звучит.
-        </T>
-      </View>
+      <BrandTitle description="Тренируй барабаны, акустическую и электрогитару, бас и клавиши. Работай с метрономом, тюнером и уроками, записывай идеи в студии и открывай собственные аудиофайлы. Основные инструменты доступны локально — можно заниматься без постоянного подключения к сети." />
 
       <Card highlight style={[menuGlow, { gap: 10 }]}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
@@ -101,7 +92,7 @@ export default function HomeScreen() {
         ))}
       </View>
 
-      <T v="eyebrow">Упражнения по инструментам</T>
+      <T v="eyebrow" style={{ color: c.BD }}>МОДУЛИ СИСТЕМЫ · УПРАЖНЕНИЯ</T>
       <Card style={[menuGlow, { gap: 10 }]}>
         <T v="h3">Барабаны</T>
         <T v="small" muted>
