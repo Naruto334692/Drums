@@ -6,6 +6,7 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 
 namespace music_master::ios_audio {
 class AudioUnitAudioOutput final {
