@@ -435,10 +435,23 @@ jobs:
 
   ios-simulator-build:
     name: iOS Simulator — AudioUnit and TurboModule
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7.0.1
+      - name: Проверить toolchain Xcode и Swift 6.2+
+        shell: bash
+        run: |
+          xcodebuild -version
+          swift_version="$(swift --version)"
+          echo "$swift_version"
+          python3 - "$swift_version" <<'PY'
+          import re
+          import sys
+          match = re.search(r"Swift version (\\d+)\\.(\\d+)", sys.argv[1])
+          if not match or (int(match.group(1)), int(match.group(2))) < (6, 2):
+              raise SystemExit("Swift 6.2 or newer is required by the Apple package dependency.")
+          PY
       - uses: actions/setup-node@v7.2.0
         with:
           node-version: 22
