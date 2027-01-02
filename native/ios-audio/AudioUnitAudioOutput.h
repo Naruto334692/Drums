@@ -1,6 +1,6 @@
 #pragma once
-#include "music_master/realtime_engine.hpp"
-#include "music_master/realtime_synth.hpp"
+#include "../audio-core/include/music_master/realtime_engine.hpp"
+#include "../audio-core/include/music_master/realtime_synth.hpp"
 #include <AudioToolbox/AudioToolbox.h>
 #include <array>
 #include <atomic>
