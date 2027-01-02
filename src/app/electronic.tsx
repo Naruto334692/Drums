@@ -53,7 +53,7 @@ export default function ElectronicScreen() {
         setStatus(current);
         setMessage(!current.available
           ? (Platform.OS === 'ios'
-              ? 'AudioUnit для iOS ещё не реализован. Уроки доступны через обычный Expo Audio.'
+              ? 'Нативный аудиомодуль iOS недоступен в этой сборке. Уроки доступны через обычный Expo Audio.'
               : 'Нативный аудиомодуль отсутствует в этой сборке.')
           : !prepared || !current.running
             ? 'Не удалось открыть аудиопоток. Повтори вход в раздел или проверь вывод звука.'
@@ -169,7 +169,7 @@ export default function ElectronicScreen() {
         {status.running ? <T v="small" muted>Длительность блока не равна измеренной задержке до динамика.</T> : null}
         {status.running ? <T v="small" muted>
           {diagnostics.estimatedLatencyMs !== null
-            ? `Оценка задержки Oboe: ${diagnostics.estimatedLatencyMs.toFixed(1)} мс`
+            ? `Оценка задержки нативного аудио: ${diagnostics.estimatedLatencyMs.toFixed(1)} мс`
             : 'Оценка задержки Oboe недоступна на этом устройстве'}
           {' · '}
           {diagnostics.xRunCount !== null
